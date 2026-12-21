@@ -1,33 +1,24 @@
-.PHONY: install install-dev lint format test ingest api ui docker-up docker-down
+.PHONY: install test lint api api-fake web ingest-daily
 
 install:
-	pip install -e .
-
-install-dev:
 	pip install -e ".[dev]"
+	cd web && npm install
+
+test:
+	pytest -q
+	cd web && npm test
 
 lint:
 	ruff check src tests
-	mypy src
-
-format:
-	ruff format src tests
-	ruff check --fix src tests
-
-test:
-	pytest tests -v
-
-ingest:
-	@read -p "Query: " q; python scripts/ingest.py --query "$$q" --max 20
 
 api:
-	uvicorn src.ai_rag.api.main:app --reload --port 8000
+	uvicorn ai_rag.api.main:app --reload --port 8000
 
-ui:
-	streamlit run src/ai_rag/ui/app.py --server.port 8501
+api-fake:
+	AI_RAG_FAKE=1 uvicorn ai_rag.api.main:app --reload --port 8000
 
-docker-up:
-	docker compose up --build
+web:
+	cd web && npm run dev
 
-docker-down:
-	docker compose down
+ingest-daily:
+	python -m ai_rag.ingest daily

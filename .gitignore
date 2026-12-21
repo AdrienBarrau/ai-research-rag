@@ -2,14 +2,18 @@ __pycache__/
 *.pyc
 .env
 data/
-data/**
-data/chroma/
-data/pdfs/
-data/hf_cache/
+.venv/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
 dist/
 build/
-.venv/
+.superpowers/
+
+# web
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+web/*.tsbuildinfo

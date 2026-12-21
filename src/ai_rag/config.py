@@ -1,9 +1,12 @@
-"""Centralized configuration via pydantic-settings."""
+"""Configuration centralisée (variables d'environnement / .env)."""
 
 from __future__ import annotations
 
 from pathlib import Path
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic import field_validator
+from typing import Annotated
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -15,39 +18,44 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # LLM (Groq - gratuit)
+    # LLM (Groq)
     groq_api_key: str = ""
     llm_model: str = "qwen/qwen3.8-27b"
+    llm_fast_model: str = "llama-3.1-8b-instant"
 
-    # Embeddings (local, gratuit)
-    embedding_model: str = "BAAI/bge-m3"
-
-    # Qdrant Cloud (remplace Chroma)
+    # Qdrant : cloud si qdrant_url, sinon local (qdrant_path) ou mémoire
     qdrant_url: str = ""
     qdrant_api_key: str = ""
-    qdrant_collection_name: str = "ai_papers"
+    qdrant_path: str = ""
 
-    # LangSmith (optional)
-    langchain_tracing_v2: bool = False
-    langchain_api_key: str = ""
-    langchain_project: str = "ai-research-rag"
+    # Modèles locaux
+    dense_model: str = "BAAI/bge-m3"
+    sparse_model: str = "Qdrant/bm25"
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
 
     # Chunking
-    chunk_size: int = 1000
-    chunk_overlap: int = 200
+    chunk_chars: int = 1400
+    chunk_overlap: int = 210
 
-    # Retrieval
-    retriever_k: int = 8
-    retrieval_threshold: float = 0.65
+    # Ingestion
+    daily_fulltext_top: int = 15
+    backfill_fulltext_top: int = 5
+    max_failure_rate: float = 0.2
 
-    # Live fallback
-    live_fallback_enabled: bool = True
-    live_max_papers: int = 3
-    live_search_days: int = 30
+    # Recherche
+    live_threshold: float = 0.2
 
-    # Paths
-    pdf_cache_dir: Path = PROJECT_ROOT / "data" / "pdfs"
+    # Chemins / API
+    content_dir: Path = PROJECT_ROOT / "content"
     hf_cache_dir: Path = PROJECT_ROOT / "data" / "hf_cache"
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
 
 
 settings = Settings()
