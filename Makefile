@@ -1,4 +1,4 @@
-.PHONY: install test lint api api-fake web ingest-daily
+.PHONY: install test lint api api-fake web ingest-daily bootstrap docker-build
 
 install:
 	pip install -e ".[dev]"
@@ -10,6 +10,7 @@ test:
 
 lint:
 	ruff check src tests
+	cd web && npm run lint
 
 api:
 	uvicorn ai_rag.api.main:app --reload --port 8000
@@ -22,3 +23,12 @@ web:
 
 ingest-daily:
 	python -m ai_rag.ingest daily
+
+# Remplissage initial de la base (à lancer une fois, de préférence avec un GPU).
+bootstrap:
+	python -m ai_rag.ingest foundations
+	python -m ai_rag.ingest notion-papers
+	python -m ai_rag.ingest backfill --days 90
+
+docker-build:
+	docker build -t ai-research-rag-api .

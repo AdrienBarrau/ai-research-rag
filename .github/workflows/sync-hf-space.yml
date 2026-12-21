@@ -1,0 +1,53 @@
+name: Déployer l'API sur Hugging Face Spaces
+
+# Publie le backend (src/, content/, Dockerfile) dans le Space (SDK Docker) à chaque push sur main.
+# Nécessite le secret HF_TOKEN (droit write) et la variable HF_SPACE (ex. "pseudo/ai-research-rag").
+# Seuls les fichiers texte du backend sont poussés (le Space refuse les binaires hors Xet/LFS).
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "content/**", "pyproject.toml", "Dockerfile"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: ${{ vars.HF_SPACE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer le dépôt du Space
+        run: |
+          mkdir -p "$RUNNER_TEMP/space"
+          cp -r Dockerfile pyproject.toml src content "$RUNNER_TEMP/space/"
+          find "$RUNNER_TEMP/space" -name "__pycache__" -prune -exec rm -rf {} +
+          cat > "$RUNNER_TEMP/space/README.md" <<'MD'
+          ---
+          title: AI Research RAG API
+          emoji: 📚
+          colorFrom: yellow
+          colorTo: red
+          sdk: docker
+          app_port: 7860
+          pinned: false
+          ---
+
+          API du projet ai-research-rag (recherche sourcée + mode Apprendre).
+          Déployée automatiquement depuis GitHub, ne pas modifier ici.
+          MD
+
+      - name: Push vers le Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        working-directory: ${{ runner.temp }}/space
+        run: |
+          user="${HF_SPACE%%/*}"
+          git init -q -b main
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" \
+            commit -qm "deploy ${GITHUB_SHA::7}"
+          git push --force "https://${user}:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main

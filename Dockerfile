@@ -1,22 +1,33 @@
+# API FastAPI pour Hugging Face Spaces (SDK Docker, CPU gratuit).
+# Port 7860, utilisateur non-root uid 1000, modèles pré-téléchargés dans l'image
+# (aucun téléchargement au réveil du Space).
 FROM python:3.11-slim
 
-WORKDIR /app
+RUN useradd -m -u 1000 user
+USER user
 
-# Dépendances système pour pymupdf + build
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential curl && \
-    rm -rf /var/lib/apt/lists/*
+ENV HOME=/home/user \
+    PATH=/home/user/.local/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TOKENIZERS_PARALLELISM=false \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    HF_CACHE_DIR=/home/user/app/data/hf_cache \
+    RERANK_CANDIDATES=24
 
-# Installer les deps Python
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e .
+WORKDIR /home/user/app
 
-# Pré-télécharger le modèle d'embeddings au build (évite le download au runtime)
-ENV HF_HOME=/app/data/hf_cache
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3')"
+# Torch CPU d'abord (évite les ~2 Go de roues CUDA), puis le projet en mode éditable
+# pour que content/ soit trouvé à côté de src/.
+COPY --chown=user pyproject.toml ./
+COPY --chown=user src ./src
+RUN pip install --user torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --user -e .
 
-COPY . .
-RUN pip install --no-cache-dir -e .
+# Modèles : bge-m3 (dense), BM25 (sparse), bge-reranker-v2-m3.
+RUN python -c "from ai_rag.index.embedding import get_dense, get_sparse; from ai_rag.rag.reranker import get_reranker; get_dense(); get_sparse(); get_reranker()"
 
-EXPOSE 8000
-CMD ["uvicorn", "src.ai_rag.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+COPY --chown=user content ./content
+
+EXPOSE 7860
+CMD ["uvicorn", "ai_rag.api.main:app", "--host", "0.0.0.0", "--port", "7860"]
