@@ -1,0 +1,587 @@
+# Taxonomie partagée : mode Apprendre (carte des notions) + ingestion (papiers clés, requêtes OpenAlex).
+# Les ids de notions sont globaux et uniques. key_papers = identifiants arXiv des papiers fondateurs.
+domains:
+  - id: deep-learning
+    title: Fondamentaux du deep learning
+    tagline: Ce qui fait marcher un réseau de neurones profond.
+    icon: layers
+    openalex_query: deep neural network training architecture
+    notions:
+      - id: backprop
+        title: Rétropropagation & graphes de calcul
+        summary: Comment la règle de la chaîne, appliquée en sens inverse sur un graphe, calcule tous les gradients en une passe.
+        prerequisites: []
+        key_papers: ["1502.05767"]
+      - id: activations-init
+        title: Activations & initialisation
+        summary: ReLU, GELU, SwiGLU et pourquoi l'échelle des poids au départ décide si le signal survit.
+        prerequisites: [backprop]
+        key_papers: ["1502.01852", "1606.08415"]
+      - id: normalization
+        title: Normalisation (BatchNorm, LayerNorm, RMSNorm)
+        summary: Stabiliser les activations pour entraîner plus profond, plus vite.
+        prerequisites: [activations-init]
+        key_papers: ["1502.03167", "1607.06450", "1910.07467"]
+      - id: residual
+        title: Connexions résiduelles
+        summary: Le raccourci identité qui a rendu possibles les réseaux de 100+ couches.
+        prerequisites: [backprop]
+        key_papers: ["1512.03385"]
+      - id: cnn
+        title: Réseaux convolutifs
+        summary: Partage de poids, invariance par translation, et l'évolution de VGG à ConvNeXt.
+        prerequisites: [residual]
+        key_papers: ["1409.1556", "2201.03545"]
+      - id: regularization
+        title: Régularisation & généralisation
+        summary: Dropout, weight decay, double descente — pourquoi les gros réseaux généralisent quand même.
+        prerequisites: [backprop]
+        key_papers: ["1611.03530", "1912.02292"]
+
+  - id: optimization
+    title: Optimisation & entraînement
+    tagline: Faire converger des milliards de paramètres sans exploser.
+    icon: trending-down
+    openalex_query: stochastic optimization deep learning training
+    notions:
+      - id: sgd-momentum
+        title: SGD, momentum & paysage de perte
+        summary: Descente de gradient stochastique, inertie et géométrie de la fonction de perte.
+        prerequisites: [backprop]
+        key_papers: ["1609.04747", "1712.09913"]
+      - id: adam
+        title: Adam & AdamW
+        summary: Moments adaptatifs, correction de biais, et pourquoi découpler le weight decay.
+        prerequisites: [sgd-momentum]
+        key_papers: ["1412.6980", "1711.05101"]
+      - id: lr-schedules
+        title: Learning rate — warmup, cosine, WSD
+        summary: Le réglage le plus important de l'entraînement, et comment le faire évoluer.
+        prerequisites: [adam]
+        key_papers: ["1608.03983", "1706.02677"]
+      - id: mixed-precision
+        title: Précision mixte & stabilité numérique
+        summary: FP16, BF16, FP8 et le loss scaling.
+        prerequisites: [adam]
+        key_papers: ["1710.03740"]
+      - id: distributed-training
+        title: Entraînement distribué
+        summary: Parallélisme de données, ZeRO/FSDP, parallélisme tensoriel et pipeline.
+        prerequisites: [mixed-precision]
+        key_papers: ["1910.02054", "1909.08053"]
+
+  - id: transformers
+    title: Transformers & attention
+    tagline: L'architecture derrière presque tout depuis 2017.
+    icon: shuffle
+    openalex_query: transformer self-attention
+    notions:
+      - id: tokenization
+        title: Tokenisation (BPE, SentencePiece)
+        summary: Transformer du texte en entiers — et pourquoi ça influence tout le reste.
+        prerequisites: []
+        key_papers: ["1508.07909", "1808.06226"]
+      - id: attention
+        title: Mécanisme d'attention
+        summary: Requêtes, clés, valeurs — une moyenne pondérée apprise.
+        prerequisites: [backprop]
+        key_papers: ["1409.0473", "1706.03762"]
+      - id: transformer-architecture
+        title: Architecture Transformer
+        summary: Multi-head attention, MLP, résiduel, pre-norm — le bloc complet.
+        prerequisites: [attention, residual, normalization]
+        key_papers: ["1706.03762", "2002.04745"]
+      - id: positional-encodings
+        title: Encodages positionnels (sinusoïdal, RoPE, ALiBi)
+        summary: Donner une notion d'ordre à une opération qui n'en a pas.
+        prerequisites: [transformer-architecture]
+        key_papers: ["2104.09864", "2108.12409"]
+      - id: efficient-attention
+        title: Attention efficace (FlashAttention, GQA)
+        summary: Rendre l'attention rapide et économe en mémoire.
+        prerequisites: [transformer-architecture]
+        key_papers: ["2205.14135", "2305.13245"]
+      - id: kv-cache
+        title: Inférence — KV cache & serving
+        summary: Pourquoi générer un token coûte cher, et comment vLLM et le KV cache y remédient.
+        prerequisites: [efficient-attention]
+        key_papers: ["2211.05102", "2309.06180"]
+
+  - id: llm
+    title: Grands modèles de langage
+    tagline: Du modèle de langage au raisonnement.
+    icon: message-square
+    openalex_query: large language models pretraining
+    notions:
+      - id: language-modeling
+        title: Modélisation du langage autorégressive
+        summary: Prédire le prochain token, à très grande échelle.
+        prerequisites: [transformer-architecture, tokenization]
+        key_papers: ["2005.14165"]
+      - id: bert-encoders
+        title: Encodeurs & masked language modeling
+        summary: BERT, RoBERTa et l'apprentissage de représentations bidirectionnelles.
+        prerequisites: [transformer-architecture]
+        key_papers: ["1810.04805", "1907.11692"]
+      - id: scaling-laws
+        title: Lois d'échelle
+        summary: Comment la perte suit une loi de puissance en calcul, données et paramètres.
+        prerequisites: [language-modeling]
+        key_papers: ["2001.08361", "2203.15556"]
+      - id: pretraining-data
+        title: Données de pré-entraînement
+        summary: Filtrage, déduplication, mélange — les données comptent autant que le modèle.
+        prerequisites: [language-modeling]
+        key_papers: ["2306.01116", "2406.17557"]
+      - id: decoding
+        title: Stratégies de décodage
+        summary: Greedy, température, top-p, décodage spéculatif.
+        prerequisites: [language-modeling]
+        key_papers: ["1904.09751", "2211.17192"]
+      - id: in-context-learning
+        title: Apprentissage en contexte & prompting
+        summary: Few-shot, chain-of-thought — apprendre sans changer les poids.
+        prerequisites: [language-modeling]
+        key_papers: ["2005.14165", "2201.11903"]
+      - id: reasoning-models
+        title: Modèles de raisonnement & test-time compute
+        summary: Penser plus longtemps à l'inférence pour mieux répondre.
+        prerequisites: [in-context-learning, rl-verifiable]
+        key_papers: ["2501.12948", "2408.03314"]
+
+  - id: alignment
+    title: Fine-tuning & alignement
+    tagline: Transformer un modèle de langage brut en assistant utile et sûr.
+    icon: compass
+    openalex_query: reinforcement learning from human feedback alignment language models
+    notions:
+      - id: sft
+        title: Instruction tuning (SFT)
+        summary: Apprendre au modèle à suivre des instructions par apprentissage supervisé.
+        prerequisites: [language-modeling]
+        key_papers: ["2109.01652", "2203.02155"]
+      - id: peft
+        title: Fine-tuning efficace (LoRA, QLoRA)
+        summary: Adapter un grand modèle en n'entraînant qu'une infime fraction de paramètres.
+        prerequisites: [sft]
+        key_papers: ["2106.09685", "2305.14314"]
+      - id: reward-models
+        title: Modèles de récompense & préférences
+        summary: Apprendre ce que les humains préfèrent à partir de comparaisons.
+        prerequisites: [sft]
+        key_papers: ["1706.03741", "2009.01325"]
+      - id: rlhf
+        title: RLHF avec PPO
+        summary: Optimiser le modèle contre une récompense apprise, sous contrainte KL.
+        prerequisites: [reward-models, ppo]
+        key_papers: ["2203.02155", "1707.06347"]
+      - id: dpo
+        title: DPO — optimisation directe des préférences
+        summary: Se passer du modèle de récompense et du RL grâce à une perte de classification.
+        prerequisites: [reward-models]
+        key_papers: ["2305.18290"]
+      - id: constitutional-ai
+        title: IA constitutionnelle & RLAIF
+        summary: Remplacer une partie du feedback humain par des principes et du feedback IA.
+        prerequisites: [rlhf]
+        key_papers: ["2212.08073", "2309.00267"]
+      - id: rl-verifiable
+        title: RL à récompenses vérifiables (GRPO)
+        summary: Entraîner le raisonnement sur des tâches dont la réponse se vérifie automatiquement.
+        prerequisites: [ppo, sft]
+        key_papers: ["2402.03300", "2501.12948"]
+
+  - id: agents
+    title: Agents & outils
+    tagline: Des LLM qui raisonnent, agissent et utilisent des outils.
+    icon: bot
+    openalex_query: large language model agents tool use
+    notions:
+      - id: agent-loop
+        title: Qu'est-ce qu'un agent LLM ?
+        summary: La boucle perception → raisonnement → action, et ce qui distingue un agent d'un chatbot.
+        prerequisites: [in-context-learning]
+        key_papers: ["2309.07864", "2308.11432"]
+      - id: react
+        title: ReAct — raisonner et agir
+        summary: Entrelacer pensées et actions pour ancrer le raisonnement dans l'environnement.
+        prerequisites: [agent-loop]
+        key_papers: ["2210.03629"]
+      - id: tool-use
+        title: Utilisation d'outils & function calling
+        summary: Comment un LLM apprend à appeler des API, et comment on structure ces appels.
+        prerequisites: [agent-loop]
+        key_papers: ["2302.04761", "2305.15334"]
+      - id: planning
+        title: Planification & décomposition de tâches
+        summary: Plan-and-solve, Tree of Thoughts — explorer avant d'agir.
+        prerequisites: [react]
+        key_papers: ["2305.10601", "2305.04091"]
+      - id: reflection
+        title: Réflexion & auto-correction
+        summary: Faire critiquer et réviser son propre travail par l'agent.
+        prerequisites: [react]
+        key_papers: ["2303.11366", "2303.17651"]
+      - id: agent-memory
+        title: Mémoire des agents
+        summary: Mémoire de travail, épisodique, sémantique — et comment la gérer hors du contexte.
+        prerequisites: [agent-loop, rag-basics]
+        key_papers: ["2304.03442", "2310.08560"]
+      - id: multi-agent
+        title: Systèmes multi-agents
+        summary: Faire collaborer plusieurs agents spécialisés — quand ça aide, quand ça nuit.
+        prerequisites: [tool-use, planning]
+        key_papers: ["2308.08155", "2303.17760"]
+      - id: agent-evaluation
+        title: Évaluer les agents
+        summary: SWE-bench, WebArena, AgentBench — mesurer la réussite de tâches longues.
+        prerequisites: [tool-use]
+        key_papers: ["2310.06770", "2307.13854", "2308.03688"]
+
+  - id: retrieval
+    title: RAG & recherche d'information
+    tagline: Brancher un modèle sur une base de connaissances.
+    icon: search
+    openalex_query: retrieval augmented generation dense retrieval
+    notions:
+      - id: embeddings-retrieval
+        title: Embeddings & recherche dense
+        summary: Représenter textes et requêtes dans un même espace vectoriel.
+        prerequisites: [bert-encoders]
+        key_papers: ["2004.04906", "2402.03216"]
+      - id: sparse-hybrid
+        title: Recherche lexicale, sparse et hybride
+        summary: BM25, SPLADE et la fusion avec la recherche dense.
+        prerequisites: [embeddings-retrieval]
+        key_papers: ["2107.05720"]
+      - id: ann-indexes
+        title: Index ANN (HNSW, quantization)
+        summary: Chercher parmi des millions de vecteurs en quelques millisecondes.
+        prerequisites: [embeddings-retrieval]
+        key_papers: ["1603.09320", "1702.08734"]
+      - id: rag-basics
+        title: Retrieval-Augmented Generation
+        summary: Récupérer des passages puis générer une réponse ancrée et citée.
+        prerequisites: [embeddings-retrieval, language-modeling]
+        key_papers: ["2005.11401"]
+      - id: reranking
+        title: Reranking & late interaction
+        summary: Cross-encoders et ColBERT pour reclasser finement les candidats.
+        prerequisites: [rag-basics]
+        key_papers: ["1901.04085", "2004.12832"]
+      - id: advanced-rag
+        title: RAG avancé
+        summary: Réécriture de requêtes, Self-RAG, GraphRAG — au-delà du pipeline naïf.
+        prerequisites: [reranking]
+        key_papers: ["2310.11511", "2404.16130"]
+      - id: long-context-vs-rag
+        title: Long contexte vs RAG
+        summary: Quand mettre tout dans le contexte, quand récupérer — et « lost in the middle ».
+        prerequisites: [rag-basics]
+        key_papers: ["2307.03172"]
+
+  - id: self-supervised
+    title: Self-supervised learning
+    tagline: Apprendre des représentations sans étiquettes.
+    icon: sparkles
+    openalex_query: self-supervised representation learning
+    notions:
+      - id: ssl-intro
+        title: Pourquoi l'apprentissage auto-supervisé ?
+        summary: Fabriquer la supervision à partir des données elles-mêmes, et la grande famille des méthodes.
+        prerequisites: [cnn]
+        key_papers: ["1902.06162", "2304.12210"]
+      - id: pretext-tasks
+        title: Tâches prétextes
+        summary: Rotation, puzzle, position relative — les premières idées et leurs limites.
+        prerequisites: [ssl-intro]
+        key_papers: ["1505.05192", "1603.09246", "1803.07728"]
+      - id: contrastive-infonce
+        title: Apprentissage contrastif & InfoNCE
+        summary: Rapprocher les vues d'une même image, éloigner les autres — CPC et SimCLR.
+        prerequisites: [ssl-intro]
+        key_papers: ["1807.03748", "2002.05709"]
+      - id: momentum-encoders
+        title: MoCo & encodeurs à momentum
+        summary: Une file de négatifs et un encodeur moyenné pour découpler taille de batch et nombre de négatifs.
+        prerequisites: [contrastive-infonce]
+        key_papers: ["1911.05722", "2003.04297"]
+      - id: non-contrastive
+        title: Méthodes non contrastives (BYOL, SimSiam)
+        summary: Apprendre sans négatifs — et pourquoi ça ne s'effondre pas.
+        prerequisites: [momentum-encoders]
+        key_papers: ["2006.07733", "2011.10566"]
+      - id: redundancy-reduction
+        title: Réduction de redondance (Barlow Twins, VICReg)
+        summary: Éviter l'effondrement en régularisant la covariance des représentations.
+        prerequisites: [contrastive-infonce]
+        key_papers: ["2103.03230", "2105.04906"]
+      - id: self-distillation
+        title: Auto-distillation (DINO, DINOv2)
+        summary: Un élève imite un professeur moyenné ; des propriétés émergentes remarquables.
+        prerequisites: [non-contrastive, vit]
+        key_papers: ["2104.14294", "2304.07193"]
+      - id: masked-modeling
+        title: Masked image modeling (MAE, BEiT)
+        summary: Reconstruire des patchs masqués — l'idée de BERT appliquée aux images.
+        prerequisites: [ssl-intro, vit]
+        key_papers: ["2111.06377", "2106.08254"]
+      - id: jepa
+        title: Architectures prédictives jointes (I-JEPA)
+        summary: Prédire dans l'espace des représentations plutôt que des pixels.
+        prerequisites: [masked-modeling, self-distillation]
+        key_papers: ["2301.08243"]
+
+  - id: vision
+    title: Vision par ordinateur
+    tagline: Voir, détecter, segmenter, reconstruire.
+    icon: eye
+    openalex_query: computer vision deep learning
+    notions:
+      - id: data-augmentation
+        title: Augmentation de données
+        summary: Recadrages, couleurs, mixup — injecter des invariances dans l'entraînement.
+        prerequisites: [cnn]
+        key_papers: ["1805.09501", "1710.09412"]
+      - id: vit
+        title: Vision Transformers
+        summary: Une image = une séquence de patchs.
+        prerequisites: [transformer-architecture, cnn]
+        key_papers: ["2010.11929", "2012.12877"]
+      - id: detection
+        title: Détection d'objets
+        summary: Des propositions de régions (Faster R-CNN) à la prédiction d'ensemble (DETR).
+        prerequisites: [cnn]
+        key_papers: ["1506.01497", "2005.12872"]
+      - id: segmentation
+        title: Segmentation
+        summary: U-Net, Segment Anything — étiqueter chaque pixel.
+        prerequisites: [cnn]
+        key_papers: ["1505.04597", "2304.02643"]
+      - id: video
+        title: Compréhension vidéo
+        summary: Ajouter le temps — attention spatio-temporelle.
+        prerequisites: [vit]
+        key_papers: ["2103.15691"]
+      - id: neural-3d
+        title: 3D neuronale (NeRF, Gaussian splatting)
+        summary: Reconstruire et rendre des scènes 3D à partir de photos.
+        prerequisites: [backprop]
+        key_papers: ["2003.08934", "2308.04079"]
+
+  - id: generative
+    title: Modèles génératifs
+    tagline: Apprendre une distribution pour en échantillonner.
+    icon: wand
+    openalex_query: generative models diffusion
+    notions:
+      - id: vae
+        title: Autoencodeurs variationnels
+        summary: ELBO, astuce de reparamétrisation, espace latent.
+        prerequisites: [backprop]
+        key_papers: ["1312.6114"]
+      - id: gan
+        title: Réseaux antagonistes (GAN)
+        summary: Un générateur contre un discriminateur.
+        prerequisites: [backprop]
+        key_papers: ["1406.2661", "1812.04948"]
+      - id: diffusion-ddpm
+        title: Diffusion (DDPM)
+        summary: Ajouter du bruit pas à pas, apprendre à l'enlever.
+        prerequisites: [vae]
+        key_papers: ["1503.03585", "2006.11239"]
+      - id: score-sde
+        title: Score matching & SDE
+        summary: La vue continue de la diffusion — gradients de log-densité.
+        prerequisites: [diffusion-ddpm]
+        key_papers: ["2011.13456"]
+      - id: latent-diffusion
+        title: Diffusion latente & guidance
+        summary: Diffuser dans un espace compressé, guider sans classifieur.
+        prerequisites: [diffusion-ddpm]
+        key_papers: ["2112.10752", "2207.12598"]
+      - id: flow-matching
+        title: Flow matching
+        summary: Apprendre un champ de vitesse qui transporte le bruit vers les données.
+        prerequisites: [score-sde]
+        key_papers: ["2210.02747", "2209.03003"]
+      - id: diffusion-transformers
+        title: Diffusion Transformers (DiT)
+        summary: Remplacer le U-Net par un Transformer qui passe à l'échelle.
+        prerequisites: [latent-diffusion, vit]
+        key_papers: ["2212.09748"]
+
+  - id: reinforcement-learning
+    title: Apprentissage par renforcement
+    tagline: Apprendre en agissant et en recevant des récompenses.
+    icon: gamepad
+    openalex_query: deep reinforcement learning
+    notions:
+      - id: mdp
+        title: MDP, valeur & équations de Bellman
+        summary: "Le cadre formel : états, actions, récompenses, politiques."
+        prerequisites: []
+        key_papers: ["1708.05866"]
+      - id: dqn
+        title: Q-learning profond (DQN)
+        summary: Approximer la fonction Q avec un réseau — replay buffer et réseau cible.
+        prerequisites: [mdp, backprop]
+        key_papers: ["1312.5602", "1509.06461"]
+      - id: policy-gradients
+        title: Policy gradients & actor-critic
+        summary: Optimiser directement la politique ; réduire la variance avec un critique.
+        prerequisites: [mdp, backprop]
+        key_papers: ["1602.01783", "1506.02438"]
+      - id: ppo
+        title: PPO
+        summary: Des mises à jour de politique prudentes grâce au clipping.
+        prerequisites: [policy-gradients]
+        key_papers: ["1707.06347"]
+      - id: model-based-rl
+        title: RL basé modèle (MuZero, Dreamer)
+        summary: Apprendre un modèle du monde et planifier dedans.
+        prerequisites: [dqn, policy-gradients]
+        key_papers: ["1911.08265", "2301.04104"]
+      - id: offline-rl
+        title: RL hors ligne
+        summary: Apprendre d'un jeu de données fixe, sans interagir.
+        prerequisites: [dqn]
+        key_papers: ["2005.01643", "2106.01345"]
+
+  - id: multimodal
+    title: Multimodal
+    tagline: Texte, image, son — dans un même modèle.
+    icon: image
+    openalex_query: multimodal vision language models
+    notions:
+      - id: clip
+        title: CLIP & alignement image-texte
+        summary: Un espace commun pour images et textes, appris par contraste.
+        prerequisites: [contrastive-infonce, vit]
+        key_papers: ["2103.00020", "2303.15343"]
+      - id: vlm
+        title: Modèles vision-langage (Flamingo, LLaVA)
+        summary: Brancher un encodeur visuel sur un LLM.
+        prerequisites: [clip, language-modeling]
+        key_papers: ["2204.14198", "2304.08485"]
+      - id: text-to-image
+        title: Génération texte → image
+        summary: DALL·E 2, Imagen — conditionner la diffusion sur du texte.
+        prerequisites: [clip, latent-diffusion]
+        key_papers: ["2204.06125", "2205.11487"]
+      - id: speech
+        title: Parole (wav2vec 2.0, Whisper)
+        summary: Auto-supervision sur l'audio et reconnaissance faiblement supervisée à grande échelle.
+        prerequisites: [transformer-architecture]
+        key_papers: ["2006.11477", "2212.04356"]
+      - id: native-multimodal
+        title: Modèles multimodaux natifs
+        summary: Tokeniser toutes les modalités dans une même séquence.
+        prerequisites: [vlm]
+        key_papers: ["2405.09818"]
+
+  - id: efficiency
+    title: Efficacité
+    tagline: Plus petit, plus rapide, aussi bon.
+    icon: gauge
+    openalex_query: efficient neural network compression quantization
+    notions:
+      - id: quantization
+        title: Quantization (INT8, GPTQ, AWQ)
+        summary: Représenter les poids sur 8, 4 bits ou moins sans tout casser.
+        prerequisites: [mixed-precision]
+        key_papers: ["2208.07339", "2210.17323", "2306.00978"]
+      - id: distillation
+        title: Distillation de connaissances
+        summary: Transférer le savoir d'un grand modèle vers un petit.
+        prerequisites: [backprop]
+        key_papers: ["1503.02531", "1910.01108"]
+      - id: pruning-sparsity
+        title: Élagage & sparsité
+        summary: Lottery ticket, SparseGPT — retirer des poids inutiles.
+        prerequisites: [backprop]
+        key_papers: ["1803.03635", "2301.00774"]
+      - id: mixture-of-experts
+        title: Mixture of Experts
+        summary: Beaucoup de paramètres, peu actifs par token.
+        prerequisites: [transformer-architecture]
+        key_papers: ["1701.06538", "2101.03961", "2401.04088"]
+      - id: small-models
+        title: Petits modèles & données synthétiques
+        summary: Des données de qualité « manuel scolaire » pour des modèles compacts.
+        prerequisites: [pretraining-data]
+        key_papers: ["2306.11644"]
+
+  - id: interpretability
+    title: Interprétabilité & évaluation
+    tagline: Comprendre et mesurer ce que font les modèles.
+    icon: microscope
+    openalex_query: interpretability evaluation language models
+    notions:
+      - id: attribution
+        title: Attribution & saliency
+        summary: Quelles entrées ont compté pour cette prédiction ?
+        prerequisites: [backprop]
+        key_papers: ["1703.01365"]
+      - id: probing
+        title: Probing des représentations
+        summary: Lire ce qu'encode une couche avec des classifieurs linéaires.
+        prerequisites: [backprop]
+        key_papers: ["1610.01644"]
+      - id: mechanistic
+        title: Interprétabilité mécaniste
+        summary: Circuits, superposition — rétro-ingénierie des réseaux.
+        prerequisites: [transformer-architecture, probing]
+        key_papers: ["2209.10652", "2211.00593"]
+      - id: sparse-autoencoders
+        title: Autoencodeurs sparse & features
+        summary: Décomposer les activations en features interprétables.
+        prerequisites: [mechanistic]
+        key_papers: ["2309.08600"]
+      - id: llm-evaluation
+        title: Évaluer les LLM
+        summary: Benchmarks, contamination, LLM-as-a-judge.
+        prerequisites: [language-modeling]
+        key_papers: ["2009.03300", "2306.05685"]
+      - id: hallucination
+        title: Hallucinations & calibration
+        summary: Pourquoi les modèles inventent, et savent-ils ce qu'ils savent ?
+        prerequisites: [llm-evaluation]
+        key_papers: ["2311.05232", "2207.05221"]
+
+  - id: sequences-graphs
+    title: Séquences & graphes
+    tagline: RNN, state space models et réseaux sur graphes.
+    icon: share
+    openalex_query: sequence models graph neural networks
+    notions:
+      - id: rnn-lstm
+        title: RNN & LSTM
+        summary: Mémoire récurrente, portes, seq2seq.
+        prerequisites: [backprop]
+        key_papers: ["1506.00019", "1409.3215"]
+      - id: state-space-models
+        title: State Space Models & Mamba
+        summary: Des modèles linéaires en temps, sélectifs, qui rivalisent avec les Transformers.
+        prerequisites: [rnn-lstm, transformer-architecture]
+        key_papers: ["2111.00396", "2312.00752"]
+      - id: linear-attention
+        title: Attention linéaire & RNN modernes
+        summary: Transformers as RNNs, RWKV — retrouver l'inférence en O(1) par token.
+        prerequisites: [transformer-architecture, rnn-lstm]
+        key_papers: ["2006.16236", "2305.13048"]
+      - id: gnn
+        title: Réseaux de neurones sur graphes
+        summary: GCN, GAT — apprendre sur des structures relationnelles.
+        prerequisites: [backprop]
+        key_papers: ["1609.02907", "1710.10903"]
+      - id: message-passing
+        title: Message passing & expressivité
+        summary: Le cadre MPNN et la limite du test de Weisfeiler-Lehman.
+        prerequisites: [gnn]
+        key_papers: ["1704.01212", "1810.00826"]
+      - id: time-series
+        title: Séries temporelles & modèles de fondation
+        summary: Lag-Llama, Chronos — prévoir avec des modèles pré-entraînés.
+        prerequisites: [language-modeling]
+        key_papers: ["2310.08278", "2403.07815"]
