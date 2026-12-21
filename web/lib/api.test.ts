@@ -69,6 +69,23 @@ describe("streamSSE", () => {
     expect(events).toEqual([{ type: "token", text: "ok" }, { type: "done" }]);
   });
 
+  it("appelle onOpen une fois la connexion établie, après le réveil", async () => {
+    const order: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockResolvedValueOnce(sseResponse(['data: {"type":"done"}\n\n'])),
+    );
+    await streamSSE("/x", {}, (e) => order.push(e.type), {
+      onWaking: () => order.push("waking"),
+      onOpen: () => order.push("open"),
+      retryDelays: [0],
+    });
+    expect(order).toEqual(["waking", "open", "done"]);
+  });
+
   it("considère une erreur réseau (Space endormi, CORS) comme un réveil", async () => {
     const fetchMock = vi
       .fn()

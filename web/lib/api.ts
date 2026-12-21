@@ -15,6 +15,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Appelé avant chaque nouvelle tentative (1, 2, …). */
   onWaking?: (attempt: number) => void;
+  /** Appelé quand le serveur a accepté la requête (flux ouvert). */
+  onOpen?: () => void;
   /** Délais (ms) entre tentatives ; sa longueur = nombre de nouvelles tentatives. */
   retryDelays?: number[];
 }
@@ -135,6 +137,7 @@ export async function streamSSE(
       emit({ type: "error", message: "Réponse vide du serveur." });
       return;
     }
+    opts.onOpen?.();
     const parse = createSSEParser(emit);
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     for (;;) {

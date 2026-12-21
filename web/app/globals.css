@@ -204,7 +204,7 @@ body {
 }
 
 /* Curseur de frappe pendant le streaming */
-.caret::after {
+.caret-last .prose-ai > :last-child::after {
   content: "";
   display: inline-block;
   width: 0.5ch;
