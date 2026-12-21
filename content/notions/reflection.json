@@ -1,0 +1,171 @@
+{
+  "id": "reflection",
+  "domain": "agents",
+  "title": "Réflexion & auto-correction",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 12,
+  "summary": "Faire critiquer et réviser son propre travail par l’agent.",
+  "sheet": {
+    "intuition_md": "Un premier jet est rarement parfait — pour un humain comme pour un LLM. L’idée : **générer → critiquer → réviser**, en boucle.\n\n- **Self-Refine** : le même LLM produit une réponse, rédige un retour critique sur sa propre réponse, puis la réécrit en tenant compte du retour. Aucun entraînement, aucune donnée supplémentaire.\n- **Reflexion** : pour un agent qui tente une tâche plusieurs fois (coder, naviguer, répondre), après chaque **échec** il écrit une courte **réflexion verbale** (« j’ai échoué parce que… la prochaine fois je devrais… ») stockée dans une **mémoire épisodique** et ajoutée au contexte de la tentative suivante. C’est un « apprentissage par renforcement verbal » : on ne touche pas aux poids, on apprend dans le contexte.\n\nPoint clé : l’auto-correction marche bien **quand il existe un signal externe** (tests qui échouent, message d’erreur, environnement qui dit « échec »). Sans signal externe, un LLM qui se relit corrige parfois… une réponse juste en réponse fausse.",
+    "formalism_md": "**Self-Refine.** Avec un unique modèle $\\mathcal{M}$ et trois prompts :\n$$y_0 = \\mathcal{M}(p_{\\text{gen}} \\,\\|\\, x)$$\n$$fb_t = \\mathcal{M}(p_{\\text{fb}} \\,\\|\\, x \\,\\|\\, y_t)$$\n$$y_{t+1} = \\mathcal{M}(p_{\\text{refine}} \\,\\|\\, x \\,\\|\\, y_0 \\,\\|\\, fb_0 \\,\\|\\, \\dots \\,\\|\\, y_t \\,\\|\\, fb_t)$$\nOn s’arrête quand le retour indique qu’il n’y a plus rien à améliorer, ou après un nombre fixe d’itérations. Gain moyen rapporté : environ 20 points absolus sur 7 tâches (dialogue, maths, code…).\n\n**Reflexion.** Trois composants : un **acteur** $M_a$ (souvent ReAct) qui produit une trajectoire $\\tau_t$, un **évaluateur** $M_e$ qui donne un signal $r_t$ (tests unitaires, heuristique, LLM), et un **modèle d’auto-réflexion** $M_{sr}$ :\n$$sr_t = M_{sr}(\\tau_t, r_t), \\qquad \\text{mem} \\leftarrow \\text{mem} \\cup \\{sr_t\\}$$\nLa mémoire est bornée (typiquement 1 à 3 réflexions) et injectée dans le contexte de l’essai $t+1$. Sur HumanEval, Reflexion atteint 91 % de pass@1, contre 80 % pour GPT-4 seul à l’époque.",
+    "example_md": "Agent de code avec Reflexion :\n\n```text\nEssai 1 : écrit is_palindrome(s) → 2 tests échouent (\"A man, a plan…\")\nRéflexion : « J’ai comparé la chaîne brute. Les tests attendent qu’on ignore\n             la casse et la ponctuation. Je dois normaliser avant de comparer. »\nEssai 2 (avec la réflexion en contexte) : normalise s → tous les tests passent\n```\n\nIci le signal externe (tests) rend la réflexion **précise**. Sans tests, la réflexion aurait été une supposition.",
+    "pitfalls": [
+      "Auto-correction sans signal externe — sur des tâches de raisonnement, les LLM peuvent dégrader une réponse juste en se relisant (voir Huang et al., 2023).",
+      "Critiques vagues (« la réponse pourrait être améliorée ») — le retour doit être spécifique et actionnable.",
+      "Coût — chaque itération est un ou plusieurs appels supplémentaires ; borner le nombre d’itérations.",
+      "Mémoire de réflexions qui grossit ou se contredit — garder les plus récentes et les plus utiles."
+    ],
+    "connections": [
+      {
+        "id": "react",
+        "why": "Reflexion utilise souvent ReAct comme acteur."
+      },
+      {
+        "id": "agent-memory",
+        "why": "Les réflexions sont une forme de mémoire épisodique."
+      },
+      {
+        "id": "planning",
+        "why": "Réviser une réponse ou un plan après un échec relève de la même logique."
+      },
+      {
+        "id": "rl-verifiable",
+        "why": "Le RL à récompenses vérifiables apprend dans les poids ce que Reflexion apprend dans le contexte."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2303.11366",
+        "title": "Reflexion: Language Agents with Verbal Reinforcement Learning",
+        "year": 2023,
+        "why": "Réflexions verbales stockées en mémoire épisodique entre les essais."
+      },
+      {
+        "arxiv_id": "2303.17651",
+        "title": "Self-Refine: Iterative Refinement with Self-Feedback",
+        "year": 2023,
+        "why": "Boucle génération → retour → raffinement avec un seul modèle."
+      },
+      {
+        "arxiv_id": "2310.01798",
+        "title": "Large Language Models Cannot Self-Correct Reasoning Yet",
+        "year": 2023,
+        "why": "Limites de l’auto-correction sans signal externe."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Les trois étapes de Self-Refine ?",
+      "back_md": "Générer $y_0$, produire un retour critique $fb_t$, raffiner en $y_{t+1}$ — avec le même modèle."
+    },
+    {
+      "front_md": "Les trois composants de Reflexion ?",
+      "back_md": "Un acteur, un évaluateur, un modèle d’auto-réflexion (plus une mémoire épisodique)."
+    },
+    {
+      "front_md": "Pourquoi parle-t-on de « RL verbal » pour Reflexion ?",
+      "back_md": "Le signal d’échec est transformé en texte (réflexion) qui améliore les essais suivants, sans modifier les poids."
+    },
+    {
+      "front_md": "Résultat phare de Reflexion sur HumanEval ?",
+      "back_md": "91 % de pass@1, contre 80 % pour GPT-4 seul à l’époque."
+    },
+    {
+      "front_md": "Gain moyen rapporté par Self-Refine ?",
+      "back_md": "Environ 20 points absolus en moyenne sur 7 tâches."
+    },
+    {
+      "front_md": "Condition principale pour que l’auto-correction fonctionne bien ?",
+      "back_md": "Disposer d’un signal externe fiable (tests, erreurs d’exécution, retour de l’environnement)."
+    },
+    {
+      "front_md": "Quel risque montre Huang et al. (2023) ?",
+      "back_md": "Sans retour externe, un LLM qui se relit peut transformer une réponse juste en réponse fausse."
+    },
+    {
+      "front_md": "Pourquoi borner la mémoire de Reflexion à quelques réflexions ?",
+      "back_md": "Pour limiter la taille du contexte et garder les leçons récentes et pertinentes."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans Reflexion, la réflexion $sr_t$ est…",
+      "choices": [
+        "un gradient appliqué aux poids",
+        "un texte court analysant l’échec, ajouté au contexte de l’essai suivant",
+        "une note numérique de 0 à 10",
+        "un nouvel outil créé par l’agent"
+      ],
+      "answer": 1,
+      "explanation_md": "Reflexion apprend en contexte — la leçon est verbale et stockée en mémoire épisodique. Aucun poids n’est modifié ; le signal numérique vient de l’évaluateur, pas de la réflexion."
+    },
+    {
+      "question_md": "Quelle tâche se prête le MIEUX à Reflexion ?",
+      "choices": [
+        "Écrire du code validé par des tests unitaires",
+        "Donner son avis sur un film",
+        "Traduire un poème",
+        "Répondre à une question d’opinion"
+      ],
+      "answer": 0,
+      "explanation_md": "Les tests fournissent un signal externe précis qui rend les réflexions utiles. Les autres tâches n’ont pas de critère de succès objectif."
+    },
+    {
+      "question_md": "Self-Refine se distingue par le fait que…",
+      "choices": [
+        "il fine-tune un modèle critique séparé",
+        "il nécessite des annotations humaines",
+        "le même modèle génère, critique et raffine, sans entraînement",
+        "il ne fonctionne qu’avec des tests unitaires"
+      ],
+      "answer": 2,
+      "explanation_md": "Un seul LLM et trois prompts, aucun entraînement ni annotation. Il ne requiert pas de tests, ce qui est aussi sa limite."
+    },
+    {
+      "question_md": "Pourquoi l’auto-correction pure (sans signal externe) peut-elle dégrader des réponses de raisonnement ?",
+      "choices": [
+        "Parce que le modèle oublie la question",
+        "Parce que le modèle n’a pas plus d’information qu’au premier jet et peut « corriger » une réponse juste à tort",
+        "Parce que les tokens de critique sont plus chers",
+        "Parce que la température augmente à chaque itération"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans nouvelle information, la relecture repose sur le même jugement imparfait ; le modèle peut changer une bonne réponse pour une mauvaise."
+    },
+    {
+      "question_md": "Quel est le rôle de l’évaluateur dans Reflexion ?",
+      "choices": [
+        "Rédiger la réflexion",
+        "Produire le signal de succès ou d’échec (tests, heuristique, LLM juge)",
+        "Exécuter les actions",
+        "Compresser la mémoire"
+      ],
+      "answer": 1,
+      "explanation_md": "L’évaluateur donne $r_t$ ; c’est le modèle d’auto-réflexion qui transforme $(\\tau_t, r_t)$ en leçon écrite, et l’acteur qui agit."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare Self-Refine et Reflexion — sur quoi portent-ils, quel signal utilisent-ils, où est stocké ce qui a été « appris » ?",
+      "rubric": [
+        "Self-Refine raffine une réponse au sein d’une même tentative, avec un retour généré par le modèle lui-même",
+        "Reflexion opère entre plusieurs essais d’un agent, à partir d’un signal d’évaluation (souvent externe)",
+        "Reflexion stocke des réflexions verbales en mémoire épisodique injectée au contexte",
+        "Aucun des deux ne modifie les poids du modèle"
+      ],
+      "model_answer_md": "Self-Refine améliore une sortie dans une même tentative — le modèle critique sa réponse puis la réécrit, en boucle, à partir de son propre retour. Reflexion opère sur plusieurs essais d’un agent — après chaque échec signalé par un évaluateur (tests, environnement), le modèle écrit une réflexion qui est gardée en mémoire épisodique et ajoutée au contexte de l’essai suivant. Dans les deux cas, l’apprentissage se fait dans le contexte, pas dans les poids."
+    },
+    {
+      "question_md": "Un collègue veut ajouter une étape « relis-toi et corrige » à tous les prompts de son système de questions-réponses mathématiques. Qu’en penses-tu ?",
+      "rubric": [
+        "Risque que l’auto-correction sans signal externe dégrade des réponses justes",
+        "Proposition d’un signal externe (exécution de code, vérification symbolique, vote, vérificateur)",
+        "Mesure de l’effet sur un jeu d’évaluation avant de généraliser",
+        "Mention du coût supplémentaire"
+      ],
+      "model_answer_md": "C’est risqué — sans information nouvelle, le modèle peut remplacer une bonne réponse par une mauvaise, ce qu’ont montré des travaux sur l’auto-correction du raisonnement. Je proposerais plutôt un signal externe (faire exécuter le calcul en code, vérifier symboliquement, ou comparer plusieurs échantillons) et, surtout, de mesurer l’effet sur un jeu d’évaluation avant de l’activer partout, en tenant compte du coût en appels supplémentaires."
+    }
+  ]
+}

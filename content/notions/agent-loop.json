@@ -1,0 +1,165 @@
+{
+  "id": "agent-loop",
+  "domain": "agents",
+  "title": "Qu'est-ce qu'un agent LLM ?",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 10,
+  "summary": "La boucle perception → raisonnement → action, et ce qui distingue un agent d’un chatbot ou d’un workflow.",
+  "sheet": {
+    "intuition_md": "Un chatbot répond **une fois** à partir de ce qu’il sait. Un **agent** poursuit un objectif sur **plusieurs étapes** : à chaque tour, il observe l’état du monde, décide d’une action (chercher sur le web, lancer du code, lire un fichier…), observe le résultat, et recommence jusqu’à considérer la tâche terminée.\n\nLe LLM joue le rôle de **politique** : il ne « fait » rien lui-même, il *choisit* la prochaine action à partir du contexte accumulé. Tout le reste — exécuter les outils, renvoyer les résultats, garder la mémoire, arrêter la boucle — est assuré par le programme qui l’entoure (le *harness* ou *scaffold*).\n\nOn distingue souvent :\n- les **workflows** : le chemin est écrit à l’avance par le développeur (chaîne de prompts, routage, parallélisation) ; le LLM remplit des cases ;\n- les **agents** : le LLM décide lui-même du chemin, du nombre d’étapes et des outils à utiliser.\n\nPlus d’autonomie = plus de flexibilité, mais aussi plus de coût, de latence et de risques d’erreur. La bonne pratique est de commencer par le système le plus simple qui marche.",
+    "formalism_md": "On peut voir l’agent comme une politique dans un **POMDP** : l’état réel $s_t$ du monde n’est pas observé, seulement des observations $o_t$.\n\nLe contexte à l’étape $t$ est l’historique :\n$$c_t = (g,\\; o_1, a_1, o_2, a_2, \\dots, o_t)$$\noù $g$ est l’objectif (l’instruction). Le LLM paramétré par $\\theta$ échantillonne l’action :\n$$a_t \\sim \\pi_\\theta(a \\mid c_t)$$\nL’environnement (outils, web, terminal) renvoie $o_{t+1} = E(s_t, a_t)$. La boucle s’arrête quand $a_t$ est une action terminale (« réponse finale ») ou qu’un budget de $T_{\\max}$ étapes est atteint.\n\n**Erreurs composées.** Si chaque étape réussit indépendamment avec probabilité $p$, une tâche de $n$ étapes réussit avec probabilité $p^n$ : avec $p = 0{,}95$ et $n = 20$, on obtient $0{,}95^{20} \\approx 0{,}36$. C’est pourquoi la fiabilité par étape et la capacité à **se corriger** comptent autant que l’intelligence brute.",
+    "example_md": "Le cœur d’un agent tient en quelques lignes :\n\n```python\ndef run_agent(goal, tools, llm, max_steps=20):\n    context = [system_prompt(tools), user(goal)]\n    for _ in range(max_steps):\n        reply = llm(context)                 # le LLM choisit\n        if reply.is_final_answer:\n            return reply.text\n        result = tools[reply.tool](**reply.args)   # le harness exécute\n        context += [reply, observation(result)]    # et renvoie le résultat\n    return \"Budget d’étapes épuisé\"\n```\n\nTout le savoir-faire est ailleurs : la description des outils, le format des observations, la gestion du contexte qui grossit, les garde-fous (budget, confirmation humaine avant une action irréversible).",
+    "pitfalls": [
+      "Croire que l’agent « exécute » : c’est le harness qui exécute ; le LLM ne fait que proposer du texte structuré. Un bug d’agent est souvent un bug d’outil ou de format d’observation.",
+      "Construire un agent autonome là où un workflow fixe suffirait — on paie en coût, latence et imprévisibilité sans gain.",
+      "Ignorer les erreurs composées : une démo réussie sur 3 étapes ne dit rien de la fiabilité sur 30.",
+      "Laisser le contexte grossir sans limite : les observations longues (pages web, logs) saturent la fenêtre et diluent l’attention.",
+      "Oublier les garde-fous : budget d’étapes, bac à sable pour le code, validation humaine avant les actions irréversibles."
+    ],
+    "connections": [
+      {
+        "id": "react",
+        "why": "ReAct est le schéma de prompt qui a popularisé la boucle pensée → action → observation."
+      },
+      {
+        "id": "tool-use",
+        "why": "Les actions d’un agent passent par des outils décrits au modèle."
+      },
+      {
+        "id": "agent-memory",
+        "why": "Quand l’historique dépasse le contexte, il faut une mémoire externe."
+      },
+      {
+        "id": "in-context-learning",
+        "why": "Un agent s’appuie sur la capacité du LLM à suivre des instructions et des exemples sans réentraînement."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2309.07864",
+        "title": "The Rise and Potential of Large Language Model Based Agents: A Survey",
+        "year": 2023,
+        "why": "Panorama du cadre cerveau / perception / action et des applications."
+      },
+      {
+        "arxiv_id": "2308.11432",
+        "title": "A Survey on Large Language Model based Autonomous Agents",
+        "year": 2023,
+        "why": "Taxonomie profil / mémoire / planification / action, et méthodes d’évaluation."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Quel rôle joue le LLM dans un agent ?",
+      "back_md": "Celui de **politique** $\\pi_\\theta(a \\mid c_t)$ — il choisit la prochaine action à partir du contexte. L’exécution est faite par le harness."
+    },
+    {
+      "front_md": "Différence entre un **workflow** et un **agent** ?",
+      "back_md": "Workflow = chemin écrit à l’avance par le développeur. Agent = le LLM décide dynamiquement des étapes et des outils."
+    },
+    {
+      "front_md": "Que contient le contexte $c_t$ d’un agent ?",
+      "back_md": "L’objectif puis l’historique alterné des observations et actions $(g, o_1, a_1, \\dots, o_t)$."
+    },
+    {
+      "front_md": "Quelles sont les deux conditions d’arrêt usuelles de la boucle ?",
+      "back_md": "Une action terminale (réponse finale) ou un budget maximal d’étapes."
+    },
+    {
+      "front_md": "Taux de réussite d’une tâche de 20 étapes à 95 % de réussite par étape ?",
+      "back_md": "$0{,}95^{20} \\approx 36\\,\\%$ — les erreurs se composent."
+    },
+    {
+      "front_md": "Pourquoi parle-t-on de POMDP pour un agent ?",
+      "back_md": "L’agent ne voit pas l’état complet du monde, seulement des observations partielles (résultats d’outils)."
+    },
+    {
+      "front_md": "Citer trois garde-fous essentiels d’un agent.",
+      "back_md": "Budget d’étapes, exécution en bac à sable, validation humaine avant une action irréversible."
+    },
+    {
+      "front_md": "Principe de conception recommandé avant de construire un agent ?",
+      "back_md": "Commencer par le système le plus simple qui marche (un appel, puis un workflow) et n’ajouter de l’autonomie que si elle apporte un gain mesurable."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans une boucle d’agent, qui exécute réellement l’appel à un outil ?",
+      "choices": [
+        "Le LLM, pendant la génération",
+        "Le programme hôte (harness), qui lit la sortie structurée du LLM",
+        "Le tokenizer",
+        "Le fournisseur du modèle, côté serveur, systématiquement"
+      ],
+      "answer": 1,
+      "explanation_md": "Le LLM produit seulement du texte (souvent un appel structuré). C’est le harness qui l’interprète, exécute l’outil et renvoie le résultat comme observation. Le tokenizer ne fait que découper le texte ; certains fournisseurs exécutent quelques outils côté serveur, mais ce n’est pas le cas général."
+    },
+    {
+      "question_md": "Un agent réussit chaque étape avec probabilité 0,9. Probabilité de réussir une tâche de 10 étapes (étapes indépendantes) ?",
+      "choices": [
+        "Environ 90 %",
+        "Environ 65 %",
+        "Environ 35 %",
+        "Environ 10 %"
+      ],
+      "answer": 2,
+      "explanation_md": "$0{,}9^{10} \\approx 0{,}35$. 90 % confond fiabilité par étape et par tâche ; 65 % correspondrait à environ 4 étapes ; 10 % est bien trop pessimiste."
+    },
+    {
+      "question_md": "Quelle situation justifie le MIEUX un agent autonome plutôt qu’un workflow fixe ?",
+      "choices": [
+        "Classer des e-mails dans 5 catégories connues",
+        "Traduire un document en 3 langues",
+        "Corriger un bug dans une base de code inconnue, où les fichiers à lire ne sont pas connus d’avance",
+        "Résumer un article"
+      ],
+      "answer": 2,
+      "explanation_md": "Le nombre et la nature des étapes y sont imprévisibles — c’est là que l’autonomie paie. Les trois autres tâches ont un chemin connu à l’avance : un appel ou un workflow fixe suffit."
+    },
+    {
+      "question_md": "Quelle est la principale raison pour laquelle le contexte d’un agent pose problème sur les tâches longues ?",
+      "choices": [
+        "Les tokens d’action sont plus chers que les tokens de texte",
+        "Les observations s’accumulent, saturent la fenêtre et diluent l’attention du modèle",
+        "Le LLM oublie l’objectif dès la deuxième étape",
+        "Les outils refusent de répondre après 10 appels"
+      ],
+      "answer": 1,
+      "explanation_md": "Pages web, logs et sorties de commandes s’empilent dans $c_t$. Il faut tronquer, résumer ou déporter en mémoire externe. Les autres propositions sont fausses ou anecdotiques."
+    },
+    {
+      "question_md": "Dans le formalisme POMDP d’un agent, $o_{t+1}$ désigne…",
+      "choices": [
+        "l’observation renvoyée par l’environnement après l’action $a_t$",
+        "la prochaine action choisie par le LLM",
+        "l’état réel complet du monde",
+        "la récompense finale"
+      ],
+      "answer": 0,
+      "explanation_md": "$o_{t+1} = E(s_t, a_t)$ est ce que l’agent voit en retour (résultat d’outil). L’action est $a_t$, l’état réel $s_t$ n’est pas observé, et la récompense est une autre quantité."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique avec tes mots la différence entre un workflow LLM et un agent, et donne un critère pour choisir l’un ou l’autre.",
+      "rubric": [
+        "Workflow = enchaînement d’étapes défini à l’avance par le développeur",
+        "Agent = le LLM choisit dynamiquement les étapes et les outils, en boucle",
+        "Critère de choix lié à la prévisibilité des étapes (connues d’avance → workflow)",
+        "Mention du coût / de la latence / du risque d’erreur accrus de l’autonomie"
+      ],
+      "model_answer_md": "Dans un workflow, le développeur fixe le chemin (par exemple extraire → classer → résumer) et le LLM remplit chaque étape. Dans un agent, le LLM décide à chaque tour de l’action suivante et du moment où s’arrêter. On choisit un workflow quand les étapes sont connues d’avance et stables ; un agent quand elles dépendent de ce qu’on découvre en chemin (débogage, recherche ouverte). L’autonomie coûte plus cher, est plus lente et plus imprévisible, donc on ne l’ajoute que si elle apporte un gain mesurable."
+    },
+    {
+      "question_md": "Pourquoi la fiabilité par étape est-elle critique pour un agent ? Appuie-toi sur un calcul.",
+      "rubric": [
+        "Les erreurs se composent multiplicativement sur les étapes",
+        "Calcul correct du type $p^n$ (ex. $0{,}95^{20} \\approx 0{,}36$)",
+        "Conséquence — l’auto-correction, les vérifications ou la réduction du nombre d’étapes sont essentielles"
+      ],
+      "model_answer_md": "Si chaque étape réussit avec probabilité $p$ de façon indépendante, une tâche de $n$ étapes réussit avec $p^n$. Avec $p = 0{,}95$ et $n = 20$, on tombe à environ 36 %. Un petit gain de fiabilité par étape a donc un effet énorme sur les tâches longues ; d’où l’importance de pouvoir détecter et corriger ses erreurs (tests, vérifications, réflexion) et de limiter le nombre d’étapes inutiles."
+    }
+  ]
+}

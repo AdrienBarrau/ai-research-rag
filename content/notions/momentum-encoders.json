@@ -1,0 +1,164 @@
+{
+  "id": "momentum-encoders",
+  "domain": "self-supervised",
+  "title": "MoCo & encodeurs à momentum",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 12,
+  "summary": "Une file de négatifs et un encodeur moyenné pour découpler taille de batch et nombre de négatifs.",
+  "sheet": {
+    "intuition_md": "Le contrastif veut **beaucoup de négatifs**, mais SimCLR les tire du batch — d’où des batchs énormes. **MoCo** (*Momentum Contrast*) voit le problème comme la construction d’un **dictionnaire** :\n\n- une **file** (*queue*) garde les représentations des derniers batchs (65 536 clés par défaut) : on a donc énormément de négatifs, même avec un batch de 256 ;\n- mais ces clés ont été calculées à des moments différents ; si l’encodeur des clés change vite, elles deviennent **incohérentes** entre elles. MoCo utilise donc un **encodeur de clés à momentum** : une moyenne mobile exponentielle (EMA) très lente de l’encodeur des requêtes.\n\nAvec $m = 0{,}999$, l’encodeur de clés évolue doucement et la file reste cohérente. Les auteurs montrent qu’avec $m = 0$ (copie directe), l’entraînement échoue.\n\n**MoCo v2** ajoute deux idées de SimCLR — une tête de projection MLP et des augmentations plus fortes (dont le flou) — et dépasse SimCLR avec des batchs 16 fois plus petits.",
+    "formalism_md": "Requête $q = f_q(x^q)$, clé positive $k_+ = f_k(x^k)$ (autre vue de la même image), et $K$ clés négatives $\\{k_i\\}$ issues de la file. Perte InfoNCE avec température $\\tau$ (0,07 dans MoCo v1) :\n$$\\mathcal{L}_q = -\\log \\frac{\\exp(q \\cdot k_+ / \\tau)}{\\sum_{i=0}^{K} \\exp(q \\cdot k_i / \\tau)}$$\n(la somme inclut le positif et les $K$ négatifs).\n\nSeul $\\theta_q$ reçoit des gradients ; l’encodeur des clés suit une moyenne mobile :\n$$\\theta_k \\leftarrow m\\,\\theta_k + (1 - m)\\,\\theta_q, \\qquad m = 0{,}999$$\n\nAprès chaque itération, les clés du batch courant sont **ajoutées** à la file et les plus anciennes **retirées** (FIFO). La taille du dictionnaire $K$ est ainsi découplée de la taille du batch.\n\n**Shuffling BN.** La BatchNorm peut laisser « fuir » de l’information entre la requête et la clé d’un même échantillon dans un batch (le modèle triche via les statistiques du batch). MoCo mélange les échantillons entre GPU pour calculer la BN des clés.",
+    "example_md": "Le pseudo-code de MoCo (simplifié) :\n\n```python\nfor x in loader:\n    x_q, x_k = aug(x), aug(x)\n    q = normalize(f_q(x_q))                    # N × C\n    with torch.no_grad():\n        momentum_update(f_k, f_q, m=0.999)\n        k = normalize(f_k(x_k))                # N × C, pas de gradient\n    l_pos = (q * k).sum(1, keepdim=True)       # N × 1\n    l_neg = q @ queue.T                        # N × K\n    logits = torch.cat([l_pos, l_neg], 1) / 0.07\n    loss = F.cross_entropy(logits, zeros(N))   # le positif est en position 0\n    loss.backward(); opt.step()\n    enqueue(queue, k); dequeue(queue)\n```",
+    "pitfalls": [
+      "Momentum trop faible — les clés de la file deviennent incohérentes et l’entraînement se dégrade (échec complet à $m = 0$).",
+      "Fuite par la BatchNorm — sans shuffling BN (ou autre parade), le modèle triche et la perte baisse sans apprentissage utile.",
+      "File trop grande par rapport à la vitesse d’évolution du modèle — des clés trop anciennes sont « périmées ».",
+      "Confondre l’EMA de MoCo (pour la cohérence des clés) avec celle de BYOL/DINO (pour fournir une cible sans négatifs) — même outil, rôle différent."
+    ],
+    "connections": [
+      {
+        "id": "contrastive-infonce",
+        "why": "MoCo utilise la même perte InfoNCE, avec des négatifs venant d’une file."
+      },
+      {
+        "id": "non-contrastive",
+        "why": "BYOL réutilise l’encodeur à momentum, mais supprime les négatifs."
+      },
+      {
+        "id": "self-distillation",
+        "why": "Le professeur EMA de DINO descend directement de l’encodeur de clés de MoCo."
+      },
+      {
+        "id": "normalization",
+        "why": "La BatchNorm peut créer une fuite d’information entre vues."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1911.05722",
+        "title": "Momentum Contrast for Unsupervised Visual Representation Learning",
+        "year": 2019,
+        "why": "MoCo — file de négatifs et encodeur à momentum."
+      },
+      {
+        "arxiv_id": "2003.04297",
+        "title": "Improved Baselines with Momentum Contrastive Learning",
+        "year": 2020,
+        "why": "MoCo v2 — tête MLP et augmentations plus fortes."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Quel problème de SimCLR MoCo résout-il ?",
+      "back_md": "La dépendance du nombre de négatifs à la taille du batch."
+    },
+    {
+      "front_md": "Que contient la file de MoCo ?",
+      "back_md": "Les représentations (clés) des batchs précédents, utilisées comme négatifs."
+    },
+    {
+      "front_md": "Mise à jour de l’encodeur de clés ?",
+      "back_md": "$\\theta_k \\leftarrow m\\,\\theta_k + (1-m)\\,\\theta_q$ avec $m = 0{,}999$."
+    },
+    {
+      "front_md": "Pourquoi un momentum élevé ?",
+      "back_md": "Pour que les clés de la file, calculées à des moments différents, restent cohérentes entre elles."
+    },
+    {
+      "front_md": "Que se passe-t-il avec $m = 0$ ?",
+      "back_md": "L’entraînement échoue — les clés changent trop vite et la file devient incohérente."
+    },
+    {
+      "front_md": "Qu’est-ce que le shuffling BN ?",
+      "back_md": "Mélanger les échantillons entre GPU pour la BN des clés, afin d’éviter une fuite d’information via les statistiques du batch."
+    },
+    {
+      "front_md": "Apports de MoCo v2 ?",
+      "back_md": "Tête de projection MLP, augmentations plus fortes (flou), schedule cosinus."
+    },
+    {
+      "front_md": "Taille de file par défaut dans MoCo ?",
+      "back_md": "65 536 clés."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans MoCo, quels paramètres reçoivent des gradients ?",
+      "choices": [
+        "Seulement ceux de l’encodeur des requêtes",
+        "Seulement ceux de l’encodeur des clés",
+        "Les deux",
+        "Aucun, tout est mis à jour par EMA"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\theta_q$ est appris par rétropropagation ; $\\theta_k$ suit $\\theta_q$ par moyenne mobile, sans gradient."
+    },
+    {
+      "question_md": "Pourquoi la file de MoCo exige-t-elle un encodeur de clés qui évolue lentement ?",
+      "choices": [
+        "Pour économiser de la mémoire",
+        "Pour que des clés calculées à des itérations différentes restent comparables",
+        "Pour augmenter la température",
+        "Pour éviter le surapprentissage"
+      ],
+      "answer": 1,
+      "explanation_md": "Si l’encodeur change vite, une clé vieille de 100 itérations vit dans un espace différent de la requête actuelle ; la comparaison n’a plus de sens."
+    },
+    {
+      "question_md": "Quel phénomène le shuffling BN combat-il ?",
+      "choices": [
+        "L’effondrement des représentations",
+        "L’explosion des gradients",
+        "Une fuite d’information entre requête et clé via les statistiques de BatchNorm du batch",
+        "Les faux négatifs"
+      ],
+      "answer": 2,
+      "explanation_md": "Les statistiques de BN calculées sur un batch contenant à la fois la requête et sa clé permettent au modèle de « tricher »."
+    },
+    {
+      "question_md": "MoCo v2 dépasse SimCLR principalement…",
+      "choices": [
+        "grâce à une architecture Transformer",
+        "en reprenant la tête MLP et les fortes augmentations de SimCLR, avec des batchs bien plus petits",
+        "en supprimant les négatifs",
+        "en augmentant la taille du batch à 8192"
+      ],
+      "answer": 1,
+      "explanation_md": "MoCo v2 combine la file de MoCo avec les ingrédients clés de SimCLR et obtient de meilleurs résultats avec un batch de 256."
+    },
+    {
+      "question_md": "Dans le pseudo-code de MoCo, pourquoi la cible de l’entropie croisée est-elle 0 ?",
+      "choices": [
+        "Parce que la perte doit être nulle",
+        "Parce que la température vaut 0",
+        "Parce que la file est vide au départ",
+        "Parce que le logit positif est placé en première position, devant les K négatifs"
+      ],
+      "answer": 3,
+      "explanation_md": "Les logits sont concaténés comme [positif, négatifs] ; la « bonne classe » est donc l’indice 0."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi MoCo combine une file de négatifs ET un encodeur à momentum. Que se passerait-il avec l’un sans l’autre ?",
+      "rubric": [
+        "La file fournit beaucoup de négatifs indépendamment de la taille du batch",
+        "Les clés de la file proviennent d’encodeurs à des instants différents",
+        "L’encodeur à momentum les garde cohérentes",
+        "File sans momentum — clés incohérentes, entraînement qui échoue ; momentum sans file — retour au problème des petits batchs"
+      ],
+      "model_answer_md": "La file permet d’avoir des dizaines de milliers de négatifs avec un petit batch, mais ces clés ont été calculées à des itérations différentes. Si l’encodeur des clés était une copie de l’encodeur des requêtes ($m = 0$), il changerait à chaque pas et les vieilles clés ne seraient plus comparables — les auteurs observent que l’entraînement échoue. L’encodeur à momentum évolue très lentement, ce qui garde la file cohérente. Inversement, un encodeur à momentum sans file ne donnerait que les négatifs du batch courant, et on retomberait dans la dépendance aux très grands batchs."
+    },
+    {
+      "question_md": "Compare le rôle de l’encodeur à moyenne mobile dans MoCo et dans BYOL.",
+      "rubric": [
+        "MoCo — l’EMA garantit la cohérence des clés de la file (négatifs)",
+        "BYOL — l’EMA fournit une cible stable à prédire, sans négatifs",
+        "Même mécanisme mathématique, finalité différente"
+      ],
+      "model_answer_md": "Dans MoCo, l’EMA sert à produire des clés cohérentes dans le temps pour qu’une grande file de négatifs reste utilisable ; l’anti-effondrement vient des négatifs. Dans BYOL, il n’y a pas de négatifs — le réseau en ligne prédit la sortie d’un réseau cible moyenné, et cette cible lente, combinée au prédicteur et à l’arrêt du gradient, contribue à éviter l’effondrement. C’est la même mise à jour $\\theta \\leftarrow m\\theta + (1-m)\\theta'$, mais pour des raisons différentes."
+    }
+  ]
+}

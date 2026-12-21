@@ -1,0 +1,173 @@
+{
+  "id": "agent-memory",
+  "domain": "agents",
+  "title": "Mémoire des agents",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 14,
+  "summary": "Mémoire de travail, épisodique, sémantique — et comment la gérer hors du contexte.",
+  "sheet": {
+    "intuition_md": "La fenêtre de contexte est la **mémoire de travail** de l’agent : tout ce qu’il « voit » maintenant. Elle est limitée et chère. Pour des tâches longues ou des agents persistants, il faut une **mémoire externe** et des règles pour y écrire et y lire.\n\nUne typologie utile, inspirée des sciences cognitives (cadre CoALA) :\n- **travail** : le contexte courant ;\n- **épisodique** : ce qui s’est passé (conversations, essais, réflexions) ;\n- **sémantique** : des faits sur le monde ou l’utilisateur ;\n- **procédurale** : savoir-faire (prompts, code, compétences).\n\nDeux architectures marquantes :\n- **Generative Agents** (25 personnages qui vivent dans une petite ville simulée) : un *flux de mémoire* de toutes les observations, une récupération qui combine **récence, importance et pertinence**, et des **réflexions** périodiques qui synthétisent des idées de plus haut niveau.\n- **MemGPT** : s’inspire du système d’exploitation — le contexte est la RAM, la mémoire externe le disque, et le LLM **pagine lui-même** l’information via des appels de fonctions.",
+    "formalism_md": "**Generative Agents — score de récupération.** Pour une requête $q$ et un souvenir $m$ :\n$$\\text{score}(m) = \\alpha_{\\text{rec}} \\cdot \\text{recency}(m) + \\alpha_{\\text{imp}} \\cdot \\text{importance}(m) + \\alpha_{\\text{rel}} \\cdot \\text{relevance}(m, q)$$\n- $\\text{recency}(m) = \\gamma^{\\Delta t}$, décroissance exponentielle depuis le dernier accès ($\\gamma = 0{,}995$ par heure de jeu) ;\n- $\\text{importance}(m) \\in [1, 10]$, notée par le LLM à l’écriture (« se brosser les dents » = 1, « une rupture » = 8–10) ;\n- $\\text{relevance}(m, q) = \\cos(e_m, e_q)$, similarité d’embeddings.\n\nChaque terme est normalisé dans $[0, 1]$ (min-max) et, dans l’implémentation, $\\alpha_{\\text{rec}} = \\alpha_{\\text{imp}} = \\alpha_{\\text{rel}} = 1$. Les $k$ meilleurs souvenirs qui tiennent dans le contexte sont injectés. Quand la somme des importances récentes dépasse un seuil, l’agent génère des **réflexions** stockées elles aussi comme souvenirs.\n\n**MemGPT.** Contexte principal = instructions système + *working context* (faits clés éditables) + file FIFO des messages. Contexte externe = *recall storage* (historique complet, cherchable) + *archival storage* (documents). Quand la file approche de la limite, le système envoie un **avertissement de pression mémoire** ; le LLM appelle des fonctions (`archival_memory_insert`, `archival_memory_search`, `core_memory_replace`…) pour sauvegarder ou rappeler l’information.",
+    "example_md": "Assistant personnel avec mémoire sémantique :\n\n```text\nConversation du 3 mars : « Je suis végétarien et j’ai un chat, Miso. »\n→ écriture mémoire : {fait: \"utilisateur végétarien\", importance: 7}\n                     {fait: \"chat nommé Miso\", importance: 5}\n\nConversation du 20 avril : « Une idée de recette pour ce soir ? »\n→ requête mémoire « préférences alimentaires » → récupère « végétarien »\n→ réponse adaptée sans que l’utilisateur ait à le répéter\n```\n\nRègle de base : **écrire** des faits atomiques datés, **lire** par pertinence + récence, et **mettre à jour / supprimer** quand un fait change (« je ne suis plus végétarien »).",
+    "pitfalls": [
+      "Tout stocker — la récupération devient bruitée et les souvenirs non pertinents polluent le contexte.",
+      "Faits obsolètes ou contradictoires — sans mise à jour ni datation, l’agent mélange l’ancien et le nouveau.",
+      "Résumer agressivement — on perd les détails qui comptaient (un identifiant, un chiffre exact).",
+      "Confier la gestion mémoire au LLM sans garde-fous — il peut oublier d’écrire ou écraser une information utile.",
+      "Vie privée — une mémoire persistante d’utilisateur impose consentement, visibilité et droit à l’oubli."
+    ],
+    "connections": [
+      {
+        "id": "rag-basics",
+        "why": "Lire une mémoire externe est un problème de récupération d’information."
+      },
+      {
+        "id": "reflection",
+        "why": "Les réflexions sont une forme de mémoire épisodique synthétisée."
+      },
+      {
+        "id": "long-context-vs-rag",
+        "why": "Le choix entre tout mettre en contexte et récupérer à la demande se pose aussi pour la mémoire."
+      },
+      {
+        "id": "agent-loop",
+        "why": "La mémoire de travail est le contexte de la boucle d’agent."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2304.03442",
+        "title": "Generative Agents: Interactive Simulacra of Human Behavior",
+        "year": 2023,
+        "why": "Flux de mémoire, récupération récence / importance / pertinence, réflexions."
+      },
+      {
+        "arxiv_id": "2310.08560",
+        "title": "MemGPT: Towards LLMs as Operating Systems",
+        "year": 2023,
+        "why": "Gestion de mémoire hiérarchique pilotée par le LLM, inspirée de l’OS."
+      },
+      {
+        "arxiv_id": "2309.02427",
+        "title": "Cognitive Architectures for Language Agents",
+        "year": 2023,
+        "why": "Le cadre CoALA — mémoires de travail, épisodique, sémantique, procédurale."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Quels sont les quatre types de mémoire du cadre CoALA ?",
+      "back_md": "Travail (contexte), épisodique, sémantique, procédurale."
+    },
+    {
+      "front_md": "Les trois termes du score de récupération de Generative Agents ?",
+      "back_md": "Récence (décroissance exponentielle), importance (notée par le LLM), pertinence (similarité d’embeddings)."
+    },
+    {
+      "front_md": "Comment l’importance d’un souvenir est-elle obtenue dans Generative Agents ?",
+      "back_md": "Le LLM la note de 1 à 10 au moment de l’écriture."
+    },
+    {
+      "front_md": "Qu’est-ce qu’une « réflexion » dans Generative Agents ?",
+      "back_md": "Une synthèse de plus haut niveau générée périodiquement à partir des souvenirs récents, stockée comme un souvenir."
+    },
+    {
+      "front_md": "Quelle analogie fonde MemGPT ?",
+      "back_md": "Le système d’exploitation — contexte = RAM, stockage externe = disque, le LLM pagine l’information."
+    },
+    {
+      "front_md": "Que déclenche une « pression mémoire » dans MemGPT ?",
+      "back_md": "Un avertissement qui pousse le LLM à sauvegarder l’information importante via des appels de fonctions avant éviction."
+    },
+    {
+      "front_md": "Pourquoi dater les faits en mémoire ?",
+      "back_md": "Pour gérer les mises à jour et contradictions (un fait récent remplace un ancien)."
+    },
+    {
+      "front_md": "Principal risque de résumer la mémoire ?",
+      "back_md": "Perdre des détails précis (identifiants, chiffres) qui s’avèrent importants plus tard."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans Generative Agents, la récence d’un souvenir est modélisée par…",
+      "choices": [
+        "une décroissance exponentielle depuis le dernier accès",
+        "le nombre de fois où il a été lu",
+        "une note donnée par le LLM",
+        "sa longueur en tokens"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\text{recency} = \\gamma^{\\Delta t}$ avec $\\gamma = 0{,}995$ par heure de jeu. L’importance est la note du LLM ; la fréquence de lecture et la longueur n’entrent pas dans le score."
+    },
+    {
+      "question_md": "Pourquoi combiner importance et pertinence plutôt que la seule similarité d’embeddings ?",
+      "choices": [
+        "Pour réduire la taille des embeddings",
+        "Parce que des souvenirs très similaires mais anodins ne doivent pas évincer des événements marquants",
+        "Parce que la similarité cosinus est toujours fausse",
+        "Pour éviter de stocker des dates"
+      ],
+      "answer": 1,
+      "explanation_md": "La pertinence seule ramène des souvenirs proches mais triviaux ; l’importance favorise les événements marquants et la récence les informations fraîches."
+    },
+    {
+      "question_md": "Dans MemGPT, qui décide de déplacer une information vers le stockage d’archive ?",
+      "choices": [
+        "Un algorithme LRU fixe",
+        "L’utilisateur, manuellement",
+        "Le LLM lui-même, via des appels de fonctions",
+        "Le tokenizer"
+      ],
+      "answer": 2,
+      "explanation_md": "L’originalité de MemGPT est que le LLM gère sa propre mémoire par des fonctions dédiées, alerté par des avertissements de pression mémoire."
+    },
+    {
+      "question_md": "L’utilisateur dit « je ne suis plus végétarien ». Quelle opération mémoire est la plus importante ?",
+      "choices": [
+        "Ajouter le nouveau fait en gardant l’ancien sans marque",
+        "Mettre à jour ou invalider l’ancien fait",
+        "Ne rien faire, le contexte suffit",
+        "Augmenter l’importance de l’ancien fait"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans mise à jour, l’agent récupérera des faits contradictoires. Il faut remplacer ou marquer l’ancien fait comme obsolète."
+    },
+    {
+      "question_md": "Les réflexions de Generative Agents sont déclenchées quand…",
+      "choices": [
+        "l’utilisateur le demande",
+        "le contexte est plein",
+        "chaque nuit à minuit, systématiquement",
+        "la somme des importances des souvenirs récents dépasse un seuil"
+      ],
+      "answer": 3,
+      "explanation_md": "Le déclencheur est l’accumulation d’événements importants ; cela produit des synthèses quand il s’est passé assez de choses marquantes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris le mécanisme de récupération de Generative Agents et justifie chacun de ses termes.",
+      "rubric": [
+        "Score = combinaison de récence, importance et pertinence",
+        "Récence = décroissance exponentielle (informations fraîches)",
+        "Importance notée par le LLM (événements marquants)",
+        "Pertinence = similarité d’embeddings avec la requête",
+        "Normalisation et sélection des meilleurs souvenirs qui tiennent dans le contexte"
+      ],
+      "model_answer_md": "Chaque souvenir reçoit un score somme de trois termes normalisés. La récence, $\\gamma^{\\Delta t}$, favorise ce qui vient de se passer ; l’importance, notée de 1 à 10 par le LLM à l’écriture, fait remonter les événements marquants même anciens ; la pertinence, similarité cosinus entre l’embedding du souvenir et celui de la requête, garantit le lien avec la situation actuelle. On normalise chaque terme et on injecte les meilleurs souvenirs qui tiennent dans le contexte. Un seul critère ne suffit pas — la pertinence seule ramène des banalités, la récence seule oublie l’essentiel."
+    },
+    {
+      "question_md": "Tu construis un assistant qui se souvient des préférences de ses utilisateurs sur plusieurs mois. Quelles règles d’écriture, de lecture et de mise à jour proposes-tu ?",
+      "rubric": [
+        "Écrire des faits atomiques, datés, avec une importance ou un type",
+        "Lire par pertinence et récence, en budget de contexte limité",
+        "Mettre à jour ou invalider les faits contradictoires",
+        "Considérations de vie privée (consentement, visibilité, suppression)"
+      ],
+      "model_answer_md": "J’écris des faits courts et atomiques, datés et typés (préférence, contrainte, information personnelle), plutôt que des transcriptions entières. À la lecture, je récupère les faits pertinents pour la requête en pondérant par la récence, dans un budget de tokens fixe. Quand un nouveau fait contredit un ancien, je remplace ou marque l’ancien comme obsolète. Enfin, l’utilisateur doit savoir ce qui est mémorisé, pouvoir le consulter et le supprimer."
+    }
+  ]
+}

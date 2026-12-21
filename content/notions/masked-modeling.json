@@ -1,0 +1,165 @@
+{
+  "id": "masked-modeling",
+  "domain": "self-supervised",
+  "title": "Masked image modeling (MAE, BEiT)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 13,
+  "summary": "Reconstruire des patchs masqués — l’idée de BERT appliquée aux images.",
+  "sheet": {
+    "intuition_md": "BERT apprend en devinant des mots masqués. Avec les **Vision Transformers**, qui découpent l’image en patchs comme des « mots », l’idée devient naturelle en vision.\n\n- **BEiT** (2021) : on masque environ 40 % des patchs (par blocs) et le modèle prédit des **jetons visuels discrets** produits par un tokenizer d’images pré-entraîné (le dVAE de DALL·E).\n- **MAE** (*Masked Autoencoders*, He et al., 2021) : plus simple et plus radical. On masque **75 %** des patchs au hasard, on n’envoie à l’encodeur **que les 25 % visibles**, et un **décodeur léger** reconstruit les **pixels** manquants.\n\nPourquoi masquer autant ? Les images sont très **redondantes** spatialement : avec 15 % de masque (comme BERT), on reconstruit en interpolant les voisins. À 75 %, il faut comprendre l’objet et la scène. Bonus : l’encodeur ne traite qu’un quart des patchs, d’où un entraînement **3× plus rapide** (ou plus).\n\nMAE brille en **fine-tuning** (87,8 % sur ImageNet-1K avec un ViT-H, en n’utilisant que ImageNet-1K), mais ses représentations sont moins bonnes en évaluation **linéaire** que celles des méthodes contrastives ou de DINO.",
+    "formalism_md": "Image découpée en $N$ patchs $\\{x_i\\}$. On tire un ensemble masqué $M$ avec $|M| = \\rho N$ ($\\rho = 0{,}75$). L’encodeur $E$ (ViT) ne traite que les patchs visibles ; le décodeur $D$ reçoit leurs représentations plus des **jetons de masque** appris (avec embeddings de position) et prédit les pixels :\n$$\\hat{x} = D\\big(E(\\{x_i\\}_{i \\notin M}),\\; [\\text{MASK}]_{i \\in M}\\big)$$\nLa perte est l’erreur quadratique **sur les seuls patchs masqués** :\n$$\\mathcal{L}_{\\text{MAE}} = \\frac{1}{|M|} \\sum_{i \\in M} \\big\\| \\hat{x}_i - \\tilde{x}_i \\big\\|_2^2$$\noù $\\tilde{x}_i$ est le patch cible, de préférence **normalisé par patch** (moyenne et variance du patch), ce qui améliore la qualité des représentations.\n\n**BEiT** : un tokenizer $\\mathcal{T}$ associe à chaque patch un jeton $v_i \\in \\{1, \\dots, |\\mathcal{V}|\\}$ ($|\\mathcal{V}| = 8192$) ; on maximise $\\sum_{i \\in M} \\log p(v_i \\mid x_{\\setminus M})$.\n\nAprès pré-entraînement, on **jette le décodeur** et on garde l’encodeur.",
+    "example_md": "Le masquage aléatoire de MAE, tel qu’implémenté (mélange puis découpe) :\n\n```python\ndef random_masking(x, ratio=0.75):          # x : (B, N, D) patchs embeddés\n    B, N, D = x.shape\n    keep = int(N * (1 - ratio))\n    noise = torch.rand(B, N)\n    ids_shuffle = noise.argsort(dim=1)        # permutation aléatoire\n    ids_keep = ids_shuffle[:, :keep]\n    x_visible = torch.gather(x, 1, ids_keep[..., None].expand(-1, -1, D))\n    return x_visible, ids_shuffle             # l’encodeur ne voit que x_visible\n```\n\nAvec 196 patchs (image 224², patchs 16²), l’encodeur ne traite que 49 jetons : c’est d’ici que vient l’accélération.",
+    "pitfalls": [
+      "Masquer trop peu (15 % comme BERT) — la tâche se résout par interpolation locale et apprend peu.",
+      "Calculer la perte sur tous les patchs — la reconstruction des patchs visibles est triviale et dilue le signal.",
+      "Juger MAE en évaluation linéaire seulement — il est conçu pour le fine-tuning, où il excelle.",
+      "Donner les jetons de masque à l’encodeur (comme BEiT) — on perd l’accélération et on crée un décalage entre pré-entraînement et usage.",
+      "Les objectifs pixel dépensent de la capacité sur des détails de haute fréquence ; c’est une motivation de JEPA."
+    ],
+    "connections": [
+      {
+        "id": "bert-encoders",
+        "why": "Le masked language modeling est l’inspiration directe."
+      },
+      {
+        "id": "vit",
+        "why": "Le découpage en patchs du ViT rend le masquage naturel et efficace."
+      },
+      {
+        "id": "jepa",
+        "why": "I-JEPA prédit les régions masquées dans l’espace des représentations plutôt que des pixels."
+      },
+      {
+        "id": "vae",
+        "why": "Le tokenizer discret de BEiT est un autoencodeur variationnel discret (dVAE)."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2111.06377",
+        "title": "Masked Autoencoders Are Scalable Vision Learners",
+        "year": 2021,
+        "why": "MAE — 75 % de masque, encodeur sur les patchs visibles, décodeur léger."
+      },
+      {
+        "arxiv_id": "2106.08254",
+        "title": "BEiT: BERT Pre-Training of Image Transformers",
+        "year": 2021,
+        "why": "Prédiction de jetons visuels discrets pour les patchs masqués."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Taux de masquage de MAE ?",
+      "back_md": "75 % des patchs, tirés au hasard."
+    },
+    {
+      "front_md": "Pourquoi un taux de masque aussi élevé en vision ?",
+      "back_md": "Les images sont très redondantes ; avec peu de masque, l’interpolation locale suffit."
+    },
+    {
+      "front_md": "Que voit l’encodeur de MAE ?",
+      "back_md": "Seulement les patchs visibles (25 %), sans jetons de masque."
+    },
+    {
+      "front_md": "Sur quels patchs la perte MAE est-elle calculée ?",
+      "back_md": "Seulement sur les patchs masqués."
+    },
+    {
+      "front_md": "Que prédit BEiT ?",
+      "back_md": "Des jetons visuels discrets (vocabulaire de 8 192) issus du dVAE de DALL·E."
+    },
+    {
+      "front_md": "Que fait-on du décodeur après le pré-entraînement MAE ?",
+      "back_md": "On le jette ; on garde l’encodeur."
+    },
+    {
+      "front_md": "Où MAE excelle-t-il, et où est-il plus faible ?",
+      "back_md": "Excellent en fine-tuning, plus faible en évaluation linéaire."
+    },
+    {
+      "front_md": "Quelle astuce sur la cible améliore MAE ?",
+      "back_md": "Normaliser chaque patch cible (moyenne et variance du patch)."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi MAE s’entraîne-t-il environ 3× plus vite qu’un ViT qui traiterait toute l’image ?",
+      "choices": [
+        "Parce que l’encodeur ne traite que 25 % des patchs",
+        "Parce qu’il utilise des convolutions",
+        "Parce qu’il n’a pas de décodeur",
+        "Parce qu’il utilise une précision de 4 bits"
+      ],
+      "answer": 0,
+      "explanation_md": "L’encodeur, la partie lourde, ne voit qu’un quart des jetons ; le décodeur est léger. MAE a bien un décodeur."
+    },
+    {
+      "question_md": "Avec un taux de masque de 15 % sur des images, que risque-t-on ?",
+      "choices": [
+        "Une tâche trop difficile",
+        "Une tâche résolue par interpolation locale, qui apprend peu de sémantique",
+        "L’effondrement des représentations",
+        "Une explosion mémoire"
+      ],
+      "answer": 1,
+      "explanation_md": "La redondance spatiale permet de deviner un patch à partir de ses voisins ; il faut masquer beaucoup pour forcer la compréhension globale."
+    },
+    {
+      "question_md": "Quelle est la différence principale entre les cibles de BEiT et de MAE ?",
+      "choices": [
+        "BEiT prédit des pixels, MAE des jetons",
+        "BEiT prédit des jetons visuels discrets, MAE des pixels (normalisés)",
+        "Les deux prédisent des représentations EMA",
+        "Les deux prédisent la rotation"
+      ],
+      "answer": 1,
+      "explanation_md": "BEiT s’appuie sur un tokenizer dVAE pré-entraîné ; MAE reconstruit directement les pixels, plus simple et sans dépendance externe."
+    },
+    {
+      "question_md": "En évaluation linéaire, comment MAE se compare-t-il à DINO ?",
+      "choices": [
+        "Nettement meilleur",
+        "Équivalent",
+        "Moins bon, alors qu’il excelle en fine-tuning",
+        "Non mesurable"
+      ],
+      "answer": 2,
+      "explanation_md": "Les représentations MAE sont moins linéairement séparables ; elles s’adaptent très bien quand on fine-tune tout le réseau."
+    },
+    {
+      "question_md": "Pourquoi ne calcule-t-on pas la perte sur les patchs visibles ?",
+      "choices": [
+        "Parce qu’ils sont trop nombreux",
+        "Pour économiser la mémoire du décodeur",
+        "Parce qu’ils n’ont pas de position",
+        "Parce que les reconstruire est trivial et dilue le signal d’apprentissage"
+      ],
+      "answer": 3,
+      "explanation_md": "Le modèle voit ces patchs ; les recopier n’apprend rien. Seule la reconstruction des patchs cachés force la compréhension."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris l’architecture et l’objectif de MAE, et explique ses deux choix de conception clés (taux de masque, encodeur asymétrique).",
+      "rubric": [
+        "Découpage en patchs, masquage aléatoire de 75 %",
+        "Encodeur ViT sur les seuls patchs visibles ; décodeur léger avec jetons de masque",
+        "Perte MSE sur les patchs masqués (pixels normalisés)",
+        "Justification du fort taux de masque (redondance) et de l’asymétrie (efficacité, encodeur sans jetons de masque)"
+      ],
+      "model_answer_md": "MAE découpe l’image en patchs, en masque 75 % au hasard et n’envoie que les 25 % visibles à un encodeur ViT. Un décodeur léger reçoit ces représentations plus des jetons de masque positionnés, et reconstruit les pixels des patchs manquants ; la perte est l’erreur quadratique sur les patchs masqués, avec des cibles normalisées par patch. Le fort taux de masque rend la tâche non triviale malgré la redondance des images. L’asymétrie rend l’entraînement environ 3× plus rapide, et l’encodeur ne voit jamais de jetons de masque, ce qui évite un décalage avec son utilisation en aval. On jette le décodeur après le pré-entraînement."
+    },
+    {
+      "question_md": "Pourquoi le masquage fonctionne-t-il avec 15 % en NLP mais demande 75 % en vision ?",
+      "rubric": [
+        "Le langage est dense en information — chaque mot est difficile à deviner",
+        "Les images sont redondantes spatialement — un patch se devine à partir de ses voisins",
+        "Un fort masquage force une compréhension globale de la scène"
+      ],
+      "model_answer_md": "Un mot porte beaucoup d’information sémantique et dépend de tout le contexte ; en masquer 15 % pose déjà une tâche difficile. Une image, elle, est très redondante — un patch de ciel ou de mur se reconstruit presque parfaitement en interpolant ses voisins. Pour que la reconstruction exige de comprendre la scène (la forme d’un objet, sa partie cachée), il faut retirer la majeure partie de l’image, d’où 75 %."
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "id": "pretext-tasks",
+  "domain": "self-supervised",
+  "title": "Tâches prétextes",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 9,
+  "summary": "Rotation, puzzle, position relative — les premières idées et leurs limites.",
+  "sheet": {
+    "intuition_md": "Avant le contrastif, l’idée était d’inventer un **problème de classification** dont l’étiquette se fabrique automatiquement, en espérant que le résoudre oblige à « comprendre » l’image :\n\n- **Position relative** (Doersch et al., 2015) : on montre deux patchs d’une image ; le réseau devine où se trouve le second par rapport au premier (8 positions possibles). Pour savoir qu’une roue est *sous* une voiture, il faut reconnaître la voiture.\n- **Puzzle** (Noroozi & Favaro, 2016) : on découpe l’image en 9 tuiles mélangées ; le réseau devine la permutation parmi un ensemble prédéfini.\n- **Rotation** (Gidaris et al., 2018, *RotNet*) : on tourne l’image de 0°, 90°, 180° ou 270° ; le réseau devine l’angle. Pour savoir qu’une image est à l’envers, il faut savoir où sont le ciel, les visages, les objets.\n\nLeur grand problème : les **raccourcis**. Le réseau trouve souvent un indice de bas niveau (aberration chromatique des objectifs, continuité des bords entre tuiles) qui résout la tâche sans rien apprendre de sémantique. Et les représentations finissent spécialisées sur la tâche prétexte.",
+    "formalism_md": "**RotNet.** Soit $g(x, y)$ l’image $x$ tournée de $y \\cdot 90°$, $y \\in \\{0, 1, 2, 3\\}$, et $F^y(\\cdot \\mid \\theta)$ la probabilité prédite pour la rotation $y$. La perte est une entropie croisée sur les $K = 4$ rotations :\n$$\\mathcal{L}(x; \\theta) = -\\frac{1}{K} \\sum_{y=0}^{K-1} \\log F^{y}\\big(g(x, y) \\mid \\theta\\big)$$\n\n**Puzzle.** Parmi les $9! = 362\\,880$ permutations possibles, on en choisit un sous-ensemble $P$ (par exemple $|P| = 1000$), sélectionnées pour avoir une **grande distance de Hamming** entre elles ; la tâche est une classification à $|P|$ classes.\n\n**Position relative.** Classification à 8 classes ; pour éviter les raccourcis, on laisse un **espace** entre les patchs, on décale aléatoirement leur position (*jitter*) et on perturbe les canaux de couleur.",
+    "example_md": "Générer les données de RotNet ne coûte qu’une ligne :\n\n```python\ndef rotation_batch(images):\n    xs, ys = [], []\n    for img in images:\n        for k in range(4):                    # 0°, 90°, 180°, 270°\n            xs.append(torch.rot90(img, k, dims=(1, 2)))\n            ys.append(k)\n    return torch.stack(xs), torch.tensor(ys)\n```\n\nAprès entraînement, on jette la dernière couche (le classifieur de rotation) et on évalue les couches intermédiaires par sondage linéaire — souvent, les couches **du milieu** transfèrent mieux que les dernières, trop spécialisées sur la rotation.",
+    "pitfalls": [
+      "Les raccourcis de bas niveau — aberration chromatique, artefacts de compression, bords continus ; il faut les neutraliser explicitement.",
+      "Les dernières couches se spécialisent sur la tâche prétexte et transfèrent mal.",
+      "Certaines tâches n’ont pas de sens pour certaines données (rotation sur des images sans orientation canonique, comme des vues satellites ou des textures).",
+      "Ces méthodes sont dépassées en performance par les approches contrastives et masquées, mais restent une excellente introduction aux idées du SSL."
+    ],
+    "connections": [
+      {
+        "id": "ssl-intro",
+        "why": "Les tâches prétextes sont la première famille de SSL."
+      },
+      {
+        "id": "contrastive-infonce",
+        "why": "Le contrastif a remplacé la classification prétexte par une tâche d’instance."
+      },
+      {
+        "id": "masked-modeling",
+        "why": "Reconstruire des patchs masqués est une tâche prétexte, devenue très performante avec les ViT."
+      },
+      {
+        "id": "data-augmentation",
+        "why": "Les transformations (rotation, découpage) sont au cœur de ces tâches."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1505.05192",
+        "title": "Unsupervised Visual Representation Learning by Context Prediction",
+        "year": 2015,
+        "why": "Prédire la position relative de deux patchs."
+      },
+      {
+        "arxiv_id": "1603.09246",
+        "title": "Unsupervised Learning of Visual Representations by Solving Jigsaw Puzzles",
+        "year": 2016,
+        "why": "Retrouver la permutation de 9 tuiles."
+      },
+      {
+        "arxiv_id": "1803.07728",
+        "title": "Unsupervised Representation Learning by Predicting Image Rotations",
+        "year": 2018,
+        "why": "RotNet, simple et efficace."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Qu’est-ce qu’une tâche prétexte ?",
+      "back_md": "Un problème supervisé dont l’étiquette est générée automatiquement à partir de la donnée (rotation, position, permutation)."
+    },
+    {
+      "front_md": "Combien de classes dans RotNet ?",
+      "back_md": "4 — rotations de 0°, 90°, 180° et 270°."
+    },
+    {
+      "front_md": "Pourquoi la rotation force-t-elle à apprendre de la sémantique ?",
+      "back_md": "Pour savoir si une image est à l’envers, il faut reconnaître objets, visages, ciel, etc."
+    },
+    {
+      "front_md": "Comment choisit-on les permutations du puzzle ?",
+      "back_md": "Un sous-ensemble (ex. 1000) de permutations éloignées en distance de Hamming."
+    },
+    {
+      "front_md": "Combien de positions dans la tâche de Doersch et al. ?",
+      "back_md": "8 positions possibles du second patch autour du premier."
+    },
+    {
+      "front_md": "Citer un raccourci de bas niveau célèbre.",
+      "back_md": "L’aberration chromatique, qui trahit la position d’un patch dans l’image."
+    },
+    {
+      "front_md": "Quelles couches transfèrent souvent le mieux après une tâche prétexte ?",
+      "back_md": "Les couches intermédiaires ; les dernières sont trop spécialisées sur la tâche prétexte."
+    },
+    {
+      "front_md": "Comment limite-t-on les raccourcis dans la tâche de position relative ?",
+      "back_md": "Espace entre les patchs, décalage aléatoire, perturbation des couleurs."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans la tâche de position relative, pourquoi laisse-t-on un espace entre les patchs ?",
+      "choices": [
+        "Pour réduire la mémoire",
+        "Pour empêcher le réseau d’exploiter la continuité des bords et textures",
+        "Pour augmenter le nombre de classes",
+        "Pour accélérer l’entraînement"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans espace, aligner les lignes et textures aux bords suffit à résoudre la tâche, sans comprendre l’image."
+    },
+    {
+      "question_md": "Pour quel type d’images la tâche de rotation est-elle la MOINS pertinente ?",
+      "choices": [
+        "Photos de rue",
+        "Portraits",
+        "Vues satellites ou textures sans orientation canonique",
+        "Photos d’animaux"
+      ],
+      "answer": 2,
+      "explanation_md": "Une vue satellite n’a pas de « haut » naturel, donc deviner la rotation n’a pas de sens. Les autres ont une orientation canonique claire."
+    },
+    {
+      "question_md": "Pourquoi limiter le puzzle à un sous-ensemble de permutations éloignées ?",
+      "choices": [
+        "Parce que 9! classes seraient trop nombreuses, et des permutations proches trop ambiguës",
+        "Pour respecter la symétrie de l’image",
+        "Parce que le réseau ne sait compter que jusqu’à 1000",
+        "Pour imiter ImageNet"
+      ],
+      "answer": 0,
+      "explanation_md": "362 880 classes sont ingérables, et deux permutations qui ne diffèrent que d’une paire de tuiles seraient presque indiscernables ; une grande distance de Hamming rend la tâche bien posée."
+    },
+    {
+      "question_md": "Après un entraînement RotNet, que fait-on du classifieur de rotation ?",
+      "choices": [
+        "On le garde pour la classification d’objets",
+        "On le jette et on évalue les représentations des couches internes",
+        "On le fine-tune pour prédire 1000 classes",
+        "On le distille dans un ViT"
+      ],
+      "answer": 1,
+      "explanation_md": "La tâche prétexte n’est qu’un moyen ; seules les représentations apprises servent ensuite."
+    },
+    {
+      "question_md": "Quelle famille a principalement supplanté les tâches prétextes en performance vers 2020 ?",
+      "choices": [
+        "Le clustering k-means",
+        "Les méthodes contrastives et, ensuite, la modélisation masquée",
+        "Les autoencodeurs classiques",
+        "Les GAN"
+      ],
+      "answer": 1,
+      "explanation_md": "SimCLR et MoCo (2020), puis MAE et BEiT (2021), ont largement dépassé les tâches prétextes en évaluation linéaire et en fine-tuning."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Qu’est-ce qu’un raccourci (*shortcut*) dans une tâche prétexte ? Donne un exemple et la parade utilisée.",
+      "rubric": [
+        "Indice de bas niveau qui résout la tâche sans apprentissage sémantique",
+        "Exemple concret (aberration chromatique, continuité des bords, artefacts)",
+        "Parade correspondante (espace entre patchs, jitter, perturbation des couleurs, etc.)"
+      ],
+      "model_answer_md": "Un raccourci est un indice superficiel qui permet de résoudre la tâche prétexte sans apprendre ce qu’on espérait. Dans la prédiction de position relative, l’aberration chromatique des objectifs déplace légèrement les canaux de couleur selon la position dans l’image ; le réseau peut s’en servir pour deviner où est un patch. La parade de Doersch et al. a été de perturber les canaux de couleur, de laisser un espace entre les patchs et de décaler aléatoirement leur position, pour supprimer aussi l’indice de continuité des bords."
+    },
+    {
+      "question_md": "Explique pourquoi la prédiction de rotation peut apprendre des représentations sémantiques, et quelle est sa principale limite.",
+      "rubric": [
+        "Deviner l’orientation nécessite de reconnaître objets et structure de la scène",
+        "Tâche simple (4 classes) et sans coût d’annotation",
+        "Limite — spécialisation des dernières couches sur la tâche, et/ou images sans orientation canonique"
+      ],
+      "model_answer_md": "Pour savoir si une photo a été tournée de 90° ou 180°, le réseau doit repérer où sont le ciel, le sol, les têtes ou les objets — donc apprendre des concepts de haut niveau, sans aucune annotation. Mais la représentation finale se spécialise sur l’orientation (les dernières couches transfèrent mal), et la tâche n’a pas de sens pour des images sans orientation naturelle comme les vues aériennes."
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+{
+  "id": "react",
+  "domain": "agents",
+  "title": "ReAct — raisonner et agir",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 12,
+  "summary": "Entrelacer pensées et actions pour ancrer le raisonnement dans l’environnement.",
+  "sheet": {
+    "intuition_md": "Le *chain-of-thought* fait raisonner le modèle… mais dans le vide : s’il lui manque un fait, il l’invente. À l’inverse, un agent qui ne fait qu’agir enchaîne des actions sans plan.\n\n**ReAct** (*Reason + Act*) entrelace les deux dans une même trace :\n\n> **Thought** : je dois trouver X, puis vérifier Y.\n> **Action** : `search[X]`\n> **Observation** : (résultat renvoyé par l’outil)\n> **Thought** : le résultat dit Z, donc…\n\nLes pensées servent à **planifier, suivre la progression, gérer les exceptions** et extraire l’information utile des observations ; les actions vont **chercher des faits réels**. Le raisonnement guide l’action, et l’action corrige le raisonnement. Avec seulement un ou deux exemples dans le prompt, ReAct bat nettement des agents entraînés par imitation ou RL sur des tâches interactives.",
+    "formalism_md": "Un agent classique choisit $a_t \\in \\mathcal{A}$ (actions sur l’environnement) à partir de $c_t = (o_1, a_1, \\dots, o_t)$.\n\nReAct **augmente l’espace d’actions** avec le langage : $\\hat{\\mathcal{A}} = \\mathcal{A} \\cup \\mathcal{L}$. Une « pensée » $\\hat{a}_t \\in \\mathcal{L}$ **ne modifie pas l’environnement** et ne produit pas d’observation : elle enrichit seulement le contexte,\n$$c_{t+1} = (c_t, \\hat{a}_t).$$\nUne action $a_t \\in \\mathcal{A}$ produit une observation : $c_{t+1} = (c_t, a_t, o_{t+1})$.\n\nL’espace $\\mathcal{L}$ étant illimité, apprendre une telle politique serait difficile ; ReAct s’appuie sur un LLM gelé et quelques trajectoires d’exemple dans le prompt.\n\n**Résultats rapportés** : sur ALFWorld et WebShop, +34 et +10 points absolus de taux de succès par rapport aux méthodes d’imitation/RL ; sur HotpotQA et FEVER (avec une API Wikipédia `search` / `lookup` / `finish`), moins d’hallucinations que le CoT seul, et la combinaison ReAct + CoT-SC donne les meilleurs résultats.",
+    "example_md": "Question : « Quel âge avait l’auteur de *Dune* à sa sortie ? »\n\n```text\nThought 1: Je dois trouver l’auteur de Dune et l’année de sortie.\nAction 1: search[Dune (roman)]\nObservation 1: Dune est un roman de Frank Herbert publié en 1965…\nThought 2: Il me faut la date de naissance de Frank Herbert.\nAction 2: search[Frank Herbert]\nObservation 2: Frank Herbert, né le 8 octobre 1920…\nThought 3: 1965 − 1920 = 45 (ou 44 selon le mois de sortie).\nAction 3: finish[environ 45 ans]\n```\n\nDétail d’implémentation crucial : on arrête la génération sur le mot `Observation:` (stop sequence), sinon le modèle **invente** l’observation au lieu d’attendre l’outil.",
+    "pitfalls": [
+      "Ne pas couper la génération avant « Observation » — le modèle hallucine alors le résultat de l’outil.",
+      "Boucles répétitives — le modèle relance la même recherche ; il faut détecter les répétitions et borner le nombre d’étapes.",
+      "Une recherche peu informative peut faire dérailler toute la trace ; ReAct est sensible à la qualité des outils.",
+      "Confondre ReAct et function calling natif — les API modernes structurent les appels d’outils, mais le principe (penser, agir, observer) reste le même."
+    ],
+    "connections": [
+      {
+        "id": "agent-loop",
+        "why": "ReAct est une instance concrète de la boucle d’agent."
+      },
+      {
+        "id": "in-context-learning",
+        "why": "ReAct fonctionne par quelques exemples de trajectoires dans le prompt, sans entraînement."
+      },
+      {
+        "id": "reflection",
+        "why": "Reflexion ajoute à ReAct une mémoire des échecs passés."
+      },
+      {
+        "id": "planning",
+        "why": "Les pensées ReAct font de la planification légère, pas à pas."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2210.03629",
+        "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+        "year": 2022,
+        "why": "Le papier fondateur, avec les expériences HotpotQA, FEVER, ALFWorld et WebShop."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Que signifie ReAct ?",
+      "back_md": "*Reason + Act* : entrelacer pensées (raisonnement) et actions (outils) dans une même trace."
+    },
+    {
+      "front_md": "Les trois éléments qui se répètent dans une trace ReAct ?",
+      "back_md": "Thought → Action → Observation."
+    },
+    {
+      "front_md": "Une « pensée » ReAct produit-elle une observation ?",
+      "back_md": "Non. Elle appartient à $\\mathcal{L}$ et ne modifie que le contexte, pas l’environnement."
+    },
+    {
+      "front_md": "Comment ReAct formalise-t-il les pensées ?",
+      "back_md": "En augmentant l’espace d’actions — $\\hat{\\mathcal{A}} = \\mathcal{A} \\cup \\mathcal{L}$."
+    },
+    {
+      "front_md": "Pourquoi utilise-t-on une stop sequence sur « Observation: » ?",
+      "back_md": "Pour empêcher le modèle d’inventer le résultat de l’outil ; c’est le harness qui doit l’insérer."
+    },
+    {
+      "front_md": "Quel avantage de ReAct sur le chain-of-thought seul pour les questions factuelles ?",
+      "back_md": "Il va chercher les faits avec des outils, ce qui réduit les hallucinations."
+    },
+    {
+      "front_md": "Gain rapporté par ReAct sur ALFWorld et WebShop ?",
+      "back_md": "+34 et +10 points absolus de taux de succès par rapport à l’imitation / au RL, avec un ou deux exemples en contexte."
+    },
+    {
+      "front_md": "Quelle combinaison donnait les meilleurs résultats sur HotpotQA dans le papier ?",
+      "back_md": "ReAct combiné au CoT avec self-consistency (basculer de l’un à l’autre selon la confiance)."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans ReAct, une pensée $\\hat{a}_t \\in \\mathcal{L}$…",
+      "choices": [
+        "déclenche un appel d’outil",
+        "met à jour le contexte sans produire d’observation",
+        "est cachée au modèle aux étapes suivantes",
+        "remplace l’observation précédente"
+      ],
+      "answer": 1,
+      "explanation_md": "$c_{t+1} = (c_t, \\hat{a}_t)$ — la pensée enrichit le contexte mais n’agit pas sur l’environnement. Elle reste visible aux étapes suivantes et ne remplace rien."
+    },
+    {
+      "question_md": "Pourquoi le CoT seul est-il fragile sur HotpotQA ?",
+      "choices": [
+        "Il est trop lent",
+        "Il ne peut pas faire de calcul",
+        "Il raisonne sans accès aux faits externes et peut halluciner des informations",
+        "Il n’accepte pas les questions multi-sauts"
+      ],
+      "answer": 2,
+      "explanation_md": "Le CoT raisonne à partir des connaissances internes du modèle ; s’il lui manque un fait, il l’invente. ReAct va chercher les faits. La vitesse et le calcul ne sont pas le problème central."
+    },
+    {
+      "question_md": "Que se passe-t-il typiquement sans stop sequence sur « Observation: » ?",
+      "choices": [
+        "Le modèle refuse de répondre",
+        "Le modèle écrit lui-même une observation plausible mais inventée",
+        "L’outil est appelé deux fois",
+        "La trace devient plus courte"
+      ],
+      "answer": 1,
+      "explanation_md": "Le modèle continue naturellement le motif et hallucine le résultat. C’est un bug d’implémentation classique."
+    },
+    {
+      "question_md": "Combien d’exemples en contexte ReAct utilisait-il pour battre les méthodes d’imitation et de RL sur ALFWorld et WebShop ?",
+      "choices": [
+        "Un ou deux",
+        "Environ cent",
+        "Plusieurs milliers",
+        "Aucun, en zero-shot strict"
+      ],
+      "answer": 0,
+      "explanation_md": "Un ou deux exemples de trajectoires suffisaient, ce qui illustre la force de l’apprentissage en contexte."
+    },
+    {
+      "question_md": "Quel problème pratique ReAct ne résout-il PAS à lui seul ?",
+      "choices": [
+        "Ancrer le raisonnement dans des faits",
+        "Suivre la progression d’une tâche",
+        "Éviter les boucles répétitives quand une recherche n’aboutit pas",
+        "Décomposer une question en sous-questions"
+      ],
+      "answer": 2,
+      "explanation_md": "ReAct peut boucler sur la même action ; il faut des garde-fous (détection de répétition, budget). Les trois autres points sont précisément ce que les pensées et les actions apportent."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris le format d’une trace ReAct et explique ce qu’apportent les pensées par rapport à un agent qui ne ferait qu’agir.",
+      "rubric": [
+        "Format Thought / Action / Observation qui se répète",
+        "Les pensées planifient, suivent la progression ou gèrent les exceptions",
+        "Les pensées extraient l’information utile des observations",
+        "Les pensées ne modifient pas l’environnement (seulement le contexte)"
+      ],
+      "model_answer_md": "Une trace alterne des pensées en langage naturel, des actions (appels d’outils comme `search[...]`) et des observations renvoyées par l’environnement. Les pensées permettent de décomposer l’objectif, de suivre où l’on en est, de réagir quand un résultat est inattendu et d’extraire de chaque observation ce qui compte. Formellement, ce sont des actions dans l’espace du langage qui enrichissent le contexte sans agir sur le monde. Un agent purement « actif » enchaîne des actions sans plan explicite et se perd plus facilement."
+    },
+    {
+      "question_md": "Tu implémentes ReAct et ton agent invente des résultats de recherche. Quelle est la cause probable et comment la corriger ?",
+      "rubric": [
+        "Absence de stop sequence (ou de format structuré) avant l’observation",
+        "Le modèle continue le motif et génère lui-même l’observation",
+        "Correction — couper la génération sur « Observation » et insérer le vrai résultat de l’outil (ou utiliser le function calling natif)"
+      ],
+      "model_answer_md": "Le modèle a été laissé générer au-delà de l’action ; comme le prompt montre toujours une ligne « Observation » après une action, il la produit lui-même et invente un résultat plausible. Il faut arrêter la génération sur la stop sequence « Observation: », exécuter l’outil côté harness et insérer le vrai résultat avant de relancer le modèle — ou utiliser le function calling natif qui sépare proprement l’appel et le résultat."
+    }
+  ]
+}

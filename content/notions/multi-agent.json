@@ -1,0 +1,171 @@
+{
+  "id": "multi-agent",
+  "domain": "agents",
+  "title": "Systèmes multi-agents",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 12,
+  "summary": "Faire collaborer plusieurs agents spécialisés — quand ça aide, quand ça nuit.",
+  "sheet": {
+    "intuition_md": "Plutôt qu’un seul agent généraliste, on peut faire travailler ensemble plusieurs instances de LLM avec des **rôles** différents : un planificateur et des exécutants, un auteur et un relecteur, des débatteurs et un arbitre.\n\nPourquoi ça peut aider :\n- **spécialisation** — chaque agent a un prompt, des outils et un contexte focalisés ;\n- **parallélisme** — explorer plusieurs pistes en même temps (recherche documentaire large) ;\n- **contexte propre** — un sous-agent travaille dans sa propre fenêtre et ne renvoie qu’un résumé ;\n- **vérification croisée** — le *débat* entre agents améliore la factualité et le raisonnement.\n\nPourquoi ça peut nuire : **coût multiplié**, erreurs qui se propagent d’un agent à l’autre, coordination fragile (rôles inversés, boucles de politesse infinies), et souvent un seul agent bien outillé fait aussi bien. Les cadres comme **AutoGen** (agents « conversables » qui se parlent) ou **CAMEL** (jeu de rôle utilisateur IA / assistant IA) ont rendu ces schémas faciles à prototyper.",
+    "formalism_md": "**Schéma orchestrateur–exécutants.** Un orchestrateur $O$ décompose l’objectif $g$ en sous-tâches $\\{g_1, \\dots, g_m\\}$, les délègue à des exécutants $W_j$ qui travaillent chacun dans leur propre contexte, puis agrège :\n$$y = O_{\\text{agg}}\\big(g, W_1(g_1), \\dots, W_m(g_m)\\big)$$\nLe coût en tokens croît grossièrement avec $m$ ; le gain vient du parallélisme et de contextes plus courts et focalisés.\n\n**Conversation de groupe (AutoGen).** Un gestionnaire choisit à chaque tour l’orateur suivant $s_t = f(\\text{historique})$ (règle fixe ou décision d’un LLM) ; l’agent choisi produit un message ; on s’arrête sur une condition de terminaison (message « TERMINATE », nombre de tours maximal).\n\n**Débat multi-agents.** $n$ agents répondent indépendamment, puis, pendant $R$ rounds, chacun lit les réponses des autres et révise la sienne ; la réponse finale est obtenue par consensus ou vote.",
+    "example_md": "Recherche documentaire avec sous-agents parallèles :\n\n```text\nOrchestrateur : « État de l’art des méthodes d’alignement en 2024 »\n  ├─ Sous-agent A : DPO et ses variantes        → résumé de 300 mots + sources\n  ├─ Sous-agent B : RLHF / PPO à grande échelle → résumé + sources\n  └─ Sous-agent C : RLAIF / IA constitutionnelle → résumé + sources\nOrchestrateur : fusionne, déduplique, signale les désaccords, rédige la synthèse\n```\n\nChaque sous-agent lit des dizaines de pages dans **son** contexte ; l’orchestrateur ne voit que les résumés. C’est là que le multi-agent paie : tâches larges et parallélisables.",
+    "pitfalls": [
+      "Multiplier les agents par défaut — mesurer d’abord si un agent unique avec de bons outils ne suffit pas.",
+      "Propagation d’erreurs — un résumé faux d’un sous-agent contamine la synthèse ; demander des sources et vérifier.",
+      "Problèmes de coordination observés dans CAMEL — inversion des rôles, répétition des instructions, réponses creuses, boucles sans fin.",
+      "Tâches très couplées (modifier un même fichier, décisions interdépendantes) — le parallélisme crée des conflits.",
+      "Coût et latence — chaque agent consomme ses propres tokens."
+    ],
+    "connections": [
+      {
+        "id": "planning",
+        "why": "L’orchestrateur fait la décomposition de tâches."
+      },
+      {
+        "id": "tool-use",
+        "why": "Un sous-agent peut être exposé comme un outil à l’orchestrateur."
+      },
+      {
+        "id": "reflection",
+        "why": "Le relecteur ou le débat joue le rôle de critique externe."
+      },
+      {
+        "id": "agent-evaluation",
+        "why": "Mesurer si le multi-agent bat réellement l’agent unique."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2308.08155",
+        "title": "AutoGen: Enabling Next-Gen LLM Applications via Multi-Agent Conversation",
+        "year": 2023,
+        "why": "Agents conversables et programmation par conversation."
+      },
+      {
+        "arxiv_id": "2303.17760",
+        "title": "CAMEL: Communicative Agents for \"Mind\" Exploration of Large Language Model Society",
+        "year": 2023,
+        "why": "Jeu de rôle entre agents et inventaire des échecs de coordination."
+      },
+      {
+        "arxiv_id": "2305.14325",
+        "title": "Improving Factuality and Reasoning in Language Models through Multiagent Debate",
+        "year": 2023,
+        "why": "Le débat entre instances améliore factualité et raisonnement."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Citer trois bénéfices potentiels d’un système multi-agents.",
+      "back_md": "Spécialisation, parallélisme, contextes séparés et focalisés (et vérification croisée)."
+    },
+    {
+      "front_md": "Quel est le schéma orchestrateur–exécutants ?",
+      "back_md": "Un agent décompose et délègue des sous-tâches à des exécutants indépendants, puis agrège leurs résultats."
+    },
+    {
+      "front_md": "Comment fonctionne le débat multi-agents ?",
+      "back_md": "Plusieurs agents répondent, lisent les réponses des autres et révisent la leur sur plusieurs rounds, puis consensus ou vote."
+    },
+    {
+      "front_md": "Quels échecs de coordination CAMEL documente-t-il ?",
+      "back_md": "Inversion des rôles, répétition des instructions, réponses creuses, boucles infinies."
+    },
+    {
+      "front_md": "Quand le multi-agent paie-t-il le plus ?",
+      "back_md": "Sur des tâches larges et parallélisables (recherche documentaire) où chaque branche est indépendante."
+    },
+    {
+      "front_md": "Quand l’éviter ?",
+      "back_md": "Quand les sous-tâches sont fortement couplées ou qu’un agent unique bien outillé suffit."
+    },
+    {
+      "front_md": "Qu’est-ce qu’un agent « conversable » dans AutoGen ?",
+      "back_md": "Un agent qui envoie et reçoit des messages et peut être composé avec d’autres dans une conversation."
+    },
+    {
+      "front_md": "Comment une conversation de groupe AutoGen se termine-t-elle ?",
+      "back_md": "Sur une condition de terminaison (message dédié ou nombre maximal de tours)."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quel est l’avantage principal d’un sous-agent qui lit 50 pages et renvoie un résumé à l’orchestrateur ?",
+      "choices": [
+        "Il réduit le coût total en tokens",
+        "Il garde le contexte de l’orchestrateur court et focalisé",
+        "Il garantit l’absence d’erreurs",
+        "Il supprime le besoin d’outils"
+      ],
+      "answer": 1,
+      "explanation_md": "La lecture se fait dans le contexte du sous-agent ; l’orchestrateur ne reçoit que l’essentiel. Le coût total augmente plutôt, et les erreurs restent possibles."
+    },
+    {
+      "question_md": "Pour quelle tâche le multi-agent est-il le MOINS adapté ?",
+      "choices": [
+        "Comparer 10 bibliothèques open source en parallèle",
+        "Explorer plusieurs hypothèses de recherche indépendantes",
+        "Refactoriser une même fonction où chaque modification dépend des autres",
+        "Collecter des sources sur 5 sous-thèmes"
+      ],
+      "answer": 2,
+      "explanation_md": "Des modifications fortement couplées créent des conflits entre agents parallèles. Les trois autres tâches sont parallélisables."
+    },
+    {
+      "question_md": "Le débat multi-agents améliore surtout…",
+      "choices": [
+        "la vitesse de réponse",
+        "la factualité et le raisonnement, par confrontation des réponses",
+        "la créativité stylistique",
+        "le coût"
+      ],
+      "answer": 1,
+      "explanation_md": "Confronter des réponses indépendantes aide à éliminer les erreurs et les hallucinations ; c’est plus lent et plus coûteux."
+    },
+    {
+      "question_md": "Dans une conversation de groupe, deux agents se remercient en boucle sans avancer. Quel mécanisme manque ?",
+      "choices": [
+        "Une condition de terminaison et une limite de tours",
+        "Une température plus élevée",
+        "Un plus grand modèle",
+        "Un tokenizer multilingue"
+      ],
+      "answer": 0,
+      "explanation_md": "C’est l’échec « boucle infinie » documenté dans CAMEL ; il faut une condition d’arrêt explicite et un budget de tours."
+    },
+    {
+      "question_md": "Avant de passer à une architecture multi-agents, que faut-il faire en priorité ?",
+      "choices": [
+        "Choisir un framework",
+        "Mesurer les performances d’un agent unique bien outillé sur la même tâche",
+        "Doubler le budget",
+        "Écrire un prompt par agent"
+      ],
+      "answer": 1,
+      "explanation_md": "Le multi-agent coûte cher et complexifie ; il ne se justifie que s’il bat mesurablement la solution simple."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Donne un cas où un système multi-agents bat un agent unique, et un cas où il fait moins bien. Explique pourquoi.",
+      "rubric": [
+        "Cas favorable — tâche large et parallélisable, ou besoin de contextes séparés",
+        "Cas défavorable — tâche couplée, ou coût / coordination supérieurs au gain",
+        "Explication par le contexte, le parallélisme ou la propagation d’erreurs"
+      ],
+      "model_answer_md": "Une revue de littérature sur cinq sous-thèmes indépendants profite du multi-agent — chaque sous-agent lit beaucoup dans son propre contexte, en parallèle, et l’orchestrateur synthétise des résumés. À l’inverse, corriger un bug qui touche plusieurs fonctions interdépendantes se fait mieux avec un seul agent — les décisions sont couplées, des agents parallèles se contrediraient, et la coordination coûte plus que ce qu’elle rapporte."
+    },
+    {
+      "question_md": "Comment limiterais-tu la propagation d’erreurs entre les sous-agents d’un système de recherche ?",
+      "rubric": [
+        "Exiger des sources ou citations pour chaque affirmation des sous-agents",
+        "Vérification par l’orchestrateur ou un agent relecteur",
+        "Signaler les désaccords plutôt que les lisser",
+        "Contrats de sortie structurés (format, champs obligatoires)"
+      ],
+      "model_answer_md": "J’impose aux sous-agents un format de sortie structuré avec des sources pour chaque affirmation. L’orchestrateur (ou un agent relecteur dédié) vérifie les points clés contre les sources et signale explicitement les désaccords entre sous-agents au lieu de les moyenner. Les affirmations non sourcées sont marquées comme incertaines dans la synthèse."
+    }
+  ]
+}

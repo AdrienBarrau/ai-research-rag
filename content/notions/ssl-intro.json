@@ -1,0 +1,165 @@
+{
+  "id": "ssl-intro",
+  "domain": "self-supervised",
+  "title": "Pourquoi l'apprentissage auto-supervisé ?",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 10,
+  "summary": "Fabriquer la supervision à partir des données elles-mêmes, et la grande famille des méthodes.",
+  "sheet": {
+    "intuition_md": "Les étiquettes coûtent cher ; les images, textes et sons bruts sont presque gratuits. L’apprentissage **auto-supervisé** (SSL) invente une tâche dont la « réponse » se trouve **dans la donnée elle-même**, et force ainsi le réseau à apprendre des **représentations** utiles pour d’autres tâches.\n\nEn NLP, c’est l’idée de BERT (deviner les mots masqués) et des GPT (deviner le mot suivant). En vision, plusieurs familles se sont succédé :\n- **tâches prétextes** (2015–2018) : deviner la rotation d’une image, résoudre un puzzle ;\n- **contrastif** (SimCLR, MoCo) : deux vues augmentées d’une même image doivent avoir des représentations proches, et loin de celles des autres images ;\n- **auto-distillation / non contrastif** (BYOL, DINO) : un réseau élève imite un professeur moyenné, sans exemples négatifs ;\n- **réduction de redondance** (Barlow Twins, VICReg) : régulariser la covariance des représentations ;\n- **modélisation masquée** (MAE, BEiT) : reconstruire les parties cachées.\n\nLe danger commun à toutes les méthodes « à deux vues » : l’**effondrement** (*collapse*) — sortir le même vecteur pour toutes les images rend les deux vues identiques… et la représentation inutile.",
+    "formalism_md": "On apprend un encodeur $f_\\theta : x \\mapsto h \\in \\mathbb{R}^d$ sans étiquettes. Pour les méthodes à deux vues, on tire deux augmentations $t, t' \\sim \\mathcal{T}$ et on minimise une perte de la forme\n$$\\mathcal{L}(\\theta) = \\mathbb{E}_{x,\\, t,\\, t'}\\Big[\\, \\ell_{\\text{inv}}\\big(g(f_\\theta(t(x))),\\; g(f_\\theta(t'(x)))\\big) \\Big] + \\mathcal{R}(\\theta)$$\noù $g$ est une tête de projection, $\\ell_{\\text{inv}}$ rapproche les vues (invariance) et $\\mathcal{R}$ **empêche l’effondrement** (négatifs, régularisation de variance/covariance, asymétrie + stop-gradient, centrage…).\n\nSans $\\mathcal{R}$, la solution triviale $f_\\theta(x) = c$ (constante) annule $\\ell_{\\text{inv}}$.\n\n**Évaluation.** On gèle $\\theta$ et on entraîne un classifieur linéaire sur des étiquettes (*linear probe*) :\n$$\\min_W \\sum_i \\ell_{\\text{CE}}\\big(W f_\\theta(x_i),\\, y_i\\big)$$\nou un $k$-NN sur les représentations, ou on fine-tune tout le réseau. La référence historique est ImageNet-1k en évaluation linéaire avec un ResNet-50.",
+    "example_md": "Le pipeline d’augmentations de SimCLR, cœur de beaucoup de méthodes :\n\n```python\naugment = Compose([\n    RandomResizedCrop(224, scale=(0.08, 1.0)),\n    RandomHorizontalFlip(),\n    RandomApply([ColorJitter(0.4, 0.4, 0.4, 0.1)], p=0.8),\n    RandomGrayscale(p=0.2),\n    GaussianBlur(kernel_size=23),\n])\nv1, v2 = augment(img), augment(img)   # deux vues de la même image\n```\n\nLes augmentations **définissent les invariances apprises** : on dit au réseau que la couleur ou le cadrage « ne comptent pas ».",
+    "pitfalls": [
+      "Croire que le SSL n’a « aucune supervision » — le choix des augmentations est une forme forte de connaissance a priori.",
+      "Ignorer l’effondrement — toute méthode à deux vues a besoin d’un mécanisme explicite pour l’éviter.",
+      "Juger une méthode sur la perte d’entraînement — elle ne dit rien de la qualité ; seule l’évaluation en aval (linéaire, k-NN, fine-tuning) compte.",
+      "Confondre auto-supervisé et non supervisé « classique » (clustering) — le SSL entraîne un réseau sur une tâche prédictive construite."
+    ],
+    "connections": [
+      {
+        "id": "pretext-tasks",
+        "why": "La première génération de méthodes SSL en vision."
+      },
+      {
+        "id": "contrastive-infonce",
+        "why": "La famille qui a fait décoller le SSL en vision."
+      },
+      {
+        "id": "masked-modeling",
+        "why": "La famille reconstructive, cousine de BERT."
+      },
+      {
+        "id": "bert-encoders",
+        "why": "Le masked language modeling est l’exemple canonique de SSL en NLP."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1902.06162",
+        "title": "Self-supervised Visual Feature Learning with Deep Neural Networks: A Survey",
+        "year": 2019,
+        "why": "Panorama de la première génération (tâches prétextes) et des protocoles d’évaluation."
+      },
+      {
+        "arxiv_id": "2304.12210",
+        "title": "A Cookbook of Self-Supervised Learning",
+        "year": 2023,
+        "why": "Synthèse des familles modernes et recettes pratiques."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Principe de l’apprentissage auto-supervisé ?",
+      "back_md": "Construire une tâche dont la cible vient de la donnée elle-même, pour apprendre des représentations transférables."
+    },
+    {
+      "front_md": "Qu’est-ce que l’effondrement (*collapse*) ?",
+      "back_md": "L’encodeur sort (presque) la même représentation pour toutes les entrées ; l’invariance est parfaite mais la représentation inutile."
+    },
+    {
+      "front_md": "Qu’est-ce qu’un *linear probe* ?",
+      "back_md": "Un classifieur linéaire entraîné sur les représentations gelées pour mesurer leur qualité."
+    },
+    {
+      "front_md": "Citer les grandes familles de SSL en vision.",
+      "back_md": "Tâches prétextes, contrastif, auto-distillation / non contrastif, réduction de redondance, modélisation masquée."
+    },
+    {
+      "front_md": "Rôle des augmentations dans les méthodes à deux vues ?",
+      "back_md": "Elles définissent les invariances que la représentation doit apprendre."
+    },
+    {
+      "front_md": "Exemple de SSL en NLP ?",
+      "back_md": "Masked language modeling (BERT) ou prédiction du mot suivant (GPT)."
+    },
+    {
+      "front_md": "Pourquoi la perte d’entraînement SSL est-elle un mauvais indicateur ?",
+      "back_md": "Elle mesure la tâche prétexte, pas l’utilité des représentations en aval."
+    },
+    {
+      "front_md": "Rôle de la tête de projection $g$ ?",
+      "back_md": "Calculer la perte dans un espace séparé ; on garde la représentation avant $g$ pour les tâches en aval."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quelle solution triviale menace toute méthode qui ne fait que rapprocher deux vues d’une même image ?",
+      "choices": [
+        "Sortir un vecteur constant pour toutes les images",
+        "Sur-apprendre les augmentations",
+        "Diverger vers l’infini",
+        "Mémoriser les étiquettes"
+      ],
+      "answer": 0,
+      "explanation_md": "Un vecteur constant rend les deux vues identiques et annule la perte d’invariance — c’est l’effondrement. Il n’y a pas d’étiquettes à mémoriser en SSL."
+    },
+    {
+      "question_md": "Dans l’évaluation linéaire, qu’est-ce qui est entraîné ?",
+      "choices": [
+        "Tout le réseau",
+        "Seulement un classifieur linéaire sur les représentations gelées",
+        "Seulement la tête de projection",
+        "Rien, on utilise un k-NN"
+      ],
+      "answer": 1,
+      "explanation_md": "L’encodeur est gelé ; seul $W$ est appris. Le fine-tuning entraînerait tout le réseau ; le k-NN est un autre protocole."
+    },
+    {
+      "question_md": "Pourquoi dit-on que les augmentations sont une forme de connaissance a priori ?",
+      "choices": [
+        "Elles sont choisies au hasard",
+        "Elles encodent ce qui ne doit pas changer la représentation (couleur, cadrage…)",
+        "Elles remplacent les étiquettes de classe",
+        "Elles accélèrent l’entraînement"
+      ],
+      "answer": 1,
+      "explanation_md": "Choisir le color jitter, c’est affirmer que la couleur n’est pas pertinente — vrai pour ImageNet, faux pour classer des fleurs. Elles ne remplacent pas des étiquettes de classe."
+    },
+    {
+      "question_md": "Laquelle de ces méthodes appartient à la famille « modélisation masquée » ?",
+      "choices": [
+        "SimCLR",
+        "BYOL",
+        "MAE",
+        "Barlow Twins"
+      ],
+      "answer": 2,
+      "explanation_md": "MAE reconstruit des patchs masqués. SimCLR est contrastif, BYOL non contrastif et Barlow Twins réduit la redondance."
+    },
+    {
+      "question_md": "Une équipe compare deux méthodes SSL par leur perte finale d’entraînement. Problème ?",
+      "choices": [
+        "Aucun",
+        "Les pertes ne sont pas comparables entre méthodes et ne mesurent pas la qualité en aval",
+        "Il faudrait comparer les gradients",
+        "Il faudrait utiliser la perte de validation sur la tâche prétexte"
+      ],
+      "answer": 1,
+      "explanation_md": "Chaque méthode a sa propre perte ; seule une évaluation en aval (linéaire, k-NN, fine-tuning, transfert) permet de comparer."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique ce qu’est l’effondrement en apprentissage auto-supervisé et cite trois mécanismes utilisés pour l’éviter.",
+      "rubric": [
+        "Définition — représentation constante (ou de faible rang) qui annule la perte d’invariance",
+        "Mécanisme contrastif (négatifs)",
+        "Asymétrie + stop-gradient / encodeur EMA (BYOL, SimSiam, DINO)",
+        "Régularisation de variance / covariance (VICReg, Barlow Twins) ou centrage + sharpening (DINO)"
+      ],
+      "model_answer_md": "Les méthodes à deux vues rapprochent les représentations de deux augmentations d’une même image. La solution la plus simple est de sortir le même vecteur pour toutes les entrées — la perte est nulle mais la représentation ne contient aucune information. Pour l’éviter, on peut repousser les autres images (négatifs, SimCLR/MoCo), casser la symétrie avec un prédicteur, un stop-gradient et un professeur moyenné (BYOL, SimSiam, DINO), ou imposer une variance minimale par dimension et décorréler les dimensions (VICReg, Barlow Twins)."
+    },
+    {
+      "question_md": "Pourquoi les augmentations de données sont-elles si importantes dans les méthodes contrastives ? Donne un exemple où un mauvais choix nuit.",
+      "rubric": [
+        "Les augmentations définissent les invariances apprises",
+        "Trop faibles — tâche triviale, le réseau exploite des raccourcis (couleur, texture)",
+        "Trop fortes ou mal choisies — on rend la représentation invariante à une information utile",
+        "Exemple concret pertinent (couleur pour les fleurs, orientation pour des chiffres, etc.)"
+      ],
+      "model_answer_md": "Le réseau apprend à ignorer tout ce que les augmentations font varier. Si elles sont trop faibles, deux vues se reconnaissent par un raccourci (histogramme de couleur identique) et la représentation reste pauvre — c’est pourquoi SimCLR combine recadrage et distorsion de couleur. Si elles sont mal choisies, on efface une information utile — un fort color jitter rend la représentation invariante à la couleur, ce qui nuit pour classer des espèces de fleurs ; des rotations aléatoires nuisent pour distinguer un 6 d’un 9."
+    }
+  ]
+}

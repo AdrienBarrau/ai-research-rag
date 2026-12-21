@@ -1,0 +1,171 @@
+{
+  "id": "non-contrastive",
+  "domain": "self-supervised",
+  "title": "Méthodes non contrastives (BYOL, SimSiam)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 13,
+  "summary": "Apprendre sans négatifs — et pourquoi ça ne s’effondre pas.",
+  "sheet": {
+    "intuition_md": "En 2020, **BYOL** (*Bootstrap Your Own Latent*) surprend : il apprend d’excellentes représentations **sans aucun exemple négatif**, alors que tout le monde pensait les négatifs indispensables pour éviter l’effondrement.\n\nRecette : deux réseaux.\n- Le réseau **en ligne** (encodeur + projecteur + **prédicteur**) voit une vue de l’image et doit **prédire** la projection de l’autre vue.\n- Le réseau **cible** (encodeur + projecteur, sans prédicteur) est une **moyenne mobile** du réseau en ligne, et ne reçoit aucun gradient.\n\n**SimSiam** (Chen & He, 2020) montre qu’on peut retirer aussi la moyenne mobile : un seul réseau partagé, un prédicteur, et un **stop-gradient** sur la branche cible suffisent. Sans stop-gradient, effondrement immédiat ; sans prédicteur, effondrement aussi.\n\nPourquoi ça ne s’effondre pas ? L’**asymétrie** (prédicteur d’un côté, stop-gradient de l’autre) change la dynamique d’apprentissage : la solution constante existe, mais la descente de gradient ne l’atteint pas. Tian et al. (2021) ont analysé cette dynamique et montré que le prédicteur s’aligne sur les directions propres de la corrélation des représentations.",
+    "formalism_md": "**BYOL.** Vues $v, v'$ ; projections en ligne $z_\\theta = g_\\theta(f_\\theta(v))$ et cible $z'_\\xi = g_\\xi(f_\\xi(v'))$ ; prédicteur $q_\\theta$. Avec $\\bar{u} = u / \\|u\\|_2$ :\n$$\\mathcal{L}_{\\theta,\\xi} = \\big\\| \\overline{q_\\theta(z_\\theta)} - \\overline{z'_\\xi} \\big\\|_2^2 = 2 - 2\\,\\frac{\\langle q_\\theta(z_\\theta),\\, z'_\\xi \\rangle}{\\|q_\\theta(z_\\theta)\\|_2 \\cdot \\|z'_\\xi\\|_2}$$\nOn symétrise (on échange les vues) et on ne met à jour que $\\theta$. La cible suit une EMA :\n$$\\xi \\leftarrow \\tau\\,\\xi + (1 - \\tau)\\,\\theta, \\qquad \\tau : 0{,}996 \\to 1 \\text{ (schedule cosinus)}$$\n\n**SimSiam.** Un seul encodeur $f$, un prédicteur $h$, $p_i = h(f(x_i))$, $z_i = f(x_i)$, et $\\mathcal{D}(p, z) = -\\frac{p}{\\|p\\|} \\cdot \\frac{z}{\\|z\\|}$ :\n$$\\mathcal{L} = \\tfrac{1}{2}\\,\\mathcal{D}\\big(p_1, \\mathrm{stopgrad}(z_2)\\big) + \\tfrac{1}{2}\\,\\mathcal{D}\\big(p_2, \\mathrm{stopgrad}(z_1)\\big)$$\nLes auteurs proposent de voir SimSiam comme un algorithme de type **EM** alternant entre les représentations et une « cible » implicite, ce qui éclaire le rôle du stop-gradient.",
+    "example_md": "SimSiam tient en quelques lignes — remarquez le `.detach()` :\n\n```python\ndef simsiam_loss(f, h, x1, x2):\n    z1, z2 = f(x1), f(x2)          # projections\n    p1, p2 = h(z1), h(z2)          # prédictions\n    D = lambda p, z: -F.cosine_similarity(p, z.detach(), dim=-1).mean()\n    return 0.5 * D(p1, z2) + 0.5 * D(p2, z1)\n```\n\nRetirer `.detach()` (le stop-gradient) : la perte tombe à −1 en quelques itérations — toutes les sorties deviennent identiques. On surveille l’effondrement via l’**écart-type par dimension** des sorties normalisées : il doit rester proche de $1/\\sqrt{d}$, pas tomber à 0.",
+    "pitfalls": [
+      "Retirer le prédicteur ou le stop-gradient — effondrement garanti.",
+      "Croire que l’EMA est indispensable — SimSiam montre que non (elle améliore toutefois les résultats de BYOL).",
+      "Ne pas surveiller l’effondrement — la perte peut baisser alors que la représentation dégénère ; suivre l’écart-type des sorties ou un k-NN.",
+      "Croire que la BatchNorm fournit des « négatifs implicites » et explique tout — BYOL fonctionne aussi sans BN (avec GroupNorm et weight standardization)."
+    ],
+    "connections": [
+      {
+        "id": "momentum-encoders",
+        "why": "BYOL reprend l’encodeur à momentum de MoCo, sans file de négatifs."
+      },
+      {
+        "id": "self-distillation",
+        "why": "DINO prolonge BYOL avec une formulation professeur-élève sur des distributions."
+      },
+      {
+        "id": "redundancy-reduction",
+        "why": "Autre façon d’éviter l’effondrement sans négatifs, par régularisation explicite."
+      },
+      {
+        "id": "contrastive-infonce",
+        "why": "Les méthodes non contrastives sont nées pour se passer des négatifs."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2006.07733",
+        "title": "Bootstrap your own latent: A new approach to self-supervised Learning",
+        "year": 2020,
+        "why": "BYOL — réseau en ligne + prédicteur, cible EMA, aucun négatif."
+      },
+      {
+        "arxiv_id": "2011.10566",
+        "title": "Exploring Simple Siamese Representation Learning",
+        "year": 2020,
+        "why": "SimSiam — le stop-gradient suffit, sans EMA ni négatifs."
+      },
+      {
+        "arxiv_id": "2102.06810",
+        "title": "Understanding self-supervised Learning Dynamics without Contrastive Pairs",
+        "year": 2021,
+        "why": "Analyse de la dynamique qui évite l’effondrement."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Les deux réseaux de BYOL ?",
+      "back_md": "Un réseau en ligne (encodeur, projecteur, prédicteur) et un réseau cible (encodeur, projecteur) mis à jour par EMA."
+    },
+    {
+      "front_md": "Perte de BYOL ?",
+      "back_md": "Erreur quadratique entre prédiction et cible normalisées, soit $2 - 2\\cos(q_\\theta(z_\\theta), z'_\\xi)$, symétrisée."
+    },
+    {
+      "front_md": "Ce que SimSiam retire par rapport à BYOL ?",
+      "back_md": "L’encodeur à moyenne mobile — un seul réseau partagé suffit, avec prédicteur et stop-gradient."
+    },
+    {
+      "front_md": "Les deux ingrédients indispensables de SimSiam ?",
+      "back_md": "Le prédicteur et le stop-gradient."
+    },
+    {
+      "front_md": "Que se passe-t-il sans stop-gradient dans SimSiam ?",
+      "back_md": "Effondrement immédiat — la perte atteint son minimum −1 avec des sorties constantes."
+    },
+    {
+      "front_md": "Comment détecter l’effondrement pendant l’entraînement ?",
+      "back_md": "Suivre l’écart-type par dimension des sorties normalisées (doit rester ≈ $1/\\sqrt{d}$) ou un k-NN."
+    },
+    {
+      "front_md": "Schedule de l’EMA de BYOL ?",
+      "back_md": "$\\tau$ part de 0,996 et augmente vers 1 selon un schedule cosinus."
+    },
+    {
+      "front_md": "Pourquoi parle-t-on d’asymétrie ?",
+      "back_md": "Les deux branches diffèrent — prédicteur d’un côté, stop-gradient (et/ou EMA) de l’autre."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans BYOL, quel réseau contient le prédicteur ?",
+      "choices": [
+        "Le réseau en ligne",
+        "Le réseau cible",
+        "Les deux",
+        "Aucun"
+      ],
+      "answer": 0,
+      "explanation_md": "Seul le réseau en ligne a un prédicteur ; cette asymétrie est essentielle."
+    },
+    {
+      "question_md": "Quelle expérience de SimSiam montre le rôle du stop-gradient ?",
+      "choices": [
+        "Le retirer améliore la précision",
+        "Le retirer provoque un effondrement immédiat",
+        "Le retirer ralentit l’entraînement sans autre effet",
+        "Le retirer nécessite des négatifs"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans stop-gradient, la perte atteint −1 et les sorties deviennent constantes. C’est l’ingrédient anti-effondrement central."
+    },
+    {
+      "question_md": "La perte de BYOL s’écrit $2 - 2\\cos(\\cdot)$. Pourquoi ?",
+      "choices": [
+        "C’est une approximation",
+        "Parce qu’on symétrise la perte",
+        "Pour des vecteurs normalisés, $\\|\\bar a - \\bar b\\|^2 = 2 - 2\\cos(a, b)$",
+        "Parce que la température vaut 2"
+      ],
+      "answer": 2,
+      "explanation_md": "L’identité vient du développement de la norme au carré pour des vecteurs unitaires. La symétrisation double les termes mais n’explique pas la forme."
+    },
+    {
+      "question_md": "Un ingénieur voit la perte SimSiam descendre très vite à −1. Diagnostic le plus probable ?",
+      "choices": [
+        "Excellent apprentissage",
+        "Données corrompues",
+        "Learning rate trop faible",
+        "Effondrement — vérifier le stop-gradient et l’écart-type des sorties"
+      ],
+      "answer": 3,
+      "explanation_md": "−1 est le minimum théorique, atteint trivialement par des sorties constantes. C’est le signe classique d’un stop-gradient oublié."
+    },
+    {
+      "question_md": "Que montre BYOL sur le rôle des négatifs ?",
+      "choices": [
+        "Qu’ils sont indispensables",
+        "Qu’ils ne sont pas nécessaires pour éviter l’effondrement si l’architecture est asymétrique",
+        "Qu’ils doivent venir d’une file",
+        "Qu’ils doivent être choisis difficiles"
+      ],
+      "answer": 1,
+      "explanation_md": "BYOL atteint des performances de pointe sans aucun négatif, grâce au prédicteur et à la cible EMA."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Comment BYOL et SimSiam évitent-ils l’effondrement alors qu’ils n’utilisent pas de négatifs ?",
+      "rubric": [
+        "La solution constante existe et minimise la perte",
+        "Asymétrie entre branches — prédicteur d’un seul côté",
+        "Stop-gradient sur la branche cible (et EMA dans BYOL)",
+        "La dynamique d’optimisation n’atteint pas la solution triviale ; expériences d’ablation montrant l’effondrement sans ces éléments"
+      ],
+      "model_answer_md": "La solution constante minimise bien leur perte ; ce n’est pas la perte qui l’interdit, mais la dynamique d’apprentissage. Les deux méthodes sont asymétriques — une branche a un prédicteur et reçoit les gradients, l’autre est traitée comme une cible fixe grâce au stop-gradient (et, dans BYOL, suit lentement les poids par moyenne mobile). Les ablations de SimSiam montrent que retirer le prédicteur ou le stop-gradient provoque l’effondrement, alors que retirer l’EMA ne le provoque pas. Des analyses théoriques montrent que, dans cette dynamique, le prédicteur s’aligne sur la structure des corrélations des représentations au lieu de converger vers une constante."
+    },
+    {
+      "question_md": "Comment surveillerais-tu un entraînement non contrastif pour détecter rapidement un effondrement ?",
+      "rubric": [
+        "La perte seule n’est pas fiable (minimum atteint par la solution triviale)",
+        "Écart-type par dimension des représentations normalisées",
+        "Évaluation k-NN ou linéaire périodique sur un petit jeu étiqueté",
+        "Éventuellement rang effectif ou spectre des représentations"
+      ],
+      "model_answer_md": "Je ne me fie pas à la perte, car la solution effondrée l’optimise. Je suis l’écart-type par dimension des sorties normalisées (proche de $1/\\sqrt{d}$ si tout va bien, proche de 0 en cas d’effondrement), le rang effectif ou le spectre de la matrice de covariance pour détecter un effondrement dimensionnel, et je lance un k-NN sur un petit jeu étiqueté toutes les quelques époques pour vérifier que la qualité progresse."
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "id": "redundancy-reduction",
+  "domain": "self-supervised",
+  "title": "Réduction de redondance (Barlow Twins, VICReg)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 13,
+  "summary": "Éviter l’effondrement en régularisant la covariance des représentations.",
+  "sheet": {
+    "intuition_md": "Plutôt que d’éviter l’effondrement avec des négatifs ou une astuce d’architecture, on peut le **pénaliser directement** dans la perte, en regardant les **statistiques** des représentations sur le batch.\n\n- **Barlow Twins** (inspiré du neuroscientifique H. Barlow et de la *réduction de redondance*) : calculer la matrice de **corrélation croisée** entre les embeddings des deux vues, et la pousser vers l’**identité**. Diagonale à 1 = invariance aux augmentations ; hors-diagonale à 0 = chaque dimension porte une information **différente**.\n- **VICReg** rend les trois rôles explicites : **V**ariance (chaque dimension doit varier sur le batch), **I**nvariance (les deux vues doivent être proches), **C**ovariance (les dimensions doivent être décorrélées).\n\nAvantages : pas de négatifs, pas de très grands batchs, pas besoin d’asymétrie ni d’EMA. Ces méthodes profitent d’**embeddings de grande dimension** (8 192). Elles s’attaquent aussi à l’**effondrement dimensionnel** — quand les représentations n’occupent qu’un sous-espace de faible dimension, un défaut qui touche même les méthodes contrastives.",
+    "formalism_md": "**Barlow Twins.** Embeddings $z^A, z^B \\in \\mathbb{R}^{N \\times D}$, normalisés le long du batch (moyenne 0, écart-type 1 par dimension). Matrice de corrélation croisée :\n$$\\mathcal{C}_{ij} = \\frac{\\sum_b z^A_{b,i}\\, z^B_{b,j}}{\\sqrt{\\sum_b (z^A_{b,i})^2}\\,\\sqrt{\\sum_b (z^B_{b,j})^2}}$$\n$$\\mathcal{L}_{BT} = \\underbrace{\\sum_i (1 - \\mathcal{C}_{ii})^2}_{\\text{invariance}} \\;+\\; \\lambda \\underbrace{\\sum_i \\sum_{j \\ne i} \\mathcal{C}_{ij}^2}_{\\text{réduction de redondance}}, \\qquad \\lambda = 5 \\cdot 10^{-3}$$\n\n**VICReg.** Pour $Z = [z_1, \\dots, z_n] \\in \\mathbb{R}^{n \\times d}$ :\n- variance : $v(Z) = \\frac{1}{d} \\sum_{j=1}^{d} \\max\\big(0,\\; \\gamma - \\sqrt{\\mathrm{Var}(z^j) + \\varepsilon}\\big)$, avec $\\gamma = 1$ ;\n- covariance : $c(Z) = \\frac{1}{d} \\sum_{i \\ne j} [C(Z)]_{i,j}^2$, avec $C(Z)$ la matrice de covariance ;\n- invariance : $s(Z, Z') = \\frac{1}{n} \\sum_i \\|z_i - z'_i\\|_2^2$.\n$$\\mathcal{L} = \\lambda\\, s(Z, Z') + \\mu\\,[v(Z) + v(Z')] + \\nu\\,[c(Z) + c(Z')], \\qquad \\lambda = \\mu = 25,\\; \\nu = 1$$\nLe terme de variance, appliqué à **chaque branche séparément**, interdit à lui seul l’effondrement complet ; le terme de covariance combat l’effondrement dimensionnel.",
+    "example_md": "Barlow Twins en PyTorch :\n\n```python\ndef barlow_twins(z1, z2, lambd=5e-3):\n    n, d = z1.shape\n    z1 = (z1 - z1.mean(0)) / z1.std(0)        # normalisation le long du batch\n    z2 = (z2 - z2.mean(0)) / z2.std(0)\n    c = z1.T @ z2 / n                          # d × d, corrélation croisée\n    on_diag = (torch.diagonal(c) - 1).pow(2).sum()\n    off_diag = (c - torch.diag(torch.diagonal(c))).pow(2).sum()\n    return on_diag + lambd * off_diag\n```\n\nAvec $d = 8192$, la matrice $c$ a 67 millions d’entrées : la mémoire et le calcul croissent en $O(d^2)$.",
+    "pitfalls": [
+      "Oublier la normalisation le long du **batch** (et non de l’échantillon) — la matrice n’est alors plus une corrélation.",
+      "Coût quadratique en dimension — un projecteur de 8 192 dimensions est coûteux en mémoire.",
+      "Petits batchs — l’estimation de la covariance devient bruitée.",
+      "Croire que les méthodes contrastives sont immunisées — elles souffrent aussi d’effondrement dimensionnel (Jing et al., 2021)."
+    ],
+    "connections": [
+      {
+        "id": "non-contrastive",
+        "why": "Même objectif (pas de négatifs), mais par régularisation explicite plutôt que par asymétrie."
+      },
+      {
+        "id": "contrastive-infonce",
+        "why": "Le terme d’uniformité du contrastif joue un rôle proche de la variance / covariance."
+      },
+      {
+        "id": "ssl-intro",
+        "why": "Une des grandes familles anti-effondrement."
+      },
+      {
+        "id": "self-distillation",
+        "why": "DINO évite l’effondrement par centrage et sharpening, une autre régularisation statistique."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2103.03230",
+        "title": "Barlow Twins: Self-Supervised Learning via Redundancy Reduction",
+        "year": 2021,
+        "why": "Pousser la matrice de corrélation croisée vers l’identité."
+      },
+      {
+        "arxiv_id": "2105.04906",
+        "title": "VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning",
+        "year": 2021,
+        "why": "Trois termes explicites — variance, invariance, covariance."
+      },
+      {
+        "arxiv_id": "2110.09348",
+        "title": "Understanding Dimensional Collapse in Contrastive Self-supervised Learning",
+        "year": 2021,
+        "why": "Montre l’effondrement dimensionnel, même avec des négatifs."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Vers quelle matrice Barlow Twins pousse-t-il la corrélation croisée ?",
+      "back_md": "L’identité — diagonale à 1 (invariance), hors-diagonale à 0 (redondance réduite)."
+    },
+    {
+      "front_md": "Les trois termes de VICReg ?",
+      "back_md": "Variance (chaque dimension varie), invariance (les vues sont proches), covariance (dimensions décorrélées)."
+    },
+    {
+      "front_md": "Quel terme de VICReg empêche à lui seul l’effondrement complet ?",
+      "back_md": "Le terme de variance, avec une marge $\\gamma = 1$ sur l’écart-type de chaque dimension."
+    },
+    {
+      "front_md": "Qu’est-ce que l’effondrement dimensionnel ?",
+      "back_md": "Les représentations n’occupent qu’un sous-espace de faible dimension, sans être constantes."
+    },
+    {
+      "front_md": "Valeur de $\\lambda$ dans Barlow Twins ?",
+      "back_md": "$5 \\cdot 10^{-3}$."
+    },
+    {
+      "front_md": "Pourquoi Barlow Twins aime-t-il les grandes dimensions de projection ?",
+      "back_md": "Ses performances augmentent avec la dimension (jusqu’à 8 192 et au-delà)."
+    },
+    {
+      "front_md": "Normalisation requise avant de calculer la matrice de Barlow Twins ?",
+      "back_md": "Centrer-réduire chaque dimension le long du batch."
+    },
+    {
+      "front_md": "Coefficients par défaut de VICReg ?",
+      "back_md": "$\\lambda = \\mu = 25$ (invariance, variance), $\\nu = 1$ (covariance)."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans Barlow Twins, que signifie un terme hors-diagonale $\\mathcal{C}_{ij}$ proche de 1 ?",
+      "choices": [
+        "Que les dimensions $i$ et $j$ portent la même information (redondance)",
+        "Que le modèle est invariant",
+        "Que le batch est trop petit",
+        "Que l’entraînement a convergé"
+      ],
+      "answer": 0,
+      "explanation_md": "Une forte corrélation entre deux dimensions différentes indique de la redondance, que la perte pénalise. L’invariance est mesurée par la diagonale."
+    },
+    {
+      "question_md": "Pourquoi le terme de variance de VICReg utilise-t-il une marge (hinge) plutôt que de maximiser la variance ?",
+      "choices": [
+        "Pour éviter que la variance explose sans limite",
+        "Pour accélérer l’entraînement",
+        "Parce que la variance est toujours négative",
+        "Pour imiter la BatchNorm"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\max(0, \\gamma - \\text{std})$ n’agit que si l’écart-type passe sous $\\gamma$ : il empêche l’effondrement sans pousser la variance à l’infini."
+    },
+    {
+      "question_md": "Quel est le principal coût pratique de Barlow Twins à grande dimension ?",
+      "choices": [
+        "Le besoin de négatifs",
+        "La matrice $D \\times D$, quadratique en mémoire et en calcul",
+        "L’encodeur à momentum",
+        "La file de 65 536 clés"
+      ],
+      "answer": 1,
+      "explanation_md": "Avec $D = 8192$, la matrice a 67 millions d’entrées. Barlow Twins n’a ni négatifs, ni EMA, ni file."
+    },
+    {
+      "question_md": "L’effondrement dimensionnel touche-t-il les méthodes contrastives ?",
+      "choices": [
+        "Non, les négatifs l’empêchent",
+        "Oui, les représentations peuvent n’occuper qu’un sous-espace de faible dimension",
+        "Seulement avec des ViT",
+        "Seulement sans augmentations"
+      ],
+      "answer": 1,
+      "explanation_md": "Jing et al. (2021) montrent que même avec des négatifs, le spectre des représentations peut s’effondrer sur quelques dimensions."
+    },
+    {
+      "question_md": "Laquelle de ces propriétés distingue VICReg de BYOL ?",
+      "choices": [
+        "VICReg utilise des négatifs",
+        "VICReg exige un batch de 4096",
+        "VICReg n’a besoin ni de prédicteur asymétrique ni d’EMA",
+        "VICReg n’a pas de terme d’invariance"
+      ],
+      "answer": 2,
+      "explanation_md": "VICReg évite l’effondrement par régularisation explicite, avec deux branches qui peuvent même avoir des architectures différentes. Il n’utilise pas de négatifs et fonctionne avec des batchs modérés."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique les trois termes de VICReg et le rôle de chacun dans la prévention de l’effondrement.",
+      "rubric": [
+        "Invariance — rapprocher les embeddings des deux vues (MSE)",
+        "Variance — maintenir l’écart-type de chaque dimension au-dessus d’une marge, empêche l’effondrement complet",
+        "Covariance — décorréler les dimensions, empêche l’effondrement dimensionnel / la redondance",
+        "Variance et covariance appliquées à chaque branche séparément"
+      ],
+      "model_answer_md": "Le terme d’invariance est une erreur quadratique moyenne entre les embeddings des deux vues ; seul, il mènerait à l’effondrement. Le terme de variance impose à chaque dimension un écart-type d’au moins $\\gamma$ sur le batch, via une marge ; il rend la solution constante impossible. Le terme de covariance pénalise les covariances hors diagonale, ce qui force les dimensions à porter des informations différentes et combat l’effondrement dimensionnel. Variance et covariance sont calculées séparément sur chaque branche."
+    },
+    {
+      "question_md": "Compare l’approche de Barlow Twins à celle des méthodes contrastives pour éviter l’effondrement.",
+      "rubric": [
+        "Contrastif — repousser explicitement d’autres échantillons (négatifs), dépend de la taille du batch",
+        "Barlow Twins — contrainte sur les statistiques des dimensions (corrélation croisée vers l’identité)",
+        "Barlow Twins ne demande ni négatifs ni grands batchs, mais coûte en $O(D^2)$",
+        "Lien éventuel — décorrélation des dimensions et uniformité"
+      ],
+      "model_answer_md": "Les méthodes contrastives évitent l’effondrement en repoussant les représentations d’autres images ; elles opèrent dans la dimension des échantillons et ont besoin de beaucoup de négatifs, donc de grands batchs ou d’une file. Barlow Twins opère dans la dimension des caractéristiques — il demande que chaque dimension soit invariante aux augmentations et décorrélée des autres, en poussant la corrélation croisée vers l’identité. Pas besoin de négatifs ni de très grands batchs, mais le coût est quadratique en dimension d’embedding."
+    }
+  ]
+}

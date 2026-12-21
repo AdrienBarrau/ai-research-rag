@@ -1,0 +1,165 @@
+{
+  "id": "self-distillation",
+  "domain": "self-supervised",
+  "title": "Auto-distillation (DINO, DINOv2)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 14,
+  "summary": "Un élève imite un professeur moyenné ; des propriétés émergentes remarquables.",
+  "sheet": {
+    "intuition_md": "**DINO** (*self-DIstillation with NO labels*, Caron et al., 2021) reformule BYOL comme de la **distillation** : un **élève** et un **professeur** de même architecture (souvent un ViT) produisent chacun une distribution de probabilité (softmax sur $K$ dimensions) ; l’élève doit reproduire la distribution du professeur sur une **autre vue** de l’image. Le professeur n’est pas pré-entraîné : c’est une **moyenne mobile** de l’élève.\n\nDeux astuces évitent l’effondrement, en se compensant :\n- le **centrage** des sorties du professeur (soustraire une moyenne mobile) empêche une dimension de dominer… mais pousse vers une distribution uniforme ;\n- le **sharpening** (température basse pour le professeur) rend sa distribution piquée… ce qui empêche l’uniforme.\n\n**Multi-crop** : le professeur ne voit que des vues **globales** (grandes), l’élève voit aussi des vues **locales** (petites) ; il apprend ainsi des correspondances local → global.\n\nRésultat spectaculaire : les cartes d’attention d’un ViT entraîné avec DINO **segmentent les objets** sans aucune annotation. **DINOv2** (2023) passe à l’échelle (142 M images curées automatiquement, ajout d’un objectif masqué de type iBOT, ViT de 1,1 milliard de paramètres) et produit des caractéristiques **gelées** utilisables partout : classification, segmentation, estimation de profondeur.",
+    "formalism_md": "Élève $g_{\\theta_s}$, professeur $g_{\\theta_t}$, sorties sur $K$ dimensions (65 536 dans DINO). Distributions :\n$$P_s(x)^{(i)} = \\frac{\\exp(g_{\\theta_s}(x)^{(i)} / \\tau_s)}{\\sum_{k=1}^{K} \\exp(g_{\\theta_s}(x)^{(k)} / \\tau_s)}, \\qquad P_t(x) = \\mathrm{softmax}\\big((g_{\\theta_t}(x) - c)/\\tau_t\\big)$$\navec $\\tau_s = 0{,}1$ et $\\tau_t$ de 0,04 à 0,07 (warm-up). Perte sur l’ensemble $V$ des vues (2 globales $x_1^g, x_2^g$ et plusieurs locales) :\n$$\\mathcal{L} = \\sum_{x \\in \\{x_1^g, x_2^g\\}} \\;\\sum_{\\substack{x' \\in V \\\\ x' \\ne x}} H\\big(P_t(x), P_s(x')\\big), \\qquad H(a, b) = -a \\log b$$\nSeul $\\theta_s$ reçoit des gradients. Mises à jour :\n$$\\theta_t \\leftarrow \\lambda\\,\\theta_t + (1 - \\lambda)\\,\\theta_s \\quad (\\lambda : 0{,}996 \\to 1), \\qquad c \\leftarrow m\\,c + (1 - m)\\,\\frac{1}{B}\\sum_{i=1}^{B} g_{\\theta_t}(x_i)$$\n\n**Équilibre centrage / sharpening** : le centrage seul mène à la distribution uniforme, le sharpening seul à une dimension dominante ; ensemble, ils évitent les deux formes d’effondrement.",
+    "example_md": "La boucle d’entraînement de DINO (simplifiée, d’après le pseudo-code du papier) :\n\n```python\nfor x in loader:\n    crops = multicrop(x)                     # 2 globales 224², 6–10 locales 96²\n    s_out = [student(c) for c in crops]      # l’élève voit tout\n    t_out = [teacher(c) for c in crops[:2]]  # le professeur, seulement les globales\n    loss = sum(H(t, s, center, tau_t, tau_s)\n               for i, t in enumerate(t_out)\n               for j, s in enumerate(s_out) if i != j)\n    loss.backward(); opt.step()\n    ema_update(teacher, student, lam)        # λ → 1 (cosinus)\n    center = m * center + (1 - m) * torch.cat(t_out).mean(0)\n```\n\nAvec un ViT-S/8, DINO atteint 78,3 % en k-NN sur ImageNet, sans étiquettes ni fine-tuning.",
+    "pitfalls": [
+      "Température du professeur trop élevée au départ — instabilité ou effondrement ; d’où le warm-up de $\\tau_t$.",
+      "Centrage oublié ou momentum mal réglé — une dimension domine toutes les sorties.",
+      "Donner les vues locales au professeur — il doit voir le contexte global pour guider l’élève.",
+      "Sous-estimer le coût — multi-crop et grandes têtes ($K = 65\\,536$) sont gourmands ; DINOv2 a demandé un énorme effort d’ingénierie."
+    ],
+    "connections": [
+      {
+        "id": "non-contrastive",
+        "why": "DINO prolonge BYOL — professeur EMA, aucun négatif."
+      },
+      {
+        "id": "vit",
+        "why": "Les propriétés émergentes de DINO apparaissent surtout avec les Vision Transformers."
+      },
+      {
+        "id": "distillation",
+        "why": "Même perte que la distillation de connaissances, mais le professeur est construit au fil de l’entraînement."
+      },
+      {
+        "id": "jepa",
+        "why": "I-JEPA reprend la cible EMA mais prédit dans l’espace des représentations par masquage."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2104.14294",
+        "title": "Emerging Properties in Self-Supervised Vision Transformers",
+        "year": 2021,
+        "why": "DINO — auto-distillation, centrage, sharpening, multi-crop."
+      },
+      {
+        "arxiv_id": "2304.07193",
+        "title": "DINOv2: Learning Robust Visual Features without Supervision",
+        "year": 2023,
+        "why": "Passage à l’échelle et caractéristiques gelées polyvalentes."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Que signifie DINO ?",
+      "back_md": "*self-DIstillation with NO labels* : un élève imite un professeur EMA sur des vues différentes."
+    },
+    {
+      "front_md": "Les deux mécanismes anti-effondrement de DINO ?",
+      "back_md": "Le centrage des sorties du professeur et le sharpening (température basse du professeur)."
+    },
+    {
+      "front_md": "Pourquoi le centrage seul ne suffit-il pas ?",
+      "back_md": "Il pousse vers une distribution uniforme ; le sharpening compense."
+    },
+    {
+      "front_md": "Qu’est-ce que le multi-crop ?",
+      "back_md": "2 vues globales (vues par tous) et plusieurs vues locales (vues seulement par l’élève)."
+    },
+    {
+      "front_md": "Propriété émergente célèbre de DINO avec les ViT ?",
+      "back_md": "Les cartes d’attention segmentent les objets sans annotation."
+    },
+    {
+      "front_md": "Mise à jour du professeur dans DINO ?",
+      "back_md": "$\\theta_t \\leftarrow \\lambda\\theta_t + (1-\\lambda)\\theta_s$ avec $\\lambda$ de 0,996 vers 1."
+    },
+    {
+      "front_md": "Apports principaux de DINOv2 ?",
+      "back_md": "Données curées (LVD-142M), objectif masqué type iBOT, passage à 1,1 milliard de paramètres, caractéristiques gelées polyvalentes."
+    },
+    {
+      "front_md": "Températures typiques de DINO ?",
+      "back_md": "$\\tau_s = 0{,}1$ pour l’élève, $\\tau_t$ de 0,04 à 0,07 pour le professeur."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans DINO, quelles vues le professeur traite-t-il ?",
+      "choices": [
+        "Toutes les vues",
+        "Seulement les vues locales",
+        "Seulement les deux vues globales",
+        "Une seule vue choisie au hasard"
+      ],
+      "answer": 2,
+      "explanation_md": "Le professeur ne voit que les vues globales ; l’élève voit globales et locales et apprend ainsi des correspondances local → global."
+    },
+    {
+      "question_md": "Que se passe-t-il si l’on applique le centrage sans sharpening ?",
+      "choices": [
+        "Une dimension domine les sorties",
+        "Les sorties tendent vers une distribution uniforme",
+        "L’entraînement diverge",
+        "Rien, le centrage suffit"
+      ],
+      "answer": 1,
+      "explanation_md": "Le centrage empêche une dimension de dominer mais favorise l’uniforme ; le sharpening (température basse) contrebalance."
+    },
+    {
+      "question_md": "Le professeur de DINO est…",
+      "choices": [
+        "un modèle supervisé pré-entraîné sur ImageNet",
+        "une moyenne mobile exponentielle des poids de l’élève",
+        "un CLIP figé",
+        "un réseau plus petit que l’élève"
+      ],
+      "answer": 1,
+      "explanation_md": "Le professeur est construit au fil de l’entraînement par EMA ; il n’y a aucun modèle pré-entraîné."
+    },
+    {
+      "question_md": "Pourquoi la température du professeur est-elle plus basse que celle de l’élève ?",
+      "choices": [
+        "Pour rendre sa distribution plus piquée (sharpening)",
+        "Pour accélérer le calcul",
+        "Pour réduire la mémoire",
+        "Pour équilibrer les gradients du professeur"
+      ],
+      "answer": 0,
+      "explanation_md": "Une température basse aiguise la distribution cible et évite l’effondrement vers l’uniforme. Le professeur ne reçoit pas de gradients."
+    },
+    {
+      "question_md": "Quel est l’intérêt pratique majeur des caractéristiques DINOv2 ?",
+      "choices": [
+        "Elles ne fonctionnent qu’après fine-tuning",
+        "Elles sont utilisables gelées pour de nombreuses tâches (classification, segmentation, profondeur)",
+        "Elles remplacent les modèles de langage",
+        "Elles sont binaires"
+      ],
+      "answer": 1,
+      "explanation_md": "DINOv2 vise des caractéristiques polyvalentes de type « modèle de fondation visuel » qui marchent sans fine-tuning, avec une simple tête linéaire."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment le centrage et le sharpening se complètent pour éviter l’effondrement dans DINO.",
+      "rubric": [
+        "Deux formes d’effondrement — une dimension dominante, ou une distribution uniforme",
+        "Le centrage (soustraction d’une moyenne mobile) empêche une dimension de dominer, mais favorise l’uniforme",
+        "Le sharpening (température basse du professeur) empêche l’uniforme, mais favorise une dimension dominante",
+        "Leur combinaison équilibre les deux"
+      ],
+      "model_answer_md": "Une sortie peut s’effondrer de deux façons — toujours la même dimension active, ou une distribution plate identique pour toutes les images. Le centrage soustrait aux logits du professeur la moyenne mobile de ses sorties sur les batchs ; aucune dimension ne peut donc dominer systématiquement, mais cela pousse vers l’uniforme. Le sharpening applique au professeur une température basse qui rend sa distribution piquée et s’oppose à l’uniforme, mais favorise une dimension dominante. Les deux forces se compensent et l’entraînement reste dans un régime utile."
+    },
+    {
+      "question_md": "Quelles sont les différences entre DINO et BYOL ?",
+      "rubric": [
+        "Les deux — professeur / cible EMA, pas de négatifs",
+        "DINO — sorties en distributions (softmax sur K dimensions) et entropie croisée ; BYOL — régression de projections normalisées",
+        "DINO — centrage + sharpening au lieu d’un prédicteur asymétrique",
+        "DINO — multi-crop local / global ; propriétés émergentes avec ViT"
+      ],
+      "model_answer_md": "Les deux utilisent un réseau cible mis à jour par moyenne mobile et aucun négatif. BYOL fait de la régression entre la prédiction du réseau en ligne (via un prédicteur) et la projection normalisée de la cible. DINO compare des distributions de probabilité sur $K$ dimensions par entropie croisée, sans prédicteur, et évite l’effondrement par centrage et sharpening du professeur. DINO utilise aussi le multi-crop (le professeur ne voit que les vues globales) et a mis en évidence, avec les ViT, des cartes d’attention qui segmentent les objets."
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "id": "jepa",
+  "domain": "self-supervised",
+  "title": "Architectures prédictives jointes (I-JEPA)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 12,
+  "summary": "Prédire dans l’espace des représentations plutôt que des pixels.",
+  "sheet": {
+    "intuition_md": "Les méthodes génératives comme MAE reconstruisent des **pixels** : elles dépensent de la capacité à prédire des détails imprévisibles (texture exacte des feuilles, grain de l’image). Les méthodes à deux vues comme DINO dépendent d’**augmentations** faites à la main.\n\nLes **Joint-Embedding Predictive Architectures** (JEPA), promues par Yann LeCun, proposent une troisième voie : à partir d’un **bloc de contexte** visible, **prédire les représentations** (et non les pixels) de **blocs cibles** masqués. La cible est produite par un **encodeur cible** (moyenne mobile du premier), comme dans BYOL et DINO.\n\n**I-JEPA** (Assran et al., 2023) :\n- pas d’augmentations faites à la main — seulement du masquage par blocs ;\n- les blocs cibles sont **assez grands** pour être sémantiques ;\n- le bloc de contexte est **informatif** (grand) et ne recouvre pas les cibles.\n\nPrédire dans l’espace latent permet d’**ignorer l’imprévisible** et de se concentrer sur la structure. I-JEPA apprend des représentations sémantiques efficacement : un ViT-H/14 s’entraîne sur ImageNet en moins de 72 heures sur 16 A100. L’idée a été étendue à la vidéo (V-JEPA).",
+    "formalism_md": "Une image est découpée en patchs. On échantillonne $M$ blocs cibles $B_1, \\dots, B_M$ ($M = 4$, échelle 0,15–0,2 de l’image, ratio d’aspect 0,75–1,5) et un bloc de contexte $B_x$ (échelle 0,85–1,0) dont on **retire** les patchs qui recouvrent les cibles.\n\n- Encodeur de contexte $f_\\theta$ : $s_x = f_\\theta(x_{B_x})$.\n- Encodeur cible $f_{\\bar\\theta}$ sur l’**image entière** : représentations $s_y = \\{s_{y_j}\\}$, puis on extrait celles des blocs cibles.\n- Prédicteur $g_\\phi$ (un ViT étroit) : pour chaque bloc $B_i$, $\\hat{s}_y(i) = g_\\phi\\big(s_x, \\{m_j\\}_{j \\in B_i}\\big)$, où $m_j$ sont des jetons de masque portant l’embedding de position du patch $j$.\n\n$$\\mathcal{L} = \\frac{1}{M} \\sum_{i=1}^{M} \\sum_{j \\in B_i} \\big\\| \\hat{s}_{y_j} - s_{y_j} \\big\\|_2^2$$\nLes gradients mettent à jour $\\theta$ et $\\phi$ ; l’encodeur cible suit une EMA : $\\bar\\theta \\leftarrow m\\,\\bar\\theta + (1 - m)\\,\\theta$.\n\nComparaison : MAE prédit $x_{B_i}$ (pixels) ; DINO compare des vues augmentées ; I-JEPA prédit $s_{B_i}$ (représentations) à partir d’un contexte.",
+    "example_md": "Échantillonnage des blocs pour une image de 14 × 14 patchs (ViT/16 sur 224²) :\n\n```text\nCibles (4 blocs, ~15–20 % de l’image chacun) :\n  B1 = lignes 1–4,  colonnes 2–6\n  B2 = lignes 8–11, colonnes 0–3   …\nContexte : bloc couvrant ~90 % de l’image, MOINS les patchs de B1..B4\nPrédicteur : reçoit s_x + jetons de masque positionnés sur B_i\n             → prédit les 1024-d de chaque patch de B_i\n```\n\nAucune augmentation de couleur ni de recadrage multiple : la seule « supervision » vient de la géométrie du masquage.",
+    "pitfalls": [
+      "Blocs cibles trop petits — la prédiction devient locale et peu sémantique.",
+      "Contexte qui recouvre les cibles — fuite d’information, tâche triviale.",
+      "Comme toute méthode à cible EMA, risque d’effondrement si l’asymétrie (prédicteur, EMA) est mal réglée.",
+      "Croire que JEPA est génératif — il ne reconstruit pas l’entrée ; on ne peut pas visualiser directement ses prédictions sans décodeur séparé."
+    ],
+    "connections": [
+      {
+        "id": "masked-modeling",
+        "why": "Même masquage, mais la cible est une représentation et non des pixels."
+      },
+      {
+        "id": "self-distillation",
+        "why": "Même encodeur cible EMA que DINO."
+      },
+      {
+        "id": "non-contrastive",
+        "why": "Pas de négatifs ; l’asymétrie prédicteur + EMA évite l’effondrement."
+      },
+      {
+        "id": "vit",
+        "why": "Le découpage en patchs du ViT définit les blocs."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2301.08243",
+        "title": "Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture",
+        "year": 2023,
+        "why": "I-JEPA — prédiction de représentations de blocs masqués, sans augmentations."
+      },
+      {
+        "arxiv_id": "2404.08471",
+        "title": "Revisiting Feature Prediction for Learning Visual Representations from Video",
+        "year": 2024,
+        "why": "V-JEPA — extension à la vidéo."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Que prédit I-JEPA ?",
+      "back_md": "Les représentations (encodeur cible EMA) de blocs masqués, à partir d’un bloc de contexte."
+    },
+    {
+      "front_md": "Différence clé entre I-JEPA et MAE ?",
+      "back_md": "MAE prédit des pixels ; I-JEPA prédit dans l’espace des représentations."
+    },
+    {
+      "front_md": "Différence clé entre I-JEPA et DINO ?",
+      "back_md": "I-JEPA n’utilise pas d’augmentations faites à la main, seulement du masquage par blocs."
+    },
+    {
+      "front_md": "Pourquoi prédire dans l’espace latent ?",
+      "back_md": "Pour ignorer les détails imprévisibles (textures, bruit) et se concentrer sur la structure sémantique."
+    },
+    {
+      "front_md": "Combien de blocs cibles et de quelle taille dans I-JEPA ?",
+      "back_md": "4 blocs, chacun 15 à 20 % de l’image."
+    },
+    {
+      "front_md": "Pourquoi retire-t-on du contexte les patchs des cibles ?",
+      "back_md": "Pour éviter une fuite d’information qui rendrait la prédiction triviale."
+    },
+    {
+      "front_md": "Comment l’encodeur cible est-il mis à jour ?",
+      "back_md": "Par moyenne mobile exponentielle des poids de l’encodeur de contexte."
+    },
+    {
+      "front_md": "Que reçoit le prédicteur en plus de $s_x$ ?",
+      "back_md": "Des jetons de masque portant les embeddings de position des patchs à prédire."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quel est l’argument principal pour prédire des représentations plutôt que des pixels ?",
+      "choices": [
+        "Les pixels contiennent des détails imprévisibles qui gaspillent la capacité du modèle",
+        "C’est plus facile à coder",
+        "Les représentations sont toujours de dimension plus faible",
+        "Cela supprime le besoin d’un encodeur"
+      ],
+      "answer": 0,
+      "explanation_md": "Prédire la texture exacte d’un feuillage est impossible et inutile ; l’espace latent permet d’ignorer ces détails. La dimension n’est pas l’argument central."
+    },
+    {
+      "question_md": "Dans I-JEPA, l’encodeur cible traite…",
+      "choices": [
+        "seulement les blocs cibles",
+        "l’image entière, puis on extrait les représentations des blocs cibles",
+        "seulement le bloc de contexte",
+        "une version augmentée de l’image"
+      ],
+      "answer": 1,
+      "explanation_md": "L’encodeur cible voit toute l’image, ce qui donne des représentations contextualisées pour les patchs cibles."
+    },
+    {
+      "question_md": "Qu’est-ce qui distingue I-JEPA de DINO et SimCLR ?",
+      "choices": [
+        "Il utilise des négatifs",
+        "Il ne repose pas sur des augmentations photométriques faites à la main",
+        "Il reconstruit des pixels",
+        "Il n’utilise pas de Transformer"
+      ],
+      "answer": 1,
+      "explanation_md": "La seule source de signal est la géométrie du masquage. I-JEPA n’a pas de négatifs et ne reconstruit pas de pixels."
+    },
+    {
+      "question_md": "Que se passe-t-il si le bloc de contexte recouvre les blocs cibles ?",
+      "choices": [
+        "L’entraînement est plus stable",
+        "Rien de notable",
+        "Les représentations deviennent plus sémantiques",
+        "Fuite d’information, la tâche devient triviale"
+      ],
+      "answer": 3,
+      "explanation_md": "Le contexte contiendrait déjà l’information à prédire ; c’est pourquoi on retire du contexte les patchs des cibles."
+    },
+    {
+      "question_md": "Laquelle de ces descriptions correspond à I-JEPA ?",
+      "choices": [
+        "Contraste entre deux vues augmentées avec des négatifs",
+        "Reconstruction des pixels de 75 % de patchs masqués",
+        "Prédiction, à partir d’un contexte, des représentations EMA de grands blocs masqués",
+        "Prédiction de la rotation de l’image"
+      ],
+      "answer": 2,
+      "explanation_md": "La première décrit SimCLR, la deuxième MAE, la dernière RotNet."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Situe I-JEPA par rapport aux méthodes génératives (MAE) et aux méthodes à vues augmentées (DINO). Qu’emprunte-t-il à chacune et qu’évite-t-il ?",
+      "rubric": [
+        "À MAE — le masquage et la prédiction de régions manquantes",
+        "Mais cible dans l’espace des représentations, pas des pixels — évite de modéliser les détails imprévisibles",
+        "À DINO / BYOL — l’encodeur cible EMA et l’asymétrie avec prédicteur",
+        "Évite les augmentations faites à la main (biais inductifs manuels)"
+      ],
+      "model_answer_md": "Comme MAE, I-JEPA masque des régions de l’image et doit les prédire à partir du reste ; mais au lieu de reconstruire des pixels, il prédit les représentations calculées par un encodeur cible, ce qui lui évite de gaspiller de la capacité sur des détails imprévisibles. Comme DINO ou BYOL, il utilise un encodeur cible mis à jour par moyenne mobile et un prédicteur, ce qui évite l’effondrement sans négatifs. En revanche, il se passe des augmentations faites à la main (couleur, multi-crop) dont dépendent les méthodes à vues augmentées ; la géométrie du masquage suffit."
+    },
+    {
+      "question_md": "Pourquoi la taille des blocs cibles et du contexte est-elle importante dans I-JEPA ?",
+      "rubric": [
+        "Cibles assez grandes pour être sémantiques (sinon prédiction locale, de bas niveau)",
+        "Contexte assez grand et informatif pour permettre la prédiction",
+        "Pas de recouvrement entre contexte et cibles (pas de fuite)"
+      ],
+      "model_answer_md": "Si les blocs cibles sont trop petits, on peut les prédire à partir de leurs voisins immédiats, comme une interpolation, et le modèle apprend des caractéristiques de bas niveau ; des blocs de 15 à 20 % de l’image obligent à raisonner sur des parties d’objets. Le contexte doit être grand et informatif (85 à 100 % de l’image avant retrait des cibles) pour que la prédiction soit possible, et ne doit pas recouvrir les cibles, sinon l’information à prédire fuirait dans l’entrée."
+    }
+  ]
+}

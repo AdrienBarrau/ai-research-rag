@@ -1,0 +1,171 @@
+{
+  "id": "planning",
+  "domain": "agents",
+  "title": "Planification & décomposition de tâches",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 13,
+  "summary": "Plan-and-Solve, Tree of Thoughts — explorer avant d’agir.",
+  "sheet": {
+    "intuition_md": "Face à une tâche complexe, un humain fait d’abord un plan, puis l’exécute, et le révise si besoin. Un LLM qui génère token par token, de gauche à droite, s’engage au contraire dès le premier mot.\n\nDeux familles d’idées :\n- **Planifier avant d’exécuter** — *Plan-and-Solve* demande explicitement au modèle de comprendre le problème, d’écrire un plan, puis de le dérouler. Simple, sans exemples, et réduit les erreurs d’étape manquante du *zero-shot CoT*.\n- **Explorer plusieurs pistes** — *Tree of Thoughts* (ToT) traite le raisonnement comme une **recherche dans un arbre** : à chaque étape, générer plusieurs « pensées » candidates, les **évaluer** (le LLM juge lui-même leur promesse), garder les meilleures, et revenir en arrière si une branche échoue.\n\nDans les agents, on retrouve ces idées sous forme de **plan puis exécution** (un planificateur produit une liste d’étapes, un exécutant les réalise, et on **re-planifie** quand une observation contredit le plan).",
+    "formalism_md": "**Tree of Thoughts.** Un état est $s = [x, z_1, \\dots, z_i]$ — l’entrée et les pensées déjà produites. Quatre choix de conception :\n\n1. **Décomposition** en pensées $z_j$ (une ligne d’équation, un paragraphe de plan…).\n2. **Générateur** $G(p_\\theta, s, k)$ : échantillonner $k$ pensées candidates $z_{i+1}^{(1..k)}$, ou les proposer séquentiellement.\n3. **Évaluateur** $V(p_\\theta, S)(s)$ : le LLM estime la valeur de chaque état (« sûr / probable / impossible ») ou vote entre états.\n4. **Recherche** : BFS en gardant les $b$ meilleurs états par niveau, ou DFS avec élagage et retour arrière.\n\nSur le **jeu de 24** (atteindre 24 avec 4 nombres et $+,-,\\times,\\div$), GPT-4 avec CoT résout 4 % des problèmes, contre **74 %** avec ToT (BFS, $b = 5$).\n\n**Plan-and-Solve (zero-shot).** On remplace « *Let’s think step by step* » par : « *Let’s first understand the problem and devise a plan to solve it. Then, let’s carry out the plan and solve the problem step by step.* » La variante PS+ ajoute des consignes (extraire les variables, calculer avec soin).",
+    "example_md": "Jeu de 24 avec les nombres `4 9 10 13` :\n\n```text\nNiveau 1 (k candidats) : 13 − 9 = 4 (reste 4 4 10)\n                        10 − 4 = 6 (reste 6 9 13)   …\nÉvaluation par le LLM :  « 4 4 10 » → probable ; « 6 9 13 » → impossible\nNiveau 2 sur « 4 4 10 » : 10 − 4 = 6 (reste 4 6) → sûr : 4 × 6 = 24\nSolution : (10 − 4) × (13 − 9) = 24\n```\n\nCôté agent, un schéma courant :\n\n```text\nplan = planner(goal)            # [\"lire les tests\", \"localiser le bug\", \"corriger\", \"lancer les tests\"]\nfor step in plan:\n    result = executor(step)\n    if contradicts(result, plan):\n        plan = replan(goal, history)\n```",
+    "pitfalls": [
+      "Coût — ToT multiplie les appels au LLM (génération + évaluation à chaque nœud) ; à réserver aux problèmes où l’exploration paie.",
+      "Un plan figé devient faux dès la première surprise ; il faut prévoir la re-planification.",
+      "L’auto-évaluation par le LLM est bruitée ; un vérificateur externe (tests, exécution, solveur) est bien plus fiable quand il existe.",
+      "Sur-planifier une tâche simple ajoute de la latence et des occasions d’erreur."
+    ],
+    "connections": [
+      {
+        "id": "react",
+        "why": "ReAct planifie pas à pas ; la planification explicite le fait en amont."
+      },
+      {
+        "id": "reflection",
+        "why": "Revenir sur un plan après un échec rejoint l’auto-correction."
+      },
+      {
+        "id": "reasoning-models",
+        "why": "Les modèles de raisonnement internalisent exploration et retour arrière dans de longues chaînes de pensée."
+      },
+      {
+        "id": "multi-agent",
+        "why": "Le schéma planificateur / exécutants est souvent réparti entre plusieurs agents."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2305.10601",
+        "title": "Tree of Thoughts: Deliberate Problem Solving with Large Language Models",
+        "year": 2023,
+        "why": "Le raisonnement comme recherche arborescente avec auto-évaluation par le LLM."
+      },
+      {
+        "arxiv_id": "2305.04091",
+        "title": "Plan-and-Solve Prompting: Improving Zero-Shot Chain-of-Thought Reasoning by Large Language Models",
+        "year": 2023,
+        "why": "Un prompt zero-shot qui fait planifier avant de résoudre."
+      },
+      {
+        "arxiv_id": "2201.11903",
+        "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+        "year": 2022,
+        "why": "La base dont partent ces deux méthodes."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Quelle est l’idée de Plan-and-Solve ?",
+      "back_md": "Demander au modèle de comprendre le problème et d’écrire un plan avant de le dérouler pas à pas."
+    },
+    {
+      "front_md": "Quel type d’erreur Plan-and-Solve réduit-il par rapport au zero-shot CoT ?",
+      "back_md": "Les erreurs d’étape manquante (et, avec PS+, une partie des erreurs de calcul)."
+    },
+    {
+      "front_md": "Les quatre choix de conception de Tree of Thoughts ?",
+      "back_md": "Décomposition en pensées, générateur, évaluateur, algorithme de recherche (BFS / DFS)."
+    },
+    {
+      "front_md": "Qui évalue les états dans ToT ?",
+      "back_md": "Le LLM lui-même, par estimation de valeur (sûr / probable / impossible) ou par vote."
+    },
+    {
+      "front_md": "Résultats de ToT sur le jeu de 24 avec GPT-4 ?",
+      "back_md": "74 % de réussite contre 4 % pour le CoT."
+    },
+    {
+      "front_md": "Principal inconvénient de ToT ?",
+      "back_md": "Le coût — de nombreux appels pour générer et évaluer à chaque nœud."
+    },
+    {
+      "front_md": "Pourquoi faut-il re-planifier dans un agent ?",
+      "back_md": "Les observations contredisent souvent le plan initial ; un plan figé devient faux."
+    },
+    {
+      "front_md": "Quand préférer un vérificateur externe à l’auto-évaluation du LLM ?",
+      "back_md": "Dès qu’il existe (tests unitaires, exécution, solveur) — il est bien plus fiable que le jugement du modèle."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans Tree of Thoughts, l’évaluateur $V$ sert à…",
+      "choices": [
+        "entraîner le modèle par renforcement",
+        "estimer la promesse des états partiels pour guider la recherche",
+        "vérifier la syntaxe des pensées",
+        "choisir la température d’échantillonnage"
+      ],
+      "answer": 1,
+      "explanation_md": "$V$ note les états (valeur ou vote) pour que BFS ou DFS gardent les branches prometteuses. Il n’y a pas d’entraînement dans ToT."
+    },
+    {
+      "question_md": "Sur le jeu de 24, l’écart rapporté entre CoT et ToT (GPT-4) est d’environ…",
+      "choices": [
+        "4 % → 74 %",
+        "40 % → 47 %",
+        "70 % → 74 %",
+        "4 % → 10 %"
+      ],
+      "answer": 0,
+      "explanation_md": "Le CoT résout 4 % des problèmes, ToT avec BFS 74 %. L’exploration avec retour arrière change radicalement le résultat sur ce type de problème combinatoire."
+    },
+    {
+      "question_md": "Quel est l’avantage principal de Plan-and-Solve par rapport à ToT ?",
+      "choices": [
+        "Il explore plus de branches",
+        "Il garantit la bonne réponse",
+        "Il ne demande qu’un seul appel et aucun exemple",
+        "Il utilise un vérificateur externe"
+      ],
+      "answer": 2,
+      "explanation_md": "C’est un simple prompt zero-shot, peu coûteux. ToT explore davantage mais à un coût bien plus élevé ; aucun des deux ne garantit la bonne réponse."
+    },
+    {
+      "question_md": "Un agent suit un plan en 5 étapes, mais l’étape 2 révèle que le fichier visé n’existe pas. Que doit-il faire ?",
+      "choices": [
+        "Continuer les étapes 3 à 5 comme prévu",
+        "Re-planifier à partir de l’objectif et de ce qu’il a appris",
+        "Abandonner immédiatement",
+        "Recommencer exactement le même plan"
+      ],
+      "answer": 1,
+      "explanation_md": "L’observation contredit le plan ; il faut le réviser. Continuer ou rejouer le même plan mène à l’échec, et abandonner est prématuré."
+    },
+    {
+      "question_md": "Pour quel problème ToT est-il le MOINS utile ?",
+      "choices": [
+        "Mots croisés",
+        "Jeu de 24",
+        "Écriture créative sous contraintes",
+        "Reformuler poliment un e-mail court"
+      ],
+      "answer": 3,
+      "explanation_md": "Une reformulation simple n’a pas besoin d’exploration ; ToT y ajouterait coût et latence. Les trois autres demandent d’essayer et d’abandonner des pistes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le fonctionnement de Tree of Thoughts et pourquoi il fonctionne mieux que le chain-of-thought sur le jeu de 24.",
+      "rubric": [
+        "Génération de plusieurs pensées candidates à chaque étape",
+        "Évaluation des états par le LLM (valeur ou vote)",
+        "Recherche (BFS / DFS) avec élagage et retour arrière",
+        "Le CoT s’engage sur une seule trajectoire, sans possibilité de revenir sur une erreur initiale"
+      ],
+      "model_answer_md": "ToT découpe la résolution en pensées intermédiaires (ici, une opération à la fois). À chaque étape, il génère plusieurs candidats, demande au LLM d’évaluer si l’état obtenu peut encore mener à 24, garde les meilleurs (BFS) et abandonne les branches jugées impossibles. Le CoT, lui, produit une seule trajectoire de gauche à droite — une mauvaise première opération condamne la solution. Sur un problème combinatoire où il faut essayer et revenir en arrière, l’exploration fait passer la réussite de 4 % à 74 %."
+    },
+    {
+      "question_md": "Conçois une stratégie de planification pour un agent qui doit corriger un bug dans un dépôt de code. Comment gères-tu les imprévus ?",
+      "rubric": [
+        "Plan initial explicite en étapes (reproduire, localiser, corriger, vérifier)",
+        "Usage d’un vérificateur externe (tests) plutôt que l’auto-évaluation seule",
+        "Re-planification quand une observation contredit le plan",
+        "Garde-fous (budget, limite de tentatives)"
+      ],
+      "model_answer_md": "Je fais d’abord produire un plan court — reproduire le bug avec un test, localiser le code fautif, proposer une correction, lancer toute la suite de tests. Chaque étape est exécutée et son résultat observé ; si le test ne reproduit pas le bug ou si la localisation se révèle fausse, l’agent re-planifie à partir de ce qu’il a appris. La vérification repose sur les tests, pas sur le jugement du modèle. Je borne le nombre de tentatives et d’étapes pour éviter les boucles coûteuses."
+    }
+  ]
+}

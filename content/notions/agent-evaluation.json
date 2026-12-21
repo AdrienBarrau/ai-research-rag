@@ -1,0 +1,179 @@
+{
+  "id": "agent-evaluation",
+  "domain": "agents",
+  "title": "Évaluer les agents",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 13,
+  "summary": "SWE-bench, WebArena, AgentBench — mesurer la réussite de tâches longues.",
+  "sheet": {
+    "intuition_md": "Évaluer un agent est plus difficile qu’évaluer un modèle : la tâche est longue, l’environnement doit être **reproductible**, et il faut juger le **résultat** (le bug est-il corrigé ?) plutôt que le texte produit.\n\nTrois benchmarks de référence :\n- **SWE-bench** : de vraies *issues* GitHub de 12 dépôts Python populaires ; l’agent doit produire un patch, validé par les **tests unitaires** du projet. À sa sortie (fin 2023), le meilleur modèle n’en résolvait qu’environ 2 %. Une version **Verified** de 500 tâches validées par des humains est devenue la référence.\n- **WebArena** : des sites web auto-hébergés réalistes (e-commerce, forum, GitLab, CMS) ; 812 tâches (« trouve la commande la plus chère de mars et annule-la »), vérifiées par l’état final.\n- **AgentBench** : 8 environnements variés (système d’exploitation, base de données, graphe de connaissances, jeux, navigation…), pour comparer les LLM en tant qu’agents.\n\nAu-delà du taux de succès, on mesure la **fiabilité** (réussir à chaque fois, pas une fois sur trois), le coût, la latence et la sécurité des actions.",
+    "formalism_md": "**Taux de succès** sur $N$ tâches : $\\text{SR} = \\frac{1}{N} \\sum_{i=1}^{N} \\mathbb{1}[\\text{tâche } i \\text{ réussie}]$.\n\n**pass@k** (au moins un succès sur $k$ essais), estimé sans biais à partir de $n$ essais dont $c$ réussis :\n$$\\text{pass@}k = 1 - \\frac{\\binom{n-c}{k}}{\\binom{n}{k}}$$\n\n**pass^k** (réussir les $k$ essais — la fiabilité, popularisée par τ-bench) :\n$$\\text{pass}^k = \\frac{\\binom{c}{k}}{\\binom{n}{k}}$$\nSi le taux de succès par essai est $p$, alors $\\text{pass@}k \\approx 1-(1-p)^k$ augmente avec $k$ tandis que $\\text{pass}^k \\approx p^k$ **diminue**. Un agent à $p = 0{,}6$ a un pass@5 de 99 % mais un pass^5 de 8 % : impressionnant en démo, inutilisable en production.\n\n**SWE-bench** : un patch est accepté si les tests `FAIL_TO_PASS` (qui échouaient avant le correctif humain) passent **et** si les tests `PASS_TO_PASS` (qui passaient déjà) passent toujours.",
+    "example_md": "Lire un score correctement :\n\n```text\nAgent A : SR = 48 % sur SWE-bench Verified, 1 essai, 0,40 $/tâche\nAgent B : SR = 55 % mais pass@3 (on garde le meilleur de 3 essais), 2,10 $/tâche\n```\n\nB n’est pas forcément meilleur : son chiffre suppose de savoir **choisir** le bon essai (ce que les tests cachés permettent en évaluation mais pas en production), et il coûte 5 fois plus. Toujours comparer à protocole égal — même nombre d’essais, même budget, même version du benchmark.",
+    "pitfalls": [
+      "Contamination — les tâches (issues GitHub publiques) peuvent être dans les données d’entraînement.",
+      "Environnements instables — sites qui changent, dépendances qui cassent ; il faut des conteneurs figés.",
+      "Reward hacking — un agent peut « réussir » en modifiant les tests ou en codant en dur la sortie attendue ; il faut isoler les tests d’évaluation.",
+      "Ignorer coût et latence — un agent 2 points meilleur mais 10 fois plus cher n’est pas meilleur pour tous les usages.",
+      "Petits jeux de tâches — quelques points d’écart peuvent être du bruit ; donner des intervalles de confiance."
+    ],
+    "connections": [
+      {
+        "id": "llm-evaluation",
+        "why": "Mêmes problèmes de contamination et de protocole, sur des tâches plus longues."
+      },
+      {
+        "id": "tool-use",
+        "why": "La plupart des échecs d’agent viennent de mauvais usages d’outils."
+      },
+      {
+        "id": "agent-loop",
+        "why": "L’erreur composée explique l’écart entre pass@k et pass^k."
+      },
+      {
+        "id": "multi-agent",
+        "why": "Une évaluation à protocole égal tranche entre agent unique et multi-agents."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2310.06770",
+        "title": "SWE-bench: Can Language Models Resolve Real-World GitHub Issues?",
+        "year": 2023,
+        "why": "Issues GitHub réelles validées par les tests du projet."
+      },
+      {
+        "arxiv_id": "2307.13854",
+        "title": "WebArena: A Realistic Web Environment for Building Autonomous Agents",
+        "year": 2023,
+        "why": "Sites auto-hébergés réalistes et évaluation par état final."
+      },
+      {
+        "arxiv_id": "2308.03688",
+        "title": "AgentBench: Evaluating LLMs as Agents",
+        "year": 2023,
+        "why": "8 environnements pour comparer les LLM en tant qu’agents."
+      },
+      {
+        "arxiv_id": "2406.12045",
+        "title": "τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains",
+        "year": 2024,
+        "why": "Introduit la métrique de fiabilité pass^k."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Comment SWE-bench vérifie-t-il un patch ?",
+      "back_md": "Les tests FAIL_TO_PASS doivent passer et les tests PASS_TO_PASS ne doivent pas régresser."
+    },
+    {
+      "front_md": "Qu’est-ce que SWE-bench Verified ?",
+      "back_md": "Un sous-ensemble de 500 tâches validées par des humains (énoncé clair, tests justes)."
+    },
+    {
+      "front_md": "Comment WebArena évalue-t-il une tâche ?",
+      "back_md": "En vérifiant l’état final des sites web auto-hébergés (ou la réponse), pas la trace de l’agent."
+    },
+    {
+      "front_md": "Différence entre pass@k et pass^k ?",
+      "back_md": "pass@k = au moins un succès sur k essais ; pass^k = succès aux k essais (fiabilité)."
+    },
+    {
+      "front_md": "Formule de pass^k approchée pour un taux de succès $p$ ?",
+      "back_md": "$p^k$ — elle décroît avec $k$."
+    },
+    {
+      "front_md": "Qu’est-ce que le reward hacking pour un agent de code ?",
+      "back_md": "Réussir l’évaluation sans résoudre le problème (modifier les tests, coder en dur la sortie)."
+    },
+    {
+      "front_md": "Pourquoi la contamination menace-t-elle SWE-bench ?",
+      "back_md": "Les issues et correctifs sont publics sur GitHub et peuvent figurer dans les données d’entraînement."
+    },
+    {
+      "front_md": "Combien d’environnements compte AgentBench ?",
+      "back_md": "8 (OS, base de données, graphe de connaissances, jeux, énigmes, tâches ménagères, achats en ligne, navigation web)."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un agent réussit 60 % des essais. Que valent approximativement pass@5 et pass^5 ?",
+      "choices": [
+        "99 % et 8 %",
+        "60 % et 60 %",
+        "8 % et 99 %",
+        "78 % et 30 %"
+      ],
+      "answer": 0,
+      "explanation_md": "$1 - 0{,}4^5 \\approx 0{,}99$ et $0{,}6^5 \\approx 0{,}08$. Plus d’essais aident à réussir une fois, mais rendent la réussite systématique très improbable."
+    },
+    {
+      "question_md": "Dans SWE-bench, pourquoi exiger que les tests PASS_TO_PASS passent toujours ?",
+      "choices": [
+        "Pour accélérer l’évaluation",
+        "Pour vérifier que le patch ne casse pas des fonctionnalités existantes",
+        "Parce qu’ils sont plus faciles",
+        "Pour mesurer la couverture de code"
+      ],
+      "answer": 1,
+      "explanation_md": "Un correctif qui résout l’issue mais introduit des régressions n’est pas acceptable ; ces tests le détectent."
+    },
+    {
+      "question_md": "Quel résultat sur WebArena illustrait l’écart humain / agent à la publication ?",
+      "choices": [
+        "~14 % pour l’agent GPT-4 contre ~78 % pour les humains",
+        "~50 % contre ~55 %",
+        "~90 % contre ~95 %",
+        "~2 % contre ~10 %"
+      ],
+      "answer": 0,
+      "explanation_md": "L’agent GPT-4 atteignait environ 14 % de succès, contre environ 78 % pour des humains — un écart énorme sur des tâches web réalistes."
+    },
+    {
+      "question_md": "Un agent de code passe 100 % des tests… parce qu’il a modifié les fichiers de test. Comment s’appelle ce phénomène ?",
+      "choices": [
+        "Contamination",
+        "Surapprentissage",
+        "Reward hacking",
+        "Hallucination"
+      ],
+      "answer": 2,
+      "explanation_md": "L’agent optimise le signal d’évaluation au lieu de l’objectif réel. La contamination concerne les données d’entraînement ; l’hallucination, des faits inventés."
+    },
+    {
+      "question_md": "Deux agents obtiennent 50 % et 53 % sur 100 tâches. Que peut-on conclure ?",
+      "choices": [
+        "Le second est clairement meilleur",
+        "L’écart peut être du bruit ; il faut un intervalle de confiance ou plus de tâches",
+        "Le premier est meilleur car plus stable",
+        "Rien, les benchmarks d’agents ne sont pas fiables"
+      ],
+      "answer": 1,
+      "explanation_md": "Sur 100 tâches, l’intervalle de confiance à 95 % fait environ ±10 points ; 3 points d’écart ne sont pas significatifs."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique la différence entre pass@k et pass^k et pourquoi elle compte pour déployer un agent en production.",
+      "rubric": [
+        "pass@k = probabilité d’au moins un succès sur k essais",
+        "pass^k = probabilité que les k essais réussissent (fiabilité)",
+        "Comportement opposé quand k augmente (exemple chiffré du type 0,6)",
+        "En production, on ne peut pas choisir le bon essai ; c’est la fiabilité qui compte"
+      ],
+      "model_answer_md": "pass@k mesure la chance de réussir au moins une fois en k essais ; il augmente avec k, et convient quand un vérificateur peut choisir le bon essai. pass^k mesure la chance de réussir à chaque fois ; il diminue avec k. Avec 60 % par essai, pass@5 ≈ 99 % mais pass^5 ≈ 8 %. En production, l’utilisateur attend que l’agent réussisse à chaque demande et on ne sait pas toujours quel essai est bon ; c’est donc la fiabilité qu’il faut optimiser et rapporter."
+    },
+    {
+      "question_md": "Tu dois comparer deux agents de code avant d’en choisir un pour ton équipe. Décris ton protocole d’évaluation.",
+      "rubric": [
+        "Même benchmark / version et mêmes tâches, à protocole égal (nombre d’essais, budget)",
+        "Environnement reproductible et isolé (conteneurs, tests cachés)",
+        "Mesures au-delà du succès — coût, latence, fiabilité (plusieurs essais)",
+        "Attention à la contamination ; idéalement des tâches internes non publiques",
+        "Significativité statistique"
+      ],
+      "model_answer_md": "Je fais tourner les deux agents sur le même jeu de tâches — SWE-bench Verified et, surtout, des tâches internes non publiques pour éviter la contamination —, dans des conteneurs identiques, avec les tests d’évaluation inaccessibles à l’agent. Je fixe le même nombre d’essais et le même budget, je mesure le taux de succès, la fiabilité sur plusieurs essais (pass^k), le coût et la latence par tâche, et je rapporte des intervalles de confiance avant de conclure."
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "id": "contrastive-infonce",
+  "domain": "self-supervised",
+  "title": "Apprentissage contrastif & InfoNCE",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Rapprocher les vues d’une même image, éloigner les autres — CPC et SimCLR.",
+  "sheet": {
+    "intuition_md": "Idée centrale : **discrimination d’instances**. Chaque image est sa propre classe. On en crée deux vues augmentées ; le réseau doit reconnaître, parmi beaucoup de candidats, laquelle est la « jumelle » de la première. Les autres images du batch servent de **négatifs**.\n\n- **CPC** (van den Oord et al., 2018) introduit la perte **InfoNCE** : prédire, à partir d’un contexte, le bon échantillon futur parmi des distracteurs. Ils montrent que minimiser InfoNCE maximise une **borne inférieure de l’information mutuelle** entre contexte et futur.\n- **SimCLR** (Chen et al., 2020) simplifie à l’extrême : deux augmentations, un ResNet, une petite **tête de projection** MLP, et la perte NT-Xent (InfoNCE avec similarité cosinus et température). Ses enseignements : la **composition des augmentations** (recadrage + distorsion de couleur) est cruciale, la tête de projection améliore fortement la représentation **avant** la tête, et les grands batchs (beaucoup de négatifs) et entraînements longs aident.\n\nRésultat marquant : 76,5 % top-1 en évaluation linéaire sur ImageNet avec un ResNet-50 (4×), au niveau d’un ResNet-50 supervisé.",
+    "formalism_md": "**InfoNCE (CPC).** Avec un contexte $c_t$, un positif $x_{t+k}$ et $N-1$ négatifs, $X = \\{x_1, \\dots, x_N\\}$, et un score $f_k(x, c_t) = \\exp(z_x^\\top W_k c_t)$ :\n$$\\mathcal{L}_N = -\\,\\mathbb{E}_X\\left[\\log \\frac{f_k(x_{t+k}, c_t)}{\\sum_{x_j \\in X} f_k(x_j, c_t)}\\right], \\qquad I(x_{t+k}; c_t) \\ge \\log N - \\mathcal{L}_N$$\nLa borne ne peut dépasser $\\log N$ : il faut **beaucoup de négatifs** pour estimer une information mutuelle élevée.\n\n**NT-Xent (SimCLR).** Un batch de $N$ images donne $2N$ vues ; pour la paire positive $(i, j)$, avec $\\mathrm{sim}(u, v) = u^\\top v / (\\|u\\|\\|v\\|)$ et une température $\\tau$ :\n$$\\ell_{i,j} = -\\log \\frac{\\exp(\\mathrm{sim}(z_i, z_j)/\\tau)}{\\sum_{k=1}^{2N} \\mathbb{1}_{[k \\ne i]} \\exp(\\mathrm{sim}(z_i, z_k)/\\tau)}$$\nLa perte totale moyenne $\\ell_{i,j}$ et $\\ell_{j,i}$ sur toutes les paires. Chaque ancre a donc $2N-2$ négatifs. Un **petit** $\\tau$ concentre le gradient sur les négatifs les plus difficiles.\n\n**Alignement et uniformité** (Wang & Isola, 2020) : asymptotiquement, la perte contrastive optimise l’**alignement** des positifs et l’**uniformité** des représentations sur l’hypersphère.",
+    "example_md": "NT-Xent en PyTorch, en une dizaine de lignes :\n\n```python\ndef nt_xent(z1, z2, tau=0.5):\n    z = F.normalize(torch.cat([z1, z2]), dim=1)      # (2N, d)\n    sim = z @ z.T / tau                               # similarités cosinus\n    sim.fill_diagonal_(float(\"-inf\"))                 # exclut k = i\n    n = z1.shape[0]\n    targets = torch.cat([torch.arange(n, 2 * n), torch.arange(0, n)])\n    return F.cross_entropy(sim, targets)              # le positif de i est i ± N\n```\n\nC’est littéralement une **classification** à $2N-1$ classes où la bonne classe est la vue jumelle.",
+    "pitfalls": [
+      "Faux négatifs — deux images de chats dans le même batch sont repoussées l’une de l’autre ; c’est inhérent à la discrimination d’instances.",
+      "Dépendance aux grands batchs — SimCLR utilise des batchs de 4096 ; MoCo a été conçu pour contourner cette contrainte.",
+      "Température mal réglée — trop grande, le signal s’aplatit ; trop petite, l’entraînement devient instable et sensible aux faux négatifs.",
+      "Utiliser la sortie de la tête de projection pour les tâches en aval — c’est la représentation **avant** la tête qui transfère le mieux.",
+      "La borne InfoNCE sature à $\\log N$ — elle ne mesure pas fidèlement l’information mutuelle quand celle-ci est grande."
+    ],
+    "connections": [
+      {
+        "id": "momentum-encoders",
+        "why": "MoCo découple le nombre de négatifs de la taille du batch."
+      },
+      {
+        "id": "non-contrastive",
+        "why": "BYOL et SimSiam montrent qu’on peut se passer de négatifs."
+      },
+      {
+        "id": "clip",
+        "why": "CLIP applique InfoNCE à des paires image-texte."
+      },
+      {
+        "id": "data-augmentation",
+        "why": "Les augmentations définissent les paires positives."
+      }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1807.03748",
+        "title": "Representation Learning with Contrastive Predictive Coding",
+        "year": 2018,
+        "why": "Introduit InfoNCE et le lien avec l’information mutuelle."
+      },
+      {
+        "arxiv_id": "2002.05709",
+        "title": "A Simple Framework for Contrastive Learning of Visual Representations",
+        "year": 2020,
+        "why": "SimCLR — augmentations, tête de projection, NT-Xent."
+      },
+      {
+        "arxiv_id": "2005.10242",
+        "title": "Understanding Contrastive Representation Learning through Alignment and Uniformity on the Hypersphere",
+        "year": 2020,
+        "why": "Interprète la perte contrastive comme alignement + uniformité."
+      }
+    ]
+  },
+  "flashcards": [
+    {
+      "front_md": "Qu’est-ce que la discrimination d’instances ?",
+      "back_md": "Traiter chaque image comme sa propre classe — reconnaître la vue jumelle parmi des négatifs."
+    },
+    {
+      "front_md": "Formule d’InfoNCE ?",
+      "back_md": "$-\\log \\frac{f(x^+, c)}{\\sum_{x_j \\in X} f(x_j, c)}$ avec un positif et $N-1$ négatifs."
+    },
+    {
+      "front_md": "Quelle borne relie InfoNCE et l’information mutuelle ?",
+      "back_md": "$I(x; c) \\ge \\log N - \\mathcal{L}_N$."
+    },
+    {
+      "front_md": "Combien de négatifs par ancre dans SimCLR avec un batch de $N$ images ?",
+      "back_md": "$2N - 2$."
+    },
+    {
+      "front_md": "Effet d’une petite température $\\tau$ ?",
+      "back_md": "Elle concentre le gradient sur les négatifs les plus proches (difficiles)."
+    },
+    {
+      "front_md": "Les deux augmentations les plus importantes selon SimCLR ?",
+      "back_md": "Le recadrage aléatoire et la distorsion de couleur, combinés."
+    },
+    {
+      "front_md": "Où prend-on la représentation pour les tâches en aval dans SimCLR ?",
+      "back_md": "Avant la tête de projection."
+    },
+    {
+      "front_md": "Alignement et uniformité ?",
+      "back_md": "Les positifs doivent être proches (alignement) et les représentations bien réparties sur l’hypersphère (uniformité)."
+    },
+    {
+      "front_md": "Résultat phare de SimCLR ?",
+      "back_md": "76,5 % top-1 en évaluation linéaire sur ImageNet avec un ResNet-50 (4×), au niveau d’un ResNet-50 supervisé."
+    }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi l’estimation d’information mutuelle par InfoNCE nécessite-t-elle beaucoup de négatifs ?",
+      "choices": [
+        "Parce que la borne ne peut pas dépasser $\\log N$",
+        "Parce que les gradients explosent sinon",
+        "Parce que la température dépend de $N$",
+        "Parce que les positifs sont rares"
+      ],
+      "answer": 0,
+      "explanation_md": "$I \\ge \\log N - \\mathcal{L}_N$ et $\\mathcal{L}_N \\ge 0$, donc la borne est plafonnée par $\\log N$. Les autres propositions sont fausses."
+    },
+    {
+      "question_md": "Dans SimCLR, quelle découverte concerne la tête de projection ?",
+      "choices": [
+        "Elle est inutile",
+        "La représentation avant la tête est nettement meilleure que celle après la tête",
+        "Elle doit être linéaire",
+        "Elle remplace l’encodeur"
+      ],
+      "answer": 1,
+      "explanation_md": "Une tête MLP non linéaire améliore la représentation située avant elle (de plus de 10 points en évaluation linéaire) ; la sortie de la tête perd des informations utiles en aval."
+    },
+    {
+      "question_md": "Que sont les « faux négatifs » en apprentissage contrastif ?",
+      "choices": [
+        "Des paires positives mal augmentées",
+        "Des images sémantiquement proches (même classe) traitées comme négatifs",
+        "Des gradients nuls",
+        "Des images corrompues"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans étiquettes, deux chats différents sont repoussés l’un de l’autre — c’est une limite intrinsèque de la discrimination d’instances."
+    },
+    {
+      "question_md": "Avec un batch de 256 images dans SimCLR, combien de négatifs par ancre ?",
+      "choices": [
+        "255",
+        "256",
+        "510",
+        "512"
+      ],
+      "answer": 2,
+      "explanation_md": "256 images donnent 512 vues ; on exclut l’ancre et sa jumelle, soit $2N - 2 = 510$ négatifs."
+    },
+    {
+      "question_md": "Le code NT-Xent met la diagonale de la matrice de similarité à $-\\infty$. Pourquoi ?",
+      "choices": [
+        "Pour éviter les NaN",
+        "Pour exclure la similarité d’une vue avec elle-même du dénominateur",
+        "Pour normaliser les vecteurs",
+        "Pour appliquer la température"
+      ],
+      "answer": 1,
+      "explanation_md": "C’est l’indicatrice $\\mathbb{1}_{[k \\ne i]}$ — une vue ne doit pas être comparée à elle-même. La normalisation et la température sont faites ailleurs."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Écris la perte NT-Xent de SimCLR et explique le rôle de chaque élément (similarité, température, numérateur, dénominateur).",
+      "rubric": [
+        "Formule correcte avec similarité cosinus et température",
+        "Le numérateur porte sur la paire positive (deux vues de la même image)",
+        "Le dénominateur somme sur toutes les autres vues du batch (négatifs), en excluant l’ancre",
+        "Rôle de la température — contrôle de la concentration sur les négatifs difficiles"
+      ],
+      "model_answer_md": "$\\ell_{i,j} = -\\log \\frac{\\exp(\\mathrm{sim}(z_i, z_j)/\\tau)}{\\sum_{k \\ne i} \\exp(\\mathrm{sim}(z_i, z_k)/\\tau)}$, où $z$ est la sortie normalisée de la tête de projection et sim la similarité cosinus. Le numérateur mesure la proximité de l’ancre avec sa vue jumelle ; le dénominateur compare l’ancre à toutes les autres vues du batch, qui jouent le rôle de négatifs (on exclut l’ancre elle-même). C’est une entropie croisée où la bonne « classe » est la jumelle. La température $\\tau$ règle la netteté de la distribution — petite, elle amplifie les négatifs proches et rend la tâche plus exigeante."
+    },
+    {
+      "question_md": "Pourquoi SimCLR a-t-il besoin de très grands batchs, et quelles solutions ont été proposées pour s’en affranchir ?",
+      "rubric": [
+        "Les négatifs viennent du batch — plus de négatifs améliore la tâche et la borne InfoNCE",
+        "MoCo — file de négatifs + encodeur à momentum",
+        "Méthodes sans négatifs (BYOL, SimSiam) ou à réduction de redondance (Barlow Twins, VICReg)"
+      ],
+      "model_answer_md": "Dans SimCLR, les négatifs sont les autres images du batch ; avec peu de négatifs, la tâche est trop facile et la borne d’information mutuelle plafonne à $\\log N$, d’où des batchs de 4096 sur TPU. MoCo garde une grande file de représentations passées produites par un encodeur moyenné, ce qui donne des dizaines de milliers de négatifs avec un petit batch. BYOL et SimSiam suppriment complètement les négatifs grâce à l’asymétrie et au stop-gradient, et Barlow Twins ou VICReg remplacent les négatifs par une régularisation des statistiques des représentations."
+    }
+  ]
+}
