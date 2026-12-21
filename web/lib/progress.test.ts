@@ -7,6 +7,8 @@ import {
   importProgress,
   loadProgress,
   mastery,
+  recordOpen,
+  recordQuiz,
   saveProgress,
   type StorageLike,
 } from "./progress";
@@ -114,5 +116,26 @@ describe("mastery", () => {
     const m = mastery(p, "react");
     expect(m).toBeGreaterThan(0);
     expect(m).toBeLessThan(0.5);
+  });
+});
+
+describe("recordQuiz / recordOpen", () => {
+  it("garde le meilleur score au QCM et journalise chaque tentative", () => {
+    const p = emptyProgress();
+    recordQuiz(p, "react", 3);
+    recordQuiz(p, "react", 2);
+    expect(p.notions["react"].quizBest).toBe(3);
+    expect(p.log.map((l) => [l.kind, l.value])).toEqual([
+      ["quiz", 3],
+      ["quiz", 2],
+    ]);
+  });
+
+  it("garde la meilleure note par question ouverte", () => {
+    const p = emptyProgress();
+    recordOpen(p, "react", 1, 2);
+    recordOpen(p, "react", 1, 4);
+    recordOpen(p, "react", 1, 1);
+    expect(p.notions["react"].openScores).toEqual([null, 4]);
   });
 });

@@ -159,3 +159,27 @@ export function mastery(p: ProgressV1, notionId: string, totalCards?: number): n
     : 0;
   return Math.min(1, 0.4 * quiz + 0.3 * open + 0.3 * card);
 }
+
+function notion(p: ProgressV1, id: string): NotionProgress {
+  return (p.notions[id] ??= {});
+}
+
+export function recordQuiz(p: ProgressV1, notionId: string, score: number, now: Date = new Date()): void {
+  const n = notion(p, notionId);
+  n.quizBest = Math.max(n.quizBest ?? 0, score);
+  p.log.push({ at: now.toISOString(), kind: "quiz", notion: notionId, value: score });
+}
+
+export function recordOpen(p: ProgressV1, notionId: string, idx: number, score: number, now: Date = new Date()): void {
+  const n = notion(p, notionId);
+  const scores = [...(n.openScores ?? [])];
+  while (scores.length <= idx) scores.push(null);
+  scores[idx] = Math.max(scores[idx] ?? 0, score);
+  n.openScores = scores;
+  p.log.push({ at: now.toISOString(), kind: "open", notion: notionId, value: score });
+}
+
+export function markRead(p: ProgressV1, notionId: string, now: Date = new Date()): void {
+  const n = notion(p, notionId);
+  n.readAt ??= now.toISOString();
+}

@@ -136,3 +136,17 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
+
+/** Résumé sérialisable d'une notion pour les listes (curriculum + état du contenu). */
+export interface NotionSummary {
+  id: string;
+  title: string;
+  summary: string;
+  prerequisites: string[];
+  key_papers: string[];
+  available: boolean;
+  status: NotionStatus | null;
+  level: NotionLevel | null;
+  minutes: number | null;
+  cards: number;
+}

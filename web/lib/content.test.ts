@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getCurriculum, getDomain, getNotion, notionMeta } from "./content";
+import { getCurriculum, getDomain, getNotion, notionMeta, notionSummaries } from "./content";
 
 describe("content (lecture statique de ../content)", () => {
   it("charge les 15 domaines du curriculum", () => {
@@ -26,5 +26,16 @@ describe("content (lecture statique de ../content)", () => {
     const meta = notionMeta("jepa");
     expect(meta?.domain.id).toBe("self-supervised");
     expect(meta?.notion.title).toBeTruthy();
+  });
+});
+
+describe("notionSummaries", () => {
+  it("marque les notions disponibles avec leur nombre de flashcards", () => {
+    const domain = getDomain("self-supervised")!;
+    const sums = notionSummaries(domain);
+    expect(sums).toHaveLength(domain.notions.length);
+    expect(sums.every((s) => s.available && s.status === "reviewed" && s.cards >= 8)).toBe(true);
+    const dl = notionSummaries(getDomain("deep-learning")!);
+    expect(dl.find((s) => s.id === "backprop")).toMatchObject({ available: false, status: null, cards: 0 });
   });
 });
