@@ -1,0 +1,245 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+/* Thème piloté par data-theme sur <html> (script inline avant le premier rendu). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f5efe4; /* fond papier chaud */
+  --surface: #fbf8f2; /* cartes */
+  --sunken: #ede5d6; /* zones en creux */
+  --ink: #1f1c17; /* texte */
+  --muted: #6e665a;
+  --line: #e0d6c4;
+  --accent: #b4462b; /* terre cuite — accent unique */
+  --accent-ink: #fff8f2;
+  --accent-soft: #f3dfd4;
+  --good: #3f7d4e;
+  --warn: #a8701c;
+  --bad: #b23a3a;
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 24px -12px rgb(60 40 20 / 0.18);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #111316; /* encre profonde */
+  --surface: #181b20;
+  --sunken: #0c0e10;
+  --ink: #ebe5d9;
+  --muted: #9c968a;
+  --line: #2a2e35;
+  --accent: #e8825e;
+  --accent-ink: #1a0f0a;
+  --accent-soft: #3a2219;
+  --good: #7fbf8e;
+  --warn: #e0b060;
+  --bad: #ef7b7b;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.7);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --shadow-card: var(--shadow);
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Grain discret façon papier (clair uniquement). */
+[data-theme="light"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.35;
+  background-image: radial-gradient(rgb(120 90 50 / 0.07) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+
+/* ---------- Typographie des contenus Markdown ---------- */
+.prose-ai {
+  line-height: 1.7;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.prose-ai > * + * {
+  margin-top: 0.85em;
+}
+.prose-ai h1,
+.prose-ai h2,
+.prose-ai h3,
+.prose-ai h4 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  line-height: 1.25;
+  margin-top: 1.4em;
+}
+.prose-ai h1 {
+  font-size: 1.5rem;
+}
+.prose-ai h2 {
+  font-size: 1.3rem;
+}
+.prose-ai h3 {
+  font-size: 1.12rem;
+}
+.prose-ai a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.prose-ai ul,
+.prose-ai ol {
+  padding-left: 1.4em;
+}
+.prose-ai ul {
+  list-style: disc;
+}
+.prose-ai ol {
+  list-style: decimal;
+}
+.prose-ai li + li {
+  margin-top: 0.3em;
+}
+.prose-ai li::marker {
+  color: var(--muted);
+}
+.prose-ai strong {
+  font-weight: 650;
+}
+.prose-ai blockquote {
+  border-left: 3px solid var(--accent);
+  padding: 0.2em 0 0.2em 1em;
+  color: var(--muted);
+  font-style: italic;
+}
+.prose-ai code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.08em 0.35em;
+}
+.prose-ai pre {
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.9em 1.1em;
+  overflow-x: auto;
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.prose-ai pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.prose-ai table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  display: block;
+  overflow-x: auto;
+}
+.prose-ai th,
+.prose-ai td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.45em 0.7em;
+  text-align: left;
+  vertical-align: top;
+}
+.prose-ai th {
+  font-weight: 600;
+  background: var(--sunken);
+}
+.prose-ai hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.prose-ai .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.3em 0;
+}
+.prose-ai .katex {
+  font-size: 1.05em;
+}
+
+/* Curseur de frappe pendant le streaming */
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.5ch;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: caret 1s steps(2, start) infinite;
+}
+@keyframes caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-rise {
+  animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
