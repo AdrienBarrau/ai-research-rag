@@ -93,10 +93,11 @@ body {
 }
 
 /* ---------- Typographie des contenus Markdown ---------- */
+/* Pas de font-size ici : la taille vient du parent ou des utilitaires (text-[15px]…). */
 .prose-ai {
   line-height: 1.7;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  min-width: 0;
 }
 .prose-ai > * + * {
   margin-top: 0.85em;

@@ -20,8 +20,8 @@ interface FiltersProps {
 
 export function Filters({ period, onPeriod, domain, onDomain, mode, onMode, domains }: FiltersProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-[13px]">
-      <div className="flex rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label="Période">
+    <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 text-[13px] [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+      <div className="flex shrink-0 rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label="Période">
         {PERIODS.map((p) => (
           <button
             key={p.id}
@@ -29,7 +29,7 @@ export function Filters({ period, onPeriod, domain, onDomain, mode, onMode, doma
             role="radio"
             aria-checked={period === p.id}
             onClick={() => onPeriod(p.id)}
-            className={`rounded-full px-3 py-1 transition ${
+            className={`whitespace-nowrap rounded-full px-3 py-1 transition ${
               period === p.id ? "bg-ink text-paper" : "text-muted hover:text-ink"
             }`}
           >
@@ -42,7 +42,7 @@ export function Filters({ period, onPeriod, domain, onDomain, mode, onMode, doma
         value={domain}
         onChange={(e) => onDomain(e.target.value)}
         aria-label="Domaine"
-        className="max-w-[220px] cursor-pointer rounded-full border border-line bg-surface px-3 py-1.5 text-muted transition hover:text-ink"
+        className="max-w-[190px] shrink-0 cursor-pointer rounded-full border border-line bg-surface px-3 py-1.5 text-muted transition hover:text-ink"
       >
         <option value="">Tous les domaines</option>
         {domains.map((d) => (
@@ -52,7 +52,7 @@ export function Filters({ period, onPeriod, domain, onDomain, mode, onMode, doma
         ))}
       </select>
 
-      <div className="ml-auto flex rounded-full border border-line bg-surface p-0.5" role="radiogroup" aria-label="Mode">
+      <div className="flex shrink-0 rounded-full border border-line bg-surface p-0.5 sm:ml-auto" role="radiogroup" aria-label="Mode">
         <button
           type="button"
           role="radio"

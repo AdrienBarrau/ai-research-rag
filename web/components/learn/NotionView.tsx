@@ -62,7 +62,7 @@ export function NotionView({ notion, links }: { notion: NotionContent; links: Re
             <button
               type="button"
               onClick={() => setTutorOpen(true)}
-              className="flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink transition hover:opacity-90"
+              className="hidden items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-ink transition hover:opacity-90 sm:flex"
             >
               <GraduationCap className="size-4" /> Tuteur
             </button>
@@ -100,6 +100,15 @@ export function NotionView({ notion, links }: { notion: NotionContent; links: Re
         )}
       </div>
 
+      {!tutorOpen && (
+        <button
+          type="button"
+          onClick={() => setTutorOpen(true)}
+          className="fixed bottom-5 right-5 z-30 flex items-center gap-2 rounded-full bg-accent px-4 py-3 text-sm font-semibold text-accent-ink shadow-card sm:hidden"
+        >
+          <GraduationCap className="size-4" /> Tuteur
+        </button>
+      )}
       <Tutor notionId={notion.id} title={notion.title} open={tutorOpen} onClose={() => setTutorOpen(false)} />
     </>
   );

@@ -44,8 +44,6 @@ export function Tutor({ notionId, title, open, onClose }: { notionId: string; ti
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-
   const patchLast = (fn: (m: TutorMessage) => TutorMessage) =>
     setMessages((ms) => [...ms.slice(0, -1), fn(ms[ms.length - 1])]);
 

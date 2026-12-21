@@ -2,6 +2,7 @@ import { ArrowUpRight, ChevronRight, Clock, Lock, MessageSquareText } from "luci
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { DraftBadge } from "@/components/learn/DraftBadge";
 import { NotionView } from "@/components/learn/NotionView";
 import type { NotionLink } from "@/components/learn/Sheet";
@@ -19,7 +20,29 @@ export async function generateMetadata({ params }: PageProps<"/apprendre/[domain
   return meta ? { title: meta.notion.title, description: meta.notion.summary } : {};
 }
 
-export default async function NotionPage({ params }: PageProps<"/apprendre/[domaine]/[notion]">) {
+function NotionSkeleton() {
+  return (
+    <div className="animate-pulse" aria-busy>
+      <div className="h-4 w-48 rounded bg-sunken" />
+      <div className="mt-8 h-11 w-3/4 rounded-lg bg-sunken" />
+      <div className="mt-4 h-5 w-full rounded bg-sunken" />
+      <div className="mt-2 h-5 w-2/3 rounded bg-sunken" />
+      <div className="mt-12 h-64 rounded-3xl bg-sunken/70" />
+    </div>
+  );
+}
+
+export default function NotionPage({ params }: PageProps<"/apprendre/[domaine]/[notion]">) {
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+      <Suspense fallback={<NotionSkeleton />}>
+        <NotionBody params={params} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function NotionBody({ params }: { params: PageProps<"/apprendre/[domaine]/[notion]">["params"] }) {
   const { domaine, notion: notionId } = await params;
   const meta = notionMeta(notionId);
   if (!meta || meta.domain.id !== domaine) notFound();
@@ -31,7 +54,7 @@ export default async function NotionPage({ params }: PageProps<"/apprendre/[doma
   );
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+    <>
       <nav className="flex flex-wrap items-center gap-1 text-sm text-muted" aria-label="Fil d'Ariane">
         <Link href="/apprendre" className="hover:text-ink">
           Apprendre
@@ -107,6 +130,6 @@ export default async function NotionPage({ params }: PageProps<"/apprendre/[doma
           )}
         </section>
       )}
-    </div>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { linkCitations } from "@/lib/citations";
+import { normalizeMath } from "@/lib/markdown";
 
 interface MarkdownProps {
   children: string;
@@ -17,13 +18,6 @@ interface MarkdownProps {
   maxCite?: number;
   activeCite?: number | null;
   className?: string;
-}
-
-/** Les LLM écrivent parfois \( \) et \[ \] : on les ramène à la syntaxe $ de remark-math. */
-export function normalizeMath(md: string): string {
-  return md
-    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m: string) => `$$${m}$$`)
-    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => `$${m}$`);
 }
 
 const remarkPlugins = [remarkGfm, [remarkMath, { singleDollarTextMath: true }]] as ComponentProps<

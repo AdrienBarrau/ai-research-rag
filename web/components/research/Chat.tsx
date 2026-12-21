@@ -102,7 +102,8 @@ export function Chat({ domains }: { domains: DomainOption[] }) {
     }
   }, [q]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Pas d'annulation au démontage : avec <Activity>, la page masquée termine sa réponse
+  // et la retrouve au retour (et le double montage du mode strict ne coupe plus ?q=).
 
   // Hauteur automatique du champ de saisie.
   useEffect(() => {
@@ -143,33 +144,18 @@ export function Chat({ domains }: { domains: DomainOption[] }) {
   const empty = turns.length === 0;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <div className="flex min-h-[calc(100dvh-60px)] flex-col">
+    <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-8 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="flex min-h-[calc(100dvh-60px)] min-w-0 flex-col">
         <div className="sticky top-15 z-20 -mx-4 bg-paper/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
-          <div className="flex items-center gap-2">
-            <div className="flex-1">
-              <Filters
-                period={period}
-                onPeriod={setPeriod}
-                domain={domain}
-                onDomain={setDomain}
-                mode={mode}
-                onMode={setMode}
-                domains={domains}
-              />
-            </div>
-            {!empty && (
-              <button
-                type="button"
-                onClick={reset}
-                title="Nouvelle conversation"
-                className="grid size-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-muted transition hover:text-ink"
-              >
-                <Plus className="size-4" />
-                <span className="sr-only">Nouvelle conversation</span>
-              </button>
-            )}
-          </div>
+          <Filters
+            period={period}
+            onPeriod={setPeriod}
+            domain={domain}
+            onDomain={setDomain}
+            mode={mode}
+            onMode={setMode}
+            domains={domains}
+          />
         </div>
 
         <div className="flex-1 py-6">
@@ -232,7 +218,22 @@ export function Chat({ domains }: { domains: DomainOption[] }) {
             void send(input);
           }}
         >
-          <div className="flex items-end gap-2 rounded-3xl border border-line bg-surface p-2 pl-5 shadow-card focus-within:border-accent/60">
+          <div
+            className={`flex items-end gap-2 rounded-3xl border border-line bg-surface p-2 shadow-card focus-within:border-accent/60 ${
+              empty ? "pl-5" : ""
+            }`}
+          >
+            {!empty && (
+              <button
+                type="button"
+                onClick={reset}
+                title="Nouvelle conversation"
+                aria-label="Nouvelle conversation"
+                className="grid size-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-sunken hover:text-ink"
+              >
+                <Plus className="size-[18px]" />
+              </button>
+            )}
             <textarea
               ref={textareaRef}
               value={input}

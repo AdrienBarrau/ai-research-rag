@@ -42,7 +42,7 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20 pt-12 sm:px-6 sm:pt-20">
-      <section className="animate-rise max-w-3xl">
+      <section className="animate-rise max-w-4xl">
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-accent">Recherche & apprentissage en IA</p>
         <h1 className="mt-4 font-serif text-[40px] font-semibold leading-[1.08] tracking-tight sm:text-[56px]">
           Comprendre la recherche en IA,

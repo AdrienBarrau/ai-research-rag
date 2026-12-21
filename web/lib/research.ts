@@ -6,9 +6,9 @@ export type SearchMode = "fast" | "deep";
 
 export const PERIODS: { id: Period; label: string }[] = [
   { id: "all", label: "Tout" },
-  { id: "week", label: "Cette semaine" },
-  { id: "month", label: "Ce mois" },
-  { id: "year", label: "Cette année" },
+  { id: "week", label: "7 jours" },
+  { id: "month", label: "30 jours" },
+  { id: "year", label: "12 mois" },
 ];
 
 export interface Turn {

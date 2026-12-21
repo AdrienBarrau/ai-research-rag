@@ -18,7 +18,7 @@ export function Logo() {
       <span className="grid size-8 place-items-center rounded-lg bg-ink font-serif text-[17px] font-semibold italic text-paper transition group-hover:bg-accent">
         c
       </span>
-      <span className="font-serif text-[19px] font-semibold tracking-tight">
+      <span className="hidden font-serif text-[19px] font-semibold tracking-tight sm:inline">
         Carnet <span className="text-accent">IA</span>
       </span>
     </Link>
@@ -53,7 +53,7 @@ export function Header() {
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                className={`flex items-center rounded-full px-2.5 py-1.5 text-[13px] font-medium transition sm:px-3 sm:text-sm ${
                   active ? "bg-ink text-paper" : "text-muted hover:bg-sunken hover:text-ink"
                 }`}
               >
@@ -62,7 +62,7 @@ export function Header() {
               </Link>
             );
           })}
-          <span className="mx-1 h-5 w-px bg-line" aria-hidden />
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden />
           <ThemeToggle />
         </nav>
       </div>
