@@ -69,7 +69,9 @@ class ResearchPipeline:
         since = since or plan.since
         domains = domains or plan.domains or None
         queries = list(dict.fromkeys([*plan.queries, question]))[:4]
-        cands = self._search(queries, 40, since=since, domains=domains, arxiv_ids=arxiv_ids)
+        cands = self._search(
+            queries, settings.rerank_candidates, since=since, domains=domains, arxiv_ids=arxiv_ids
+        )
         rerank_q = plan.queries[0]
         if self.reranker is not None:
             cands = self.reranker.rerank(rerank_q, cands, top_k=len(cands))
@@ -98,7 +100,10 @@ class ResearchPipeline:
             log.exception("Recherche impossible")
             yield {"type": "error", "message": f"La recherche a échoué : {e}"}
             return
-        yield {"type": "sources", "items": [answer.source_dict(i, s) for i, s in enumerate(sources, 1)]}
+        yield {
+            "type": "sources",
+            "items": [answer.source_dict(i, s) for i, s in enumerate(sources, 1)],
+        }
         if not sources:
             yield {"type": "token", "text": answer.NO_SOURCES_MESSAGE}
             yield {"type": "done"}

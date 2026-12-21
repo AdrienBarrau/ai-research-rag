@@ -130,7 +130,11 @@ def create_app(services_factory: Callable[[], Services] = default_services) -> F
         s = svc(request)
         return _sse(
             tutor.stream(
-                req.notion_id, [m.model_dump() for m in req.messages], req.socratic, s.pipeline, s.llm
+                req.notion_id,
+                [m.model_dump() for m in req.messages],
+                req.socratic,
+                s.pipeline,
+                s.llm,
             )
         )
 

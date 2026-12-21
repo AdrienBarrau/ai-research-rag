@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-from pydantic import field_validator
 from typing import Annotated
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
 
     # Recherche
     live_threshold: float = 0.2
+    rerank_candidates: int = 40  # à baisser sur CPU (HF Spaces) : coût du cross-encoder
 
     # Chemins / API
     content_dir: Path = PROJECT_ROOT / "content"

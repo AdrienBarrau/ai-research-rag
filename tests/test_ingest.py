@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import pytest
+from fakes import DIM, FakeDense, FakeLLM, FakeSparse
 from qdrant_client import QdrantClient
 
 from ai_rag import llm as llm_mod
@@ -10,7 +11,6 @@ from ai_rag.ingest import jobs
 from ai_rag.ingest.__main__ import main as cli_main
 from ai_rag.ingest.pipeline import IngestReport, ingest_papers
 from ai_rag.models import PaperMeta, Section
-from fakes import DIM, FakeDense, FakeLLM, FakeSparse
 
 TODAY = date.today()
 
@@ -41,7 +41,9 @@ def ok_extract(meta: PaperMeta) -> list[Section]:
 
 
 def _ingest(store, papers, full, extract=ok_extract):
-    return ingest_papers(papers, full, store, dense=FakeDense(), sparse=FakeSparse(), extract_fn=extract)
+    return ingest_papers(
+        papers, full, store, dense=FakeDense(), sparse=FakeSparse(), extract_fn=extract
+    )
 
 
 def test_abstract_for_all_chunks_only_for_fulltext(store: Store) -> None:
@@ -94,7 +96,9 @@ def test_embedding_error_indexes_nothing(store: Store) -> None:
             raise RuntimeError("cuda oom")
 
     papers = _papers(1)
-    rep = ingest_papers(papers, set(), store, dense=Broken(), sparse=FakeSparse(), extract_fn=ok_extract)
+    rep = ingest_papers(
+        papers, set(), store, dense=Broken(), sparse=FakeSparse(), extract_fn=ok_extract
+    )
     assert rep.failure_rate == 1.0
     assert store.counts()["papers"] == 0
 
@@ -103,10 +107,21 @@ def test_daily_fulltext_top_by_upvotes_and_tldr(store, monkeypatch) -> None:
     papers = _papers(6, upvotes=True)
     monkeypatch.setattr(jobs.hf_daily, "fetch_day", lambda day: papers)
     llm = FakeLLM(text="Un résumé en une phrase.")
-    rep = jobs.daily(TODAY, store=store, llm=llm, top=2, dense=FakeDense(), sparse=FakeSparse(),
-                     extract_fn=ok_extract)
+    rep = jobs.daily(
+        TODAY,
+        store=store,
+        llm=llm,
+        top=2,
+        dense=FakeDense(),
+        sparse=FakeSparse(),
+        extract_fn=ok_extract,
+    )
     assert rep.indexed == 6
-    assert [store.paper_status(p.arxiv_id) for p in papers[:3]] == ["fulltext", "fulltext", "abstract"]
+    assert [store.paper_status(p.arxiv_id) for p in papers[:3]] == [
+        "fulltext",
+        "fulltext",
+        "abstract",
+    ]
     assert store.get_paper(papers[0].arxiv_id).tldr_fr == "Un résumé en une phrase."
 
 
@@ -114,8 +129,15 @@ def test_daily_without_llm_still_indexes(store, monkeypatch) -> None:
     papers = _papers(3, upvotes=True)
     monkeypatch.setattr(jobs.hf_daily, "fetch_day", lambda day: papers)
     llm = FakeLLM(fail=llm_mod.LLMError("rate limit"))
-    rep = jobs.daily(TODAY, store=store, llm=llm, top=1, dense=FakeDense(), sparse=FakeSparse(),
-                     extract_fn=ok_extract)
+    rep = jobs.daily(
+        TODAY,
+        store=store,
+        llm=llm,
+        top=1,
+        dense=FakeDense(),
+        sparse=FakeSparse(),
+        extract_fn=ok_extract,
+    )
     assert rep.indexed == 3 and not rep.failed
     assert store.get_paper(papers[0].arxiv_id).tldr_fr is None
 

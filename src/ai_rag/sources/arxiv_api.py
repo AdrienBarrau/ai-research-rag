@@ -42,7 +42,9 @@ def fetch_by_ids(ids: list[str], source: PaperSource = "foundation") -> list[Pap
         batch = ids[i : i + 100]
         if i:
             time.sleep(_PAUSE)
-        r = http.get(BASE, params={"id_list": ",".join(batch), "max_results": len(batch)}, timeout=60)
+        r = http.get(
+            BASE, params={"id_list": ",".join(batch), "max_results": len(batch)}, timeout=60
+        )
         r.raise_for_status()
         out.extend(_parse(r.text, source))
     return out

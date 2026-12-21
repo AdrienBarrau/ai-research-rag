@@ -2,13 +2,13 @@ import copy
 import json
 
 import pytest
+from fakes import FakeLLM
 from pydantic import ValidationError
 
 from ai_rag.config import settings
 from ai_rag.learn import content, generate, grade, tutor
 from ai_rag.learn.schema import NotionContent
 from ai_rag.llm import LLMError
-from fakes import FakeLLM
 
 EXAMPLE = {
     "id": "react",
@@ -28,12 +28,20 @@ EXAMPLE = {
     },
     "flashcards": [{"front_md": f"Q{i}", "back_md": f"R{i}"} for i in range(8)],
     "quiz": [
-        {"question_md": f"Q{i}", "choices": ["a", "b", "c", "d"], "answer": 1, "explanation_md": "car"}
+        {
+            "question_md": f"Q{i}",
+            "choices": ["a", "b", "c", "d"],
+            "answer": 1,
+            "explanation_md": "car",
+        }
         for i in range(5)
     ],
     "open_questions": [
-        {"question_md": "Explique ReAct.", "rubric": ["pensée", "action", "observation"],
-         "model_answer_md": "..."}
+        {
+            "question_md": "Explique ReAct.",
+            "rubric": ["pensée", "action", "observation"],
+            "model_answer_md": "...",
+        }
         for _ in range(2)
     ],
 }
@@ -106,7 +114,9 @@ def test_tutor_scopes_retrieval_to_key_papers(content_dir) -> None:
     _write(content_dir, EXAMPLE)
     pipe = FakePipeline()
     llm = FakeLLM(text="Bonne question !")
-    events = list(tutor.stream("react", [{"role": "user", "content": "Pourquoi ReAct ?"}], True, pipe, llm))
+    events = list(
+        tutor.stream("react", [{"role": "user", "content": "Pourquoi ReAct ?"}], True, pipe, llm)
+    )
     assert pipe.kwargs["arxiv_ids"] == ["2210.03629"]
     assert events[-1] == {"type": "done"}
     system = llm.calls[0][0]["content"]
@@ -114,7 +124,9 @@ def test_tutor_scopes_retrieval_to_key_papers(content_dir) -> None:
 
 
 def test_tutor_unknown_notion_emits_error(content_dir) -> None:
-    events = list(tutor.stream("nope", [{"role": "user", "content": "?"}], False, FakePipeline(), FakeLLM()))
+    events = list(
+        tutor.stream("nope", [{"role": "user", "content": "?"}], False, FakePipeline(), FakeLLM())
+    )
     assert events == [{"type": "error", "message": "Notion inconnue : nope"}]
 
 
@@ -126,8 +138,12 @@ def test_generator_refuses_to_overwrite_reviewed(content_dir) -> None:
 
 def test_generator_writes_draft_with_forced_identity(content_dir) -> None:
     _write(content_dir, EXAMPLE)  # sert de référence few-shot
-    reply = copy.deepcopy(EXAMPLE) | {"id": "whatever", "domain": "x", "status": "reviewed",
-                                      "title": "Utilisation d'outils"}
+    reply = copy.deepcopy(EXAMPLE) | {
+        "id": "whatever",
+        "domain": "x",
+        "status": "reviewed",
+        "title": "Utilisation d'outils",
+    }
     out = generate.generate_notion("tool-use", FakeLLM(json_reply=reply))
     assert out.id == "tool-use" and out.domain == "agents" and out.status == "draft"
     saved = json.loads((content_dir / "notions" / "tool-use.json").read_text(encoding="utf-8"))

@@ -82,7 +82,9 @@ def generate_notion(
     if passages:
         user += f"## Extraits des papiers clés\n{passages}\n\n"
     if example is not None:
-        user += f"## Exemple de notion (format et niveau attendus)\n{example.model_dump_json(indent=1)}"
+        user += (
+            f"## Exemple de notion (format et niveau attendus)\n{example.model_dump_json(indent=1)}"
+        )
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
     last: Exception | None = None
@@ -95,9 +97,7 @@ def generate_notion(
             last = e
             continue
         notions_dir().mkdir(parents=True, exist_ok=True)
-        notion_path(notion_id).write_text(
-            notion.model_dump_json(indent=2), encoding="utf-8"
-        )
+        notion_path(notion_id).write_text(notion.model_dump_json(indent=2), encoding="utf-8")
         return notion
     raise LLMError(f"Notion {notion_id} invalide après 2 essais : {last}")
 

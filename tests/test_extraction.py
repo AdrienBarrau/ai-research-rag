@@ -2,11 +2,11 @@ from datetime import date
 
 import pymupdf as fitz
 import pytest
+from conftest import FIXTURES
 
 from ai_rag import extraction
 from ai_rag.extraction import ExtractionError, arxiv_html, chunker, pdf
 from ai_rag.models import PaperMeta, Section
-from conftest import FIXTURES
 
 META = PaperMeta(arxiv_id="2312.00752", title="Mamba", published=date(2023, 12, 1))
 
@@ -18,8 +18,15 @@ def sections() -> list[Section]:
 
 def test_html_section_titles(sections: list[Section]) -> None:
     titles = [s.title for s in sections]
-    assert titles[:4] == ["Abstract", "Introduction", "State Space Models", "Selective State Space Models"]
-    assert any("Selection as a Means of Compression" in s.title for s in sections)  # sous-section 3.x
+    assert titles[:4] == [
+        "Abstract",
+        "Introduction",
+        "State Space Models",
+        "Selective State Space Models",
+    ]
+    assert any(
+        "Selection as a Means of Compression" in s.title for s in sections
+    )  # sous-section 3.x
 
 
 def test_html_excludes_bibliography(sections: list[Section]) -> None:

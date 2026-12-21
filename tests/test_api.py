@@ -50,7 +50,11 @@ def test_grade_unknown_notion_404(client: TestClient) -> None:
 def test_tutor_stream(client: TestClient) -> None:
     r = client.post(
         "/learn/tutor/stream",
-        json={"notion_id": "nope", "messages": [{"role": "user", "content": "?"}], "socratic": False},
+        json={
+            "notion_id": "nope",
+            "messages": [{"role": "user", "content": "?"}],
+            "socratic": False,
+        },
     )
     assert _events(r)[0]["type"] == "error"
 

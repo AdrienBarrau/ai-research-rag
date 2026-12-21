@@ -50,12 +50,17 @@ def plan(question: str, llm: Any) -> QueryPlan:
     try:
         data = llm.complete_json(
             [
-                {"role": "system", "content": PROMPT.format(today=today, domains=", ".join(domain_ids))},
+                {
+                    "role": "system",
+                    "content": PROMPT.format(today=today, domains=", ".join(domain_ids)),
+                },
                 {"role": "user", "content": question},
             ],
             model=settings.llm_fast_model,
         )
-        queries = [q.strip() for q in data.get("queries", []) if isinstance(q, str) and q.strip()][:3]
+        queries = [q.strip() for q in data.get("queries", []) if isinstance(q, str) and q.strip()][
+            :3
+        ]
         if not queries:
             raise ValueError("aucune requête")
         domains = [d for d in data.get("domains") or [] if d in domain_ids][:2]

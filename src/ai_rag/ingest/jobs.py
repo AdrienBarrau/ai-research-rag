@@ -104,14 +104,18 @@ def daily(
     return rep
 
 
-def backfill(days: int = 90, store: Store | None = None, llm: Any | None = None, **kw: Any) -> IngestReport:
+def backfill(
+    days: int = 90, store: Store | None = None, llm: Any | None = None, **kw: Any
+) -> IngestReport:
     store = store or get_store()
     rep = IngestReport(job=f"backfill-{days}")
     today = date.today()
     for i in range(1, days + 1):
         day = today - timedelta(days=i)
         try:
-            r = daily(day, store=store, llm=llm, top=settings.backfill_fulltext_top, tldr=i <= 7, **kw)
+            r = daily(
+                day, store=store, llm=llm, top=settings.backfill_fulltext_top, tldr=i <= 7, **kw
+            )
         except Exception as e:  # noqa: BLE001 — un jour en échec ne bloque pas le backfill
             log.warning("Backfill %s : %s", day, e)
             continue
@@ -132,7 +136,8 @@ def digest(store: Store | None = None, llm: Any | None = None, force: bool = Fal
     if llm is None or not papers:
         return IngestReport(job="digest", skipped=1)
     listing = "\n\n".join(
-        f"[{i}] {p.title} ({p.upvotes or 0} votes)\n{p.abstract[:900]}" for i, p in enumerate(papers, 1)
+        f"[{i}] {p.title} ({p.upvotes or 0} votes)\n{p.abstract[:900]}"
+        for i, p in enumerate(papers, 1)
     )
     try:
         summary = llm.complete(

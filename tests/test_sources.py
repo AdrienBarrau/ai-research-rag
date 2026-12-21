@@ -2,9 +2,9 @@ from datetime import date
 
 import httpx
 import respx
+from conftest import FIXTURES
 
 from ai_rag.sources import arxiv_api, hf_daily, openalex
-from conftest import FIXTURES
 
 
 @respx.mock

@@ -1,12 +1,12 @@
 from datetime import date, timedelta
 
 import pytest
+from fakes import DIM, FakeDense, FakeSparse
 from qdrant_client import QdrantClient
 
 from ai_rag.index.embedding import DenseEmbedder, EmbeddingError
 from ai_rag.index.store import Store
 from ai_rag.models import Chunk, PaperMeta
-from fakes import DIM, FakeDense, FakeSparse
 
 dense, sparse = FakeDense(), FakeSparse()
 TODAY = date.today()
@@ -26,9 +26,15 @@ def _paper(pid: str, days_ago: int = 0, domains=None, source="daily", upvotes=0)
 
 def _chunks(p: PaperMeta, texts: list[str]) -> list[Chunk]:
     return [
-        Chunk(id=f"00000000-0000-0000-0000-{abs(hash((p.arxiv_id, i))) % 10**12:012d}",
-              arxiv_id=p.arxiv_id, section_idx=0, chunk_idx=i, section="Intro", text=t,
-              embed_text=t)
+        Chunk(
+            id=f"00000000-0000-0000-0000-{abs(hash((p.arxiv_id, i))) % 10**12:012d}",
+            arxiv_id=p.arxiv_id,
+            section_idx=0,
+            chunk_idx=i,
+            section="Intro",
+            text=t,
+            embed_text=t,
+        )
         for i, t in enumerate(texts)
     ]
 
@@ -36,7 +42,9 @@ def _chunks(p: PaperMeta, texts: list[str]) -> list[Chunk]:
 def _index(store: Store, p: PaperMeta, texts: list[str]) -> None:
     store.upsert_paper(p, dense.embed_query(p.title), fulltext=True)
     cs = _chunks(p, texts)
-    store.upsert_chunks(cs, p, dense.embed([c.embed_text for c in cs]), sparse.embed([c.embed_text for c in cs]))
+    store.upsert_chunks(
+        cs, p, dense.embed([c.embed_text for c in cs]), sparse.embed([c.embed_text for c in cs])
+    )
 
 
 @pytest.fixture()
@@ -83,8 +91,12 @@ def test_since_filter_excludes_old(store: Store) -> None:
 def test_domain_and_id_filters(store: Store) -> None:
     _index(store, _paper("2401.00001", domains=["agents"]), ["tool use"])
     _index(store, _paper("2401.00002", domains=["vision"]), ["tool use"])
-    assert {r.chunk.arxiv_id for r in _search(store, "tool use", domains=["agents"])} == {"2401.00001"}
-    assert {r.chunk.arxiv_id for r in _search(store, "tool use", arxiv_ids=["2401.00002"])} == {"2401.00002"}
+    assert {r.chunk.arxiv_id for r in _search(store, "tool use", domains=["agents"])} == {
+        "2401.00001"
+    }
+    assert {r.chunk.arxiv_id for r in _search(store, "tool use", arxiv_ids=["2401.00002"])} == {
+        "2401.00002"
+    }
 
 
 def test_meta_roundtrip(store: Store) -> None:
@@ -94,10 +106,19 @@ def test_meta_roundtrip(store: Store) -> None:
 
 
 def test_recent_papers_sorted_by_upvotes(store: Store) -> None:
-    store.upsert_paper(_paper("2401.00001", days_ago=1, upvotes=5), dense.embed_query("a"), fulltext=False)
-    store.upsert_paper(_paper("2401.00002", days_ago=2, upvotes=50), dense.embed_query("b"), fulltext=False)
-    store.upsert_paper(_paper("2401.00003", days_ago=30, upvotes=99), dense.embed_query("c"), fulltext=False)
-    assert [p.arxiv_id for p in store.recent_papers(days=7, limit=10)] == ["2401.00002", "2401.00001"]
+    store.upsert_paper(
+        _paper("2401.00001", days_ago=1, upvotes=5), dense.embed_query("a"), fulltext=False
+    )
+    store.upsert_paper(
+        _paper("2401.00002", days_ago=2, upvotes=50), dense.embed_query("b"), fulltext=False
+    )
+    store.upsert_paper(
+        _paper("2401.00003", days_ago=30, upvotes=99), dense.embed_query("c"), fulltext=False
+    )
+    assert [p.arxiv_id for p in store.recent_papers(days=7, limit=10)] == [
+        "2401.00002",
+        "2401.00001",
+    ]
 
 
 def test_delete_old_news_keeps_protected(store: Store) -> None:
@@ -121,3 +142,29 @@ def test_dense_embedder_rejects_zero_vectors() -> None:
     emb = DenseEmbedder(model=ZeroModel())
     with pytest.raises(EmbeddingError):
         emb.embed(["text"])
+
+
+def test_chunks_collection_fits_qdrant_free_tier() -> None:
+    """1 Go de RAM en offre gratuite : payloads et index BM25 sur disque, texte non dupliqué."""
+    from ai_rag.index.store import CHUNKS
+
+    client = QdrantClient(":memory:")
+    calls: dict[str, dict] = {}
+    original = client.create_collection
+
+    def spy(name, **kw):
+        calls[name] = kw
+        return original(name, **kw)
+
+    client.create_collection = spy  # type: ignore[method-assign]
+    store = Store(client, dim=DIM)
+    store.ensure_collections()
+    assert calls[CHUNKS]["on_disk_payload"] is True
+    assert calls[CHUNKS]["sparse_vectors_config"]["bm25"].index.on_disk is True
+    assert calls[CHUNKS]["vectors_config"]["dense"].on_disk is True
+
+    p = _paper("2401.00042")
+    _index(store, p, ["some chunk text"])
+    pts, _ = client.scroll(CHUNKS, limit=1, with_payload=True)
+    assert "embed_text" not in pts[0].payload
+    assert _search(store, "chunk")[0].chunk.text == "some chunk text"

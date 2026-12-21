@@ -20,7 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--date", type=date.fromisoformat, help="jour à ingérer (daily)")
     parser.add_argument("--days", type=int, help="profondeur du backfill (défaut 90)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
 
     report = jobs.run(args.job, day=args.date, days=args.days)
     md = report.to_markdown()

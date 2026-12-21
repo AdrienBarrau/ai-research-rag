@@ -62,7 +62,9 @@ def _split(text: str, size: int, overlap: int) -> list[str]:
 def chunk_paper(meta: PaperMeta, sections: list[Section]) -> list[Chunk]:
     out: list[Chunk] = []
     for s_idx, sec in enumerate(sections):
-        for c_idx, text in enumerate(_split(sec.text, settings.chunk_chars, settings.chunk_overlap)):
+        for c_idx, text in enumerate(
+            _split(sec.text, settings.chunk_chars, settings.chunk_overlap)
+        ):
             out.append(
                 Chunk(
                     id=chunk_id(meta.arxiv_id, s_idx, c_idx),

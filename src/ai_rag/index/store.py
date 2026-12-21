@@ -43,6 +43,7 @@ class Store:
             self.client.create_collection(
                 PAPERS,
                 vectors_config=qm.VectorParams(size=self.dim, distance=qm.Distance.COSINE),
+                on_disk_payload=True,
             )
         if CHUNKS not in existing:
             self.client.create_collection(
@@ -52,7 +53,12 @@ class Store:
                         size=self.dim, distance=qm.Distance.COSINE, on_disk=True
                     )
                 },
-                sparse_vectors_config={"bm25": qm.SparseVectorParams(modifier=qm.Modifier.IDF)},
+                sparse_vectors_config={
+                    "bm25": qm.SparseVectorParams(
+                        modifier=qm.Modifier.IDF, index=qm.SparseIndexParams(on_disk=True)
+                    )
+                },
+                on_disk_payload=True,  # offre gratuite Qdrant : 1 Go de RAM
                 quantization_config=qm.ScalarQuantization(
                     scalar=qm.ScalarQuantizationConfig(
                         type=qm.ScalarType.INT8, quantile=0.99, always_ram=True
@@ -133,7 +139,7 @@ class Store:
             qm.PointStruct(
                 id=c.id,
                 vector={"dense": d, "bm25": s},
-                payload=c.model_dump() | {"paper": paper},
+                payload=c.model_dump(exclude={"embed_text"}) | {"paper": paper},
             )
             for c, d, s in zip(chunks, dense, sparse, strict=True)
         ]
@@ -225,7 +231,11 @@ class Store:
     def set_meta(self, key: str, value: dict[str, Any]) -> None:
         self.client.upsert(
             META,
-            [qm.PointStruct(id=paper_point_id(f"meta:{key}"), vector=[1.0], payload={"value": value})],
+            [
+                qm.PointStruct(
+                    id=paper_point_id(f"meta:{key}"), vector=[1.0], payload={"value": value}
+                )
+            ],
         )
 
 

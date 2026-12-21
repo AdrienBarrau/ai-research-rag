@@ -26,7 +26,9 @@ class Reranker:
         if not items:
             return []
         pairs = [(query, f"{it.paper.title}\n{it.chunk.text}") for it in items]
-        scores = [float(s) for s in self.model.predict(pairs, batch_size=16, show_progress_bar=False)]
+        scores = [
+            float(s) for s in self.model.predict(pairs, batch_size=16, show_progress_bar=False)
+        ]
         if any(s < 0 or s > 1 for s in scores):  # logits → probabilités
             scores = [1 / (1 + math.exp(-s)) for s in scores]
         for it, s in zip(items, scores, strict=True):

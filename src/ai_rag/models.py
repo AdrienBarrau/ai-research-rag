@@ -61,7 +61,7 @@ class Chunk(BaseModel):
     chunk_idx: int
     section: str
     text: str
-    embed_text: str
+    embed_text: str = ""  # sert à l'embedding, non stocké dans Qdrant
 
 
 class ScoredChunk(BaseModel):
