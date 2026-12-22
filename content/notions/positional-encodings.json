@@ -1,0 +1,144 @@
+{
+  "id": "positional-encodings",
+  "domain": "transformers",
+  "title": "Encodages positionnels (sinusoïdal, RoPE, ALiBi)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Donner une notion d'ordre à une opération qui n'en a pas.",
+  "sheet": {
+    "intuition_md": "La self-attention est **aveugle à l’ordre** : « le chien mord l’homme » et « l’homme mord le chien » donnent les mêmes tokens, donc, sans information de position, les mêmes représentations à une permutation près. Il faut injecter la position.\n\nQuatre grandes approches :\n- **sinusoïdal** (Transformer original) : on **ajoute** à chaque embedding un vecteur de sinus et cosinus de fréquences différentes, comme les aiguilles d’une horloge qui tournent à des vitesses variées ;\n- **appris** (BERT, GPT-2) : un vecteur entraînable par position ; simple, mais impossible d’aller au-delà de la longueur maximale vue à l’entraînement ;\n- **RoPE** (*Rotary Position Embedding*) : au lieu d’ajouter un vecteur, on **fait tourner** les requêtes et les clés d’un angle proportionnel à leur position. Le produit scalaire entre une requête et une clé ne dépend alors que de leur **distance relative**. C’est le standard des LLM actuels (LLaMA, Mistral, Qwen…) ;\n- **ALiBi** : aucun vecteur de position ; on ajoute aux scores d’attention une pénalité proportionnelle à la distance, différente par tête. Il extrapole bien à des séquences plus longues que celles de l’entraînement.\n\nLa question de l’**extrapolation** est devenue centrale : comment utiliser un modèle entraîné sur 8 000 tokens avec 128 000 ? Pour RoPE, on **étire** les positions (interpolation de position, NTK-aware, YaRN), puis on fait un court fine-tuning sur des textes longs.",
+    "formalism_md": "**Sinusoïdal** (position $p$, dimension $d$, indice $i$) :\n$$PE(p, 2i) = \\sin\\!\\left(\\frac{p}{10000^{2i/d}}\\right), \\qquad PE(p, 2i+1) = \\cos\\!\\left(\\frac{p}{10000^{2i/d}}\\right)$$\nAjouté à l’embedding : $x_p = E[t_p] + PE(p)$.\n\n**RoPE.** On groupe les dimensions par paires et on fait tourner chaque paire $i$ d’un angle $p\\,\\theta_i$, avec $\\theta_i = 10000^{-2i/d}$ :\n$$R_p^{(i)} = \\begin{pmatrix} \\cos p\\theta_i & -\\sin p\\theta_i \\\\ \\sin p\\theta_i & \\cos p\\theta_i \\end{pmatrix}, \\qquad \\tilde{q}_m = R_m q_m, \\quad \\tilde{k}_n = R_n k_n$$\nComme $R_m^{\\top} R_n = R_{n-m}$ :\n$$\\tilde{q}_m^{\\top} \\tilde{k}_n = q_m^{\\top} R_{n-m}\\, k_n$$\nle score ne dépend que de la **position relative** $n - m$. RoPE s’applique à $Q$ et $K$, pas à $V$.\n\n**ALiBi.** Pour la tête $h$ de pente $s_h$ (suite géométrique, par exemple $2^{-8h/H}$) :\n$$\\mathrm{score}(i, j) = \\frac{q_i \\cdot k_j}{\\sqrt{d_k}} - s_h\\,(i - j), \\qquad j \\le i$$\n\n**Interpolation de position** pour RoPE : pour étendre le contexte d’un facteur $s$, on remplace $p$ par $p/s$, ce qui ramène les angles dans la plage vue à l’entraînement. YaRN applique ce facteur différemment selon la fréquence.",
+    "example_md": "RoPE en 2 dimensions avec $\\theta = 1$ rad : la requête $q = (1, 0)$ est en position 3, la clé $k = (1, 0)$ en position 5.\n\n```text\nq̃ = R(3)·q = (cos 3, sin 3)\nk̃ = R(5)·k = (cos 5, sin 5)\nq̃·k̃ = cos 3·cos 5 + sin 3·sin 5 = cos(5 − 3) = cos 2 ≈ −0,42\n\nMême paire décalée en positions 103 et 105 : cos(105 − 103) = cos 2\n→ même score : seule la distance compte.\n```\n\nImplémentation compacte :\n\n```python\ndef rope(x, pos, base=10000.0):            # x : (..., n, d), d pair\n    d = x.shape[-1]\n    theta = base ** (-torch.arange(0, d, 2) / d)       # (d/2,)\n    ang = pos[:, None] * theta[None, :]                 # (n, d/2)\n    cos, sin = ang.cos(), ang.sin()\n    x1, x2 = x[..., 0::2], x[..., 1::2]\n    return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], -1).flatten(-2)\n```",
+    "pitfalls": [
+      "Appliquer RoPE aux valeurs : la rotation ne concerne que les requêtes et les clés, puisqu’elle sert à moduler les scores.",
+      "Utiliser un modèle bien au-delà de sa longueur d’entraînement sans adaptation : avec RoPE, la qualité s’effondre ; il faut interpolation et fine-tuning.",
+      "Croire que les embeddings de position appris généralisent aux positions jamais vues : ces vecteurs n’existent tout simplement pas.",
+      "Confondre longueur de contexte annoncée et longueur réellement exploitée : un modèle peut accepter 128k tokens mais mal utiliser l’information au milieu.",
+      "Penser que RoPE est un encodage absolu : il code des positions absolues, mais le score d’attention ne dépend que de la distance relative."
+    ],
+    "connections": [
+      { "id": "attention", "why": "L’attention est invariante par permutation, d’où le besoin d’encodages positionnels." },
+      { "id": "transformer-architecture", "why": "RoPE est appliqué dans chaque couche d’attention du Transformer moderne." },
+      { "id": "long-context-vs-rag", "why": "L’extension du contexte repose sur l’extrapolation des positions." },
+      { "id": "kv-cache", "why": "Avec RoPE, les clés sont mises en cache déjà tournées." },
+      { "id": "vit", "why": "Le ViT ajoute des embeddings de position aux patchs, en 2D." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1706.03762",
+        "title": "Attention Is All You Need",
+        "year": 2017,
+        "why": "Encodage positionnel sinusoïdal additif."
+      },
+      {
+        "arxiv_id": "2104.09864",
+        "title": "RoFormer: Enhanced Transformer with Rotary Position Embedding",
+        "year": 2021,
+        "why": "Introduit RoPE : rotations qui rendent le score d’attention relatif."
+      },
+      {
+        "arxiv_id": "2108.12409",
+        "title": "Train Short, Test Long: Attention with Linear Biases Enables Input Length Extrapolation",
+        "year": 2021,
+        "why": "ALiBi : un biais linéaire en la distance, qui extrapole aux longues séquences."
+      },
+      {
+        "arxiv_id": "2309.00071",
+        "title": "YaRN: Efficient Context Window Extension of Large Language Models",
+        "year": 2023,
+        "why": "Étend la fenêtre de contexte des modèles RoPE par une interpolation dépendante de la fréquence."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi un Transformer a-t-il besoin d’encodages positionnels ?", "back_md": "La self-attention est invariante par permutation : sans position, l’ordre des tokens est perdu." },
+    { "front_md": "Comment l’encodage sinusoïdal est-il combiné à l’embedding ?", "back_md": "Il est **ajouté** à l’embedding de chaque token." },
+    { "front_md": "Principe de RoPE ?", "back_md": "Faire tourner chaque paire de dimensions de $q$ et $k$ d’un angle proportionnel à la position." },
+    { "front_md": "Propriété clé de RoPE ?", "back_md": "$\\tilde{q}_m \\cdot \\tilde{k}_n$ ne dépend que de $n - m$ : un score relatif." },
+    { "front_md": "RoPE s’applique-t-il aux valeurs ?", "back_md": "Non, seulement aux requêtes et aux clés." },
+    { "front_md": "Principe d’ALiBi ?", "back_md": "Ajouter aux scores d’attention une pénalité linéaire en la distance, avec une pente par tête." },
+    { "front_md": "Limite des embeddings de position appris ?", "back_md": "Aucune représentation pour les positions au-delà de la longueur maximale d’entraînement." },
+    { "front_md": "Qu’est-ce que l’interpolation de position ?", "back_md": "Diviser les positions par un facteur $s$ pour ramener les angles de RoPE dans la plage vue à l’entraînement." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec RoPE, une requête en position 10 et une clé en position 14 ont un certain score. Que devient-il en positions 510 et 514, à contenus identiques ?",
+      "choices": [
+        "Il reste identique",
+        "Il est divisé par 50",
+        "Il devient nul",
+        "Il est multiplié par 51"
+      ],
+      "answer": 0,
+      "explanation_md": "$R_m^{\\top} R_n = R_{n-m}$ : seule la distance (ici 4) intervient dans le score."
+    },
+    {
+      "question_md": "Sur quels vecteurs RoPE est-il appliqué ?",
+      "choices": [
+        "Les embeddings d’entrée seulement",
+        "Les valeurs seulement",
+        "Les requêtes et les clés",
+        "La sortie du MLP"
+      ],
+      "answer": 2,
+      "explanation_md": "La rotation sert à rendre relatif le produit scalaire $q \\cdot k$ ; les valeurs ne participent pas à ce score."
+    },
+    {
+      "question_md": "Un modèle utilise des embeddings de position appris pour 2 048 positions. Que se passe-t-il pour une séquence de 4 000 tokens ?",
+      "choices": [
+        "Le modèle extrapole automatiquement",
+        "Il n’existe pas de vecteur pour les positions au-delà de 2 048",
+        "Les positions sont réutilisées sans perte",
+        "Le modèle passe en attention linéaire"
+      ],
+      "answer": 1,
+      "explanation_md": "La table d’embeddings n’a que 2 048 lignes : il faut tronquer la séquence ou changer de méthode."
+    },
+    {
+      "question_md": "Quel mécanisme n’ajoute aucun vecteur de position et pénalise les scores selon la distance ?",
+      "choices": [
+        "Sinusoïdal",
+        "RoPE",
+        "Positions apprises",
+        "ALiBi"
+      ],
+      "answer": 3,
+      "explanation_md": "ALiBi soustrait $s_h (i - j)$ aux scores d’attention, avec une pente différente par tête."
+    },
+    {
+      "question_md": "Pour faire passer un modèle RoPE de 4k à 32k tokens, que fait l’interpolation de position ?",
+      "choices": [
+        "Elle multiplie les positions par 8",
+        "Elle divise les positions par 8 pour que les angles restent dans la plage vue à l’entraînement",
+        "Elle supprime RoPE",
+        "Elle duplique les 4 096 premiers tokens"
+      ],
+      "answer": 1,
+      "explanation_md": "On compresse les positions : la position 32 000 donne les angles de la position 4 000. Un court fine-tuning sur des textes longs termine l’adaptation."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment RoPE rend le score d’attention dépendant de la position relative.",
+      "rubric": [
+        "Rotation de chaque paire de dimensions de $q$ et $k$ d’un angle $p\\,\\theta_i$",
+        "Fréquences différentes selon la paire de dimensions",
+        "$R_m^{\\top} R_n = R_{n-m}$, donc le produit scalaire ne dépend que de $n - m$",
+        "Appliqué à $Q$ et $K$ seulement, à chaque couche"
+      ],
+      "model_answer_md": "RoPE découpe les vecteurs de requête et de clé en paires de dimensions, et fait tourner chaque paire, dans son plan, d’un angle égal à la position multipliée par une fréquence propre à la paire : les premières paires tournent vite, les dernières lentement. Le score d’attention est un produit scalaire entre la requête tournée de l’angle de sa position $m$ et la clé tournée de l’angle de sa position $n$. Or composer une rotation et l’inverse d’une autre donne une rotation de leur différence : $R_m^{\\top} R_n = R_{n-m}$. Le score vaut donc $q^{\\top} R_{n-m} k$ et ne dépend que de la distance entre les deux tokens, pas de leur position absolue. On l’applique aux requêtes et aux clés de chaque couche ; les valeurs ne sont pas modifiées."
+    },
+    {
+      "question_md": "Pourquoi l’extension de la fenêtre de contexte est-elle difficile, et comment les méthodes actuelles l’abordent-elles ?",
+      "rubric": [
+        "Positions ou angles jamais vus à l’entraînement : comportement imprévisible",
+        "Positions apprises : impossibles à étendre ; RoPE : se dégrade au-delà de la longueur d’entraînement",
+        "Interpolation de position, NTK-aware, YaRN : compresser les positions, différemment selon les fréquences",
+        "Court fine-tuning sur des textes longs ; ALiBi extrapole mieux par construction",
+        "Le coût de l’attention et du KV cache croît avec la longueur"
+      ],
+      "model_answer_md": "Un modèle n’a appris à interpréter que les positions vues à l’entraînement. Avec des embeddings appris, les positions au-delà n’existent pas ; avec RoPE, les grandes distances produisent des angles jamais rencontrés pour les basses fréquences, et la qualité s’effondre. Les méthodes actuelles compressent les positions pour revenir dans la plage connue : l’interpolation de position divise toutes les positions par le facteur d’extension, et NTK-aware ou YaRN modulent ce facteur selon la fréquence, pour préserver la résolution des hautes fréquences qui codent les relations locales. Un court fine-tuning sur des textes longs suffit alors. ALiBi extrapole mieux par construction, puisque sa pénalité est simplement linéaire en la distance. Reste que le coût de l’attention et la taille du KV cache augmentent avec la longueur, et qu’un modèle qui accepte un long contexte ne l’exploite pas forcément bien."
+    }
+  ]
+}

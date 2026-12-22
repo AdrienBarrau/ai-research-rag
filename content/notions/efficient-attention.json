@@ -1,0 +1,144 @@
+{
+  "id": "efficient-attention",
+  "domain": "transformers",
+  "title": "Attention efficace (FlashAttention, GQA)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "Rendre l'attention rapide et économe en mémoire.",
+  "sheet": {
+    "intuition_md": "Une idée reçue : l’attention est lente parce qu’elle fait beaucoup de calculs. En réalité, sur GPU, le goulot est souvent **la mémoire**. Un GPU a deux niveaux :\n- la **HBM** : plusieurs dizaines de Go, mais relativement lente ;\n- la **SRAM** des multiprocesseurs : quelques dizaines de Mo au total, mais environ dix fois plus rapide.\n\nL’attention naïve calcule la matrice $n \\times n$ des scores, l’**écrit** en HBM, la **relit** pour le softmax, la **réécrit**, la **relit** pour multiplier par $V$. Pour de longues séquences, ces allers-retours dominent le temps de calcul.\n\n**FlashAttention** ne matérialise jamais cette matrice. Elle découpe $Q$, $K$ et $V$ en **tuiles** qui tiennent en SRAM et calcule la sortie tuile par tuile, grâce au **softmax en ligne** : on maintient pour chaque ligne le maximum courant et la somme des exponentielles, et on corrige le résultat partiel quand un nouveau maximum apparaît. Le résultat est **exactement** le même (pas une approximation), avec une mémoire **linéaire** en $n$ et un temps de 2 à 4 fois plus court. À la passe arrière, on recalcule les tuiles au lieu de stocker la matrice.\n\nL’autre goulot apparaît à l’**inférence** : le cache des clés et valeurs. Le **Multi-Query Attention** (MQA) partage une seule paire $K, V$ entre toutes les têtes de requêtes ; le **Grouped-Query Attention** (GQA) est un compromis : des **groupes** de têtes de requêtes partagent leurs $K, V$. Le cache est divisé par le facteur de regroupement (souvent 4 à 8), pour une perte de qualité négligeable. GQA est utilisé par LLaMA 2 70B, LLaMA 3, Mistral et bien d’autres.",
+    "formalism_md": "**Softmax en ligne.** Pour une ligne de scores traitée par blocs $s^{(1)}, s^{(2)}, \\dots$, on maintient $m$ (max courant), $\\ell$ (somme des exponentielles) et $o$ (sortie non normalisée). Pour un nouveau bloc $s^{(b)}$ et ses valeurs $V^{(b)}$ :\n$$m' = \\max\\big(m, \\max_j s^{(b)}_j\\big)$$\n$$\\ell' = e^{m - m'}\\, \\ell + \\sum_j e^{s^{(b)}_j - m'}$$\n$$o' = e^{m - m'}\\, o + \\sum_j e^{s^{(b)}_j - m'}\\, V^{(b)}_j$$\nÀ la fin, la sortie vaut $o / \\ell$, identique à $\\mathrm{softmax}(s)\\,V$.\n\n**Accès mémoire HBM** (Dao et al.) : attention standard $\\Theta(n d + n^2)$ ; FlashAttention $\\Theta(n^2 d^2 / M)$, où $M$ est la taille de la SRAM. Comme $d^2 \\ll M$, c’est bien moins.\n\n**Taille du KV cache** par token :\n$$2 \\times L \\times n_{kv} \\times d_h \\times \\text{octets}$$\n- MHA : $n_{kv} = n_h$ (une paire par tête) ;\n- GQA : $n_{kv} = n_h / g$ (une paire par groupe de $g$ têtes) ;\n- MQA : $n_{kv} = 1$.\n\n**Conversion** d’un modèle MHA en GQA (*uptraining*) : on moyenne les têtes $K, V$ de chaque groupe, puis on poursuit l’entraînement sur environ 5 % du budget initial.",
+    "example_md": "KV cache d’un modèle de type LLaMA 3 8B ($L = 32$, $n_h = 32$ têtes de $d_h = 128$, BF16), pour un contexte de 8 192 tokens :\n\n```text\nMHA (n_kv = 32) : 2 × 32 × 32 × 128 × 2 o = 512 Ko par token\n                  × 8 192 tokens = 4 Go par séquence\nGQA (n_kv = 8)  : 128 Ko par token → 1 Go par séquence\nMQA (n_kv = 1)  : 16 Ko par token  → 128 Mo par séquence\n```\n\nAvec GQA, on peut servir 4 fois plus de requêtes simultanées dans la même mémoire.\n\nEn pratique, on n’écrit pas FlashAttention soi-même :\n\n```python\nimport torch.nn.functional as F\n# q : (batch, 32, n, 128) ; k, v : (batch, 8, n, 128) avec GQA\nout = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)\n```",
+    "pitfalls": [
+      "Croire que FlashAttention approxime l’attention : le résultat est exact, seule l’organisation des calculs change.",
+      "Penser que FlashAttention change la complexité en FLOPs : elle reste quadratique ; c’est la mémoire et les accès HBM qui diminuent.",
+      "Confondre GQA et attention éparse : toutes les positions sont toujours vues ; seules les têtes $K, V$ sont partagées.",
+      "Supposer que MQA est toujours le meilleur choix : la perte de qualité et l’instabilité sont plus marquées qu’avec GQA.",
+      "Oublier que le KV cache, pas les poids, limite souvent le nombre de requêtes servies en parallèle."
+    ],
+    "connections": [
+      { "id": "attention", "why": "FlashAttention calcule exactement la même attention, autrement." },
+      { "id": "kv-cache", "why": "GQA réduit directement la taille du KV cache." },
+      { "id": "mixed-precision", "why": "FlashAttention calcule en 16 bits avec des statistiques de softmax en FP32." },
+      { "id": "linear-attention", "why": "Autre approche : changer le mécanisme pour un coût linéaire, au prix de l’exactitude." },
+      { "id": "long-context-vs-rag", "why": "Les longs contextes ne sont praticables qu’avec une attention économe en mémoire." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2205.14135",
+        "title": "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+        "year": 2022,
+        "why": "Attention exacte par tuiles en SRAM, sans matérialiser la matrice $n \\times n$."
+      },
+      {
+        "arxiv_id": "2305.13245",
+        "title": "GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints",
+        "year": 2023,
+        "why": "Grouped-Query Attention et conversion de modèles existants."
+      },
+      {
+        "arxiv_id": "1911.02150",
+        "title": "Fast Transformer Decoding: One Write-Head is All You Need",
+        "year": 2019,
+        "why": "Introduit le Multi-Query Attention pour accélérer le décodage."
+      },
+      {
+        "arxiv_id": "2307.08691",
+        "title": "FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning",
+        "year": 2023,
+        "why": "Meilleure répartition du travail sur le GPU, environ deux fois plus rapide."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Quel est le vrai goulot de l’attention naïve sur GPU ?", "back_md": "Les accès à la mémoire HBM pour écrire et relire la matrice $n \\times n$." },
+    { "front_md": "Principe de FlashAttention ?", "back_md": "Calculer l’attention par tuiles en SRAM, sans jamais matérialiser la matrice des scores." },
+    { "front_md": "FlashAttention est-elle exacte ?", "back_md": "Oui : même résultat que l’attention standard (aux arrondis près)." },
+    { "front_md": "Qu’est-ce que le softmax en ligne ?", "back_md": "Un calcul du softmax par blocs qui maintient le max courant et la somme des exponentielles, avec correction des résultats partiels." },
+    { "front_md": "Mémoire de FlashAttention en fonction de $n$ ?", "back_md": "Linéaire, au lieu de quadratique." },
+    { "front_md": "Différence entre MHA, GQA et MQA ?", "back_md": "Une paire $K, V$ par tête ; une par groupe de têtes ; une seule pour toutes." },
+    { "front_md": "Formule de la taille du KV cache par token ?", "back_md": "$2 \\times L \\times n_{kv} \\times d_h \\times$ octets." },
+    { "front_md": "Comment convertir un modèle MHA en GQA ?", "back_md": "Moyenner les têtes $K, V$ de chaque groupe, puis poursuivre l’entraînement sur environ 5 % du budget." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que réduit FlashAttention par rapport à l’attention standard ?",
+      "choices": [
+        "Le nombre de FLOPs, qui devient linéaire",
+        "Le nombre de têtes",
+        "La précision du résultat",
+        "Les accès à la mémoire HBM et la mémoire utilisée"
+      ],
+      "answer": 3,
+      "explanation_md": "Les FLOPs restent quadratiques. FlashAttention évite d’écrire et relire la matrice $n \\times n$ en HBM, d’où une mémoire linéaire et un temps réduit, avec un résultat exact."
+    },
+    {
+      "question_md": "Un modèle a 64 têtes de requêtes et utilise GQA avec 8 têtes $K, V$. De combien son KV cache est-il réduit par rapport au MHA ?",
+      "choices": [
+        "D’un facteur 8",
+        "D’un facteur 64",
+        "D’un facteur 2",
+        "Il n’est pas réduit"
+      ],
+      "answer": 0,
+      "explanation_md": "Le cache est proportionnel au nombre de têtes $K, V$ : $64 / 8 = 8$."
+    },
+    {
+      "question_md": "Dans le softmax en ligne, que fait-on quand un bloc contient un score supérieur au maximum courant ?",
+      "choices": [
+        "On recommence le calcul depuis le début",
+        "On multiplie la somme et la sortie partielles par $e^{m - m'}$ pour les remettre à la nouvelle échelle",
+        "On ignore ce score",
+        "On divise par le nombre de blocs"
+      ],
+      "answer": 1,
+      "explanation_md": "Tout ce qui a été accumulé avec l’ancien maximum $m$ est corrigé par le facteur $e^{m - m'}$ : le résultat final est exact."
+    },
+    {
+      "question_md": "Pourquoi MQA est-il moins utilisé que GQA dans les grands modèles récents ?",
+      "choices": [
+        "Il augmente la taille du KV cache",
+        "Il n’est pas compatible avec FlashAttention",
+        "Partager une seule paire $K, V$ dégrade davantage la qualité et peut rendre l’entraînement instable",
+        "Il interdit le masque causal"
+      ],
+      "answer": 2,
+      "explanation_md": "MQA minimise le cache, mais une seule tête $K, V$ est une contrainte forte. GQA garde l’essentiel du gain avec une qualité proche du MHA."
+    },
+    {
+      "question_md": "Pour un modèle de 32 couches, 8 têtes $K, V$ de dimension 128, en BF16, quelle est la taille du KV cache par token ?",
+      "choices": [
+        "16 Ko",
+        "512 Ko",
+        "128 Ko",
+        "1 Mo"
+      ],
+      "answer": 2,
+      "explanation_md": "$2 \\times 32 \\times 8 \\times 128 \\times 2$ octets $= 131\\,072$ octets $= 128$ Ko."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi FlashAttention accélère l’attention sans en changer le résultat.",
+      "rubric": [
+        "Hiérarchie mémoire du GPU : HBM grande et lente, SRAM petite et rapide",
+        "L’attention naïve est limitée par les accès mémoire à la matrice $n \\times n$",
+        "Calcul par tuiles en SRAM avec softmax en ligne (max et somme courants, correction)",
+        "Recalcul à la passe arrière au lieu de stocker la matrice",
+        "Résultat exact ; mémoire linéaire ; FLOPs inchangés"
+      ],
+      "model_answer_md": "Sur un GPU, la mémoire principale (HBM) est grande mais lente, tandis que la SRAM des multiprocesseurs est minuscule mais beaucoup plus rapide. L’attention naïve écrit la matrice des scores $n \\times n$ en HBM, la relit pour le softmax, puis à nouveau pour la multiplication par $V$ : pour de longues séquences, ce sont ces transferts qui dominent le temps. FlashAttention découpe requêtes, clés et valeurs en tuiles qui tiennent en SRAM et calcule la sortie par morceaux. Le softmax, qui semble exiger toute la ligne, est calculé en ligne : on maintient le maximum courant et la somme des exponentielles, et on remet à l’échelle les résultats partiels quand le maximum change, ce qui donne exactement le même résultat. À la passe arrière, on recalcule les tuiles plutôt que de stocker la matrice. Le nombre de FLOPs reste quadratique, mais la mémoire devient linéaire et le temps est divisé par 2 à 4."
+    },
+    {
+      "question_md": "Pourquoi le KV cache est-il un enjeu majeur pour servir des LLM, et comment GQA y répond-il ?",
+      "rubric": [
+        "À la génération, on garde les clés et valeurs de tous les tokens passés, pour chaque couche et chaque tête",
+        "Le cache croît avec la longueur et le nombre de requêtes simultanées ; il peut dépasser la taille des poids",
+        "Le décodage est limité par la bande passante mémoire : lire le cache coûte cher",
+        "GQA : groupes de têtes de requêtes partageant $K, V$ ; cache divisé par la taille des groupes, qualité proche du MHA"
+      ],
+      "model_answer_md": "Pendant la génération, chaque nouveau token doit être comparé à tous les précédents : on garde donc en mémoire leurs clés et valeurs, pour chaque couche et chaque tête. Ce cache croît linéairement avec la longueur du contexte et avec le nombre de requêtes servies en parallèle ; pour de longs contextes, il dépasse facilement la taille des poids et limite le nombre d’utilisateurs par GPU. En plus, chaque pas de décodage doit relire tout le cache, et le décodage est limité par la bande passante mémoire. GQA fait partager une même paire de clés et valeurs à un groupe de têtes de requêtes : avec 32 têtes de requêtes et 8 têtes $K, V$, le cache est divisé par 4, et la lecture aussi. Les expériences montrent une qualité très proche du MHA, bien meilleure que MQA, qui ne garde qu’une seule paire."
+    }
+  ]
+}

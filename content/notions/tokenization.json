@@ -1,0 +1,130 @@
+{
+  "id": "tokenization",
+  "domain": "transformers",
+  "title": "Tokenisation (BPE, SentencePiece)",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 12,
+  "summary": "Transformer du texte en entiers — et pourquoi ça influence tout le reste.",
+  "sheet": {
+    "intuition_md": "Un réseau de neurones manipule des nombres, pas des lettres. Il faut donc découper le texte en unités, les **tokens**, et donner à chacune un identifiant entier.\n\nTrois options :\n- **mots** : vocabulaire énorme, et tout mot inconnu (faute de frappe, nom propre, néologisme) devient `<UNK>` ;\n- **caractères** (ou octets) : aucun mot inconnu, mais des séquences très longues, coûteuses pour l’attention ;\n- **sous-mots** : le compromis. Les mots fréquents sont un seul token, les mots rares sont découpés en morceaux (`incompréhensible` → `in`, `compr`, `éhens`, `ible`).\n\nL’algorithme dominant est le **BPE** (*Byte Pair Encoding*) : on part des caractères (ou des octets) et on **fusionne** répétitivement la paire adjacente la plus fréquente du corpus, jusqu’à atteindre la taille de vocabulaire voulue (32 000 à 200 000 tokens pour les LLM actuels). La variante **byte-level** (GPT-2 et suivants) part des 256 octets : n’importe quel texte, dans n’importe quelle langue, est représentable.\n\n**SentencePiece** traite le texte brut comme une suite de caractères, **espaces compris** (représentés par `▁`), sans pré-découpage par langue : idéal pour le japonais ou le chinois, sans espaces. Il propose le BPE et le modèle **Unigram**.\n\nLa tokenisation a des effets surprenants : un LLM peine à compter les lettres d’un mot (il ne voit pas les lettres), l’arithmétique dépend du découpage des nombres, et une langue mal représentée dans le corpus du tokenizer coûte 2 à 3 fois plus de tokens, donc plus cher et moins de contexte.",
+    "formalism_md": "**Apprentissage du BPE.** Vocabulaire initial $V_0$ = caractères (ou 256 octets). À chaque itération $k$ :\n1. compter les paires adjacentes $(a, b)$ dans le corpus segmenté ;\n2. choisir $(a^*, b^*) = \\arg\\max \\mathrm{count}(a, b)$ ;\n3. ajouter le token $a^*b^*$ et remplacer toutes ses occurrences.\n\nOn s’arrête quand $|V| = |V_0| + K$. Les **règles de fusion**, dans l’ordre, constituent le tokenizer.\n\n**Encodage** d’un nouveau texte : appliquer les fusions apprises dans le même ordre (déterministe).\n\n**Unigram** (SentencePiece) : on part d’un grand vocabulaire et on retire les tokens qui dégradent le moins la vraisemblance\n$$\\mathcal{L} = \\sum_{s} \\log \\sum_{x \\in S(s)} \\prod_{i} p(x_i)$$\noù $S(s)$ est l’ensemble des segmentations possibles de la phrase $s$. L’encodage choisit la segmentation la plus probable (algorithme de Viterbi).\n\n**Coût.** Pour une séquence de $n$ tokens, l’attention coûte $O(n^2)$ ; et la matrice d’embedding et la couche de sortie ont $|V| \\times d$ paramètres chacune. Un grand vocabulaire raccourcit les séquences mais grossit ces matrices.",
+    "example_md": "BPE sur un mini-corpus : `bas` ×5, `basse` ×3, `masse` ×2 (frontière de mot notée `_`).\n\n```text\nDépart : b a s _ (×5)   b a s s e _ (×3)   m a s s e _ (×2)\n\nFusion 1 : (a, s) compte 5 + 3 + 2 = 10       → « as »\nFusion 2 : (b, as) compte 5 + 3 = 8          → « bas »\nFusion 3 : (s, e) compte 3 + 2 = 5 (ex aequo avec (bas, _) et (e, _) ; le départage dépend de l’implémentation) → « se »\n\nRésultat après 3 fusions :\n  bas _   |   bas se _   |   m as se _\n```\n\nAvec le tokenizer de GPT-4 (`cl100k_base`) :\n\n```python\nimport tiktoken\nenc = tiktoken.get_encoding(\"cl100k_base\")\nprint(len(enc.encode(\"The cat sat on the mat.\")))           # 7 tokens\nprint(len(enc.encode(\"Le chat s’est assis sur le tapis.\")))  # plus de tokens\n```\n\nLe français demande en général plus de tokens que l’anglais pour le même sens : le vocabulaire a été appris sur un corpus majoritairement anglais.",
+    "pitfalls": [
+      "Croire qu’un token est un mot : en anglais, un token vaut environ 0,75 mot en moyenne, et beaucoup moins pour d’autres langues ou du code.",
+      "S’étonner qu’un LLM compte mal les lettres de « strawberry » : il voit quelques tokens, pas les caractères.",
+      "Changer de tokenizer sans réentraîner : les identifiants n’ont plus aucun sens pour le modèle.",
+      "Oublier les espaces : « chat » et « ▁chat » sont souvent deux tokens différents, d’où des comportements inattendus selon le début d’un prompt.",
+      "Sous-estimer le coût multilingue : un tokenizer centré sur l’anglais rend les autres langues plus chères et réduit leur contexte effectif."
+    ],
+    "connections": [
+      { "id": "language-modeling", "why": "Le modèle de langage prédit le prochain **token**, pas le prochain mot." },
+      { "id": "transformer-architecture", "why": "La couche d’embedding associe un vecteur à chaque identifiant de token." },
+      { "id": "native-multimodal", "why": "Les modèles multimodaux natifs tokenisent aussi images et sons." },
+      { "id": "pretraining-data", "why": "Le tokenizer est appris sur un échantillon du corpus de pré-entraînement." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1508.07909",
+        "title": "Neural Machine Translation of Rare Words with Subword Units",
+        "year": 2015,
+        "why": "Adapte le BPE à la segmentation en sous-mots pour gérer les mots rares."
+      },
+      {
+        "arxiv_id": "1808.06226",
+        "title": "SentencePiece: A simple and language independent subword tokenizer and detokenizer for Neural Text Processing",
+        "year": 2018,
+        "why": "Tokenizer indépendant de la langue, qui traite les espaces comme des symboles."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi tokeniser en sous-mots plutôt qu’en mots ?", "back_md": "Pas de mot inconnu, vocabulaire de taille maîtrisée, séquences bien plus courtes qu’en caractères." },
+    { "front_md": "Principe de l’apprentissage du BPE ?", "back_md": "Fusionner répétitivement la paire adjacente la plus fréquente, jusqu’à la taille de vocabulaire voulue." },
+    { "front_md": "Avantage du BPE byte-level ?", "back_md": "Il part des 256 octets : tout texte est représentable, sans token inconnu." },
+    { "front_md": "Particularité de SentencePiece ?", "back_md": "Il traite le texte brut, espaces compris (`▁`), sans pré-découpage dépendant de la langue." },
+    { "front_md": "Différence entre BPE et Unigram ?", "back_md": "BPE construit le vocabulaire par fusions ; Unigram part d’un grand vocabulaire et l’élague selon la vraisemblance." },
+    { "front_md": "Pourquoi un LLM compte-t-il mal les lettres d’un mot ?", "back_md": "Il voit des tokens de plusieurs caractères, pas les lettres individuelles." },
+    { "front_md": "Compromis de la taille du vocabulaire ?", "back_md": "Grand vocabulaire : séquences courtes, mais matrices d’embedding et de sortie plus lourdes." },
+    { "front_md": "Pourquoi le français coûte-t-il plus de tokens que l’anglais ?", "back_md": "Le tokenizer est appris sur un corpus majoritairement anglais : les mots français sont plus souvent découpés." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quelle est l’étape répétée lors de l’apprentissage d’un tokenizer BPE ?",
+      "choices": [
+        "Supprimer les tokens les moins probables",
+        "Découper chaque mot en syllabes",
+        "Fusionner la paire de symboles adjacents la plus fréquente",
+        "Trier les mots par longueur"
+      ],
+      "answer": 2,
+      "explanation_md": "Le BPE est ascendant : il fusionne les paires fréquentes. Retirer les tokens les moins utiles, c’est l’approche Unigram."
+    },
+    {
+      "question_md": "Pourquoi les tokenizers byte-level n’ont-ils jamais de token inconnu ?",
+      "choices": [
+        "Parce que leur vocabulaire contient tous les mots",
+        "Parce que tout texte se décompose en octets, qui font partie du vocabulaire de base",
+        "Parce qu’ils ignorent les caractères rares",
+        "Parce qu’ils translittèrent tout en ASCII"
+      ],
+      "answer": 1,
+      "explanation_md": "Les 256 octets possibles sont dans le vocabulaire initial : dans le pire cas, un caractère rare est encodé octet par octet."
+    },
+    {
+      "question_md": "Un LLM se trompe en comptant les « r » de « strawberry ». Quelle est l’explication la plus directe ?",
+      "choices": [
+        "Il voit le mot comme quelques tokens, sans accès direct aux lettres",
+        "Il n’a jamais vu ce mot",
+        "Sa fenêtre de contexte est trop courte",
+        "Il ne sait pas compter"
+      ],
+      "answer": 0,
+      "explanation_md": "Le modèle reçoit des identifiants de tokens comme `straw` et `berry` : l’information sur les lettres n’est accessible qu’indirectement, apprise par association."
+    },
+    {
+      "question_md": "Quel effet a l’augmentation de la taille du vocabulaire ?",
+      "choices": [
+        "Des séquences plus longues et des embeddings plus petits",
+        "Aucun effet sur le coût",
+        "Plus de tokens inconnus",
+        "Des séquences plus courtes mais des matrices d’embedding et de sortie plus grandes"
+      ],
+      "answer": 3,
+      "explanation_md": "Plus de tokens fréquents signifie moins de tokens par texte (attention moins chère), mais $|V| \\times d$ paramètres en plus à l’entrée et à la sortie."
+    },
+    {
+      "question_md": "Pourquoi SentencePiece est-il adapté au japonais ou au chinois ?",
+      "choices": [
+        "Parce qu’il utilise un dictionnaire de ces langues",
+        "Parce qu’il ne suppose pas que les mots sont séparés par des espaces",
+        "Parce qu’il ne fonctionne qu’en Unicode",
+        "Parce qu’il travaille au niveau du mot"
+      ],
+      "answer": 1,
+      "explanation_md": "Il traite le texte comme une suite brute de caractères (l’espace est un symbole comme un autre) : pas besoin d’un découpage en mots préalable, qui n’existe pas naturellement dans ces langues."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi les LLM utilisent une tokenisation en sous-mots, et décris comment le BPE construit son vocabulaire.",
+      "rubric": [
+        "Mots : vocabulaire trop grand et mots inconnus ; caractères : séquences trop longues",
+        "Sous-mots : mots fréquents entiers, mots rares découpés",
+        "BPE : départ des caractères ou octets, fusion itérative de la paire la plus fréquente",
+        "Arrêt à la taille de vocabulaire voulue ; encodage par application des fusions dans l’ordre"
+      ],
+      "model_answer_md": "Une tokenisation en mots donne un vocabulaire énorme et ne sait pas représenter les mots absents de l’entraînement ; une tokenisation en caractères n’a pas ce problème mais produit des séquences très longues, coûteuses pour l’attention dont le coût est quadratique. Les sous-mots sont un compromis : les mots fréquents sont un seul token, les mots rares sont découpés en morceaux réutilisables. Le BPE construit ce vocabulaire de façon ascendante : il part des caractères, ou des 256 octets en version byte-level, compte les paires de symboles adjacents dans le corpus, fusionne la plus fréquente en un nouveau symbole, et recommence jusqu’à atteindre la taille voulue. Pour encoder un texte, on applique les fusions apprises dans le même ordre."
+    },
+    {
+      "question_md": "Donne trois conséquences concrètes de la tokenisation sur le comportement ou le coût d’un LLM.",
+      "rubric": [
+        "Difficulté sur les tâches au niveau des caractères (compter des lettres, épeler, rimes)",
+        "Arithmétique sensible au découpage des nombres",
+        "Coût et contexte inégaux selon les langues",
+        "Sensibilité aux espaces et à la casse en début de prompt"
+      ],
+      "model_answer_md": "D’abord, le modèle ne voit pas les lettres : compter les caractères d’un mot, épeler à l’envers ou trouver des rimes est difficile, car l’information doit être reconstituée à partir des tokens. Ensuite, l’arithmétique dépend de la façon dont les nombres sont découpés : si « 1234 » devient « 12 » et « 34 » dans un cas mais « 123 » et « 4 » dans un autre, l’alignement des chiffres est perturbé, d’où le découpage chiffre par chiffre de certains modèles récents. Enfin, une langue sous-représentée dans le corpus du tokenizer demande plus de tokens pour le même contenu : l’usage coûte plus cher et la fenêtre de contexte est effectivement plus petite. S’y ajoutent des effets de bord, comme le fait qu’un mot précédé ou non d’un espace corresponde à des tokens différents."
+    }
+  ]
+}

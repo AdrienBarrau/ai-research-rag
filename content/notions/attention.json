@@ -1,0 +1,131 @@
+{
+  "id": "attention",
+  "domain": "transformers",
+  "title": "Mécanisme d'attention",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 14,
+  "summary": "Requêtes, clés, valeurs — une moyenne pondérée apprise.",
+  "sheet": {
+    "intuition_md": "En 2014, la traduction neuronale résumait toute la phrase source dans **un seul vecteur** avant de générer la traduction. Pour une longue phrase, ce goulot d’étranglement perdait de l’information. Bahdanau et al. proposent de laisser le décodeur **regarder** à chaque pas toutes les positions de la source, et de choisir lesquelles comptent : c’est l’**attention**.\n\nL’attention est une **recherche floue dans une table** :\n- chaque position émet une **requête** $q$ (« ce que je cherche ») ;\n- chaque position offre une **clé** $k$ (« ce que je contiens ») et une **valeur** $v$ (« ce que je transmets ») ;\n- on compare la requête à toutes les clés (produit scalaire), on transforme les scores en poids positifs qui somment à 1 (softmax), et on renvoie la **moyenne pondérée** des valeurs.\n\nDans une recherche classique, on prendrait la seule valeur dont la clé correspond exactement. Ici tout est **différentiable** : le réseau apprend ce qu’il faut chercher, comment s’indexer et quoi renvoyer.\n\nEn **self-attention**, requêtes, clés et valeurs viennent de la même séquence : chaque token construit sa nouvelle représentation en piochant dans tous les autres. Dans « Le chat n’a pas mangé car **il** était rassasié », le token « il » peut attribuer un fort poids à « chat ». Avec l’**attention multi-têtes**, plusieurs attentions en parallèle capturent des relations différentes (syntaxe, coréférence, position…).",
+    "formalism_md": "Pour une séquence $X \\in \\mathbb{R}^{n \\times d}$ et des projections apprises $W_Q, W_K \\in \\mathbb{R}^{d \\times d_k}$, $W_V \\in \\mathbb{R}^{d \\times d_v}$ :\n$$Q = X W_Q, \\quad K = X W_K, \\quad V = X W_V$$\n**Attention par produit scalaire normalisé :**\n$$\\mathrm{Attention}(Q, K, V) = \\mathrm{softmax}\\!\\left(\\frac{Q K^{\\top}}{\\sqrt{d_k}}\\right) V$$\nLa ligne $i$ de la matrice $A = \\mathrm{softmax}(\\cdot)$ contient les poids que la position $i$ donne à chaque position $j$.\n\n**Pourquoi $\\sqrt{d_k}$ ?** Si les composantes de $q$ et $k$ sont indépendantes, de moyenne 0 et variance 1, alors $q \\cdot k$ a une variance $d_k$. Sans normalisation, les scores grandissent avec $d_k$, le softmax sature et ses gradients deviennent minuscules.\n\n**Masque causal** (modèles de langage) : on met $-\\infty$ aux scores $j > i$ avant le softmax, pour qu’une position ne voie pas le futur.\n\n**Multi-têtes** avec $h$ têtes de dimension $d_k = d/h$ :\n$$\\mathrm{MHA}(X) = [\\mathrm{head}_1; \\dots; \\mathrm{head}_h]\\, W_O$$\n\n**Coût :** $O(n^2 d)$ en calcul et $O(n^2)$ pour la matrice d’attention, d’où le problème des longs contextes.",
+    "example_md": "Une requête et trois positions, $d_k = 4$ :\n\n```text\nq  = (1, 0, 1, 0)\nk1 = (1, 0, 1, 0)   v1 = (10, 0)\nk2 = (0, 1, 0, 1)   v2 = (0, 10)\nk3 = (1, 1, 0, 0)   v3 = (5, 5)\n\nscores = q·k / √4 = (2, 0, 1) / 2 = (1, 0, 0,5)\nsoftmax(1; 0; 0,5) ≈ (0,51 ; 0,19 ; 0,31)\nsortie ≈ 0,51·(10, 0) + 0,19·(0, 10) + 0,31·(5, 5) ≈ (6,6 ; 3,4)\n```\n\nLa position 1, dont la clé ressemble le plus à la requête, domine, sans que les autres soient ignorées.\n\nEn PyTorch :\n\n```python\nimport torch.nn.functional as F\nout = F.scaled_dot_product_attention(q, k, v, is_causal=True)\n# q, k, v : (batch, têtes, n, d_k) ; utilise FlashAttention si possible\n```",
+    "pitfalls": [
+      "Oublier la division par $\\sqrt{d_k}$ : le softmax sature, les gradients s’effondrent, l’entraînement devient instable.",
+      "Interpréter les poids d’attention comme une explication fiable : une forte attention ne prouve pas qu’un token a causé la prédiction.",
+      "Croire que l’attention connaît l’ordre des tokens : sans encodage positionnel, permuter l’entrée permute simplement la sortie.",
+      "Oublier le masque causal en entraînement d’un modèle autorégressif : le modèle « triche » en voyant le token à prédire.",
+      "Sous-estimer le coût quadratique : doubler la longueur du contexte quadruple la taille de la matrice d’attention."
+    ],
+    "connections": [
+      { "id": "transformer-architecture", "why": "Le Transformer est construit autour de la self-attention multi-têtes." },
+      { "id": "rnn-lstm", "why": "L’attention est née pour corriger le goulot du vecteur unique des encodeurs-décodeurs RNN." },
+      { "id": "positional-encodings", "why": "L’attention est invariante par permutation : il faut injecter la position." },
+      { "id": "efficient-attention", "why": "FlashAttention et GQA réduisent le coût de l’attention." },
+      { "id": "linear-attention", "why": "Remplacer le softmax par un noyau rend l’attention linéaire en la longueur." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1409.0473",
+        "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+        "year": 2014,
+        "why": "Introduit l’attention (additive) pour la traduction, contre le goulot du vecteur unique."
+      },
+      {
+        "arxiv_id": "1706.03762",
+        "title": "Attention Is All You Need",
+        "year": 2017,
+        "why": "Attention par produit scalaire normalisé, multi-têtes, et le Transformer."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Formule de l’attention par produit scalaire normalisé ?", "back_md": "$\\mathrm{softmax}(QK^{\\top}/\\sqrt{d_k})\\,V$." },
+    { "front_md": "Rôles de la requête, de la clé et de la valeur ?", "back_md": "Requête : ce que je cherche ; clé : ce que je contiens ; valeur : ce que je transmets." },
+    { "front_md": "Pourquoi diviser par $\\sqrt{d_k}$ ?", "back_md": "La variance de $q \\cdot k$ croît comme $d_k$ ; sans normalisation, le softmax sature." },
+    { "front_md": "Qu’est-ce que la self-attention ?", "back_md": "Une attention où requêtes, clés et valeurs proviennent de la même séquence." },
+    { "front_md": "À quoi sert le masque causal ?", "back_md": "À empêcher une position de voir les positions futures, en mettant leurs scores à $-\\infty$." },
+    { "front_md": "Intérêt de l’attention multi-têtes ?", "back_md": "Plusieurs têtes en parallèle peuvent capturer des relations différentes, pour un coût équivalent à une tête de dimension $d$." },
+    { "front_md": "Complexité de l’attention en fonction de la longueur $n$ ?", "back_md": "$O(n^2 d)$ en calcul et $O(n^2)$ pour la matrice d’attention." },
+    { "front_md": "Quel problème l’attention de Bahdanau résolvait-elle ?", "back_md": "Le goulot d’étranglement du vecteur unique qui résumait toute la phrase source en traduction." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que se passe-t-il si on supprime la division par $\\sqrt{d_k}$ avec $d_k = 128$ ?",
+      "choices": [
+        "Rien, le softmax est invariant à l’échelle",
+        "Les scores ont une variance environ 128 fois plus grande, le softmax sature et les gradients deviennent très petits",
+        "Le modèle devient causal",
+        "La complexité devient linéaire"
+      ],
+      "answer": 1,
+      "explanation_md": "Le softmax est invariant par **translation**, pas par mise à l’échelle : des scores très étalés donnent une distribution quasi one-hot, aux gradients presque nuls."
+    },
+    {
+      "question_md": "Dans un modèle de langage autorégressif, à quoi sert le masque causal ?",
+      "choices": [
+        "À réduire la mémoire",
+        "À ignorer les tokens de remplissage",
+        "À empêcher chaque position de voir les tokens suivants",
+        "À normaliser les poids d’attention"
+      ],
+      "answer": 2,
+      "explanation_md": "Sans lui, la position $i$ pourrait lire le token $i+1$ qu’elle doit prédire. Ignorer le remplissage relève d’un masque de padding, distinct."
+    },
+    {
+      "question_md": "On permute l’ordre des tokens d’entrée d’une couche de self-attention sans encodage positionnel. Que devient la sortie ?",
+      "choices": [
+        "Elle est permutée de la même façon",
+        "Elle reste identique",
+        "Elle devient aléatoire",
+        "Elle est inversée"
+      ],
+      "answer": 0,
+      "explanation_md": "La self-attention est équivariante par permutation : elle ne connaît pas l’ordre. D’où les encodages positionnels."
+    },
+    {
+      "question_md": "Pour un contexte qui passe de 8k à 32k tokens, comment évolue la taille de la matrice d’attention d’une tête ?",
+      "choices": [
+        "Elle est multipliée par 4",
+        "Elle reste constante",
+        "Elle est multipliée par 2",
+        "Elle est multipliée par 16"
+      ],
+      "answer": 3,
+      "explanation_md": "Elle est de taille $n \\times n$ : multiplier $n$ par 4 multiplie le nombre d’éléments par 16."
+    },
+    {
+      "question_md": "Avec 16 têtes et $d = 1024$, quelle est la dimension $d_k$ d’une tête dans un Transformer standard ?",
+      "choices": [
+        "1 024",
+        "16",
+        "64",
+        "16 384"
+      ],
+      "answer": 2,
+      "explanation_md": "$d_k = d/h = 1024/16 = 64$ : le coût total reste celui d’une seule tête de dimension $d$."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le mécanisme d’attention comme une « recherche floue dans une table », en précisant le rôle de chaque élément de la formule.",
+      "rubric": [
+        "Requêtes, clés et valeurs obtenues par projections apprises",
+        "Similarité requête-clé par produit scalaire, normalisée par $\\sqrt{d_k}$",
+        "Softmax : poids positifs sommant à 1",
+        "Sortie : moyenne pondérée des valeurs ; tout est différentiable donc appris"
+      ],
+      "model_answer_md": "Dans une table classique, on cherche la clé qui correspond exactement à la requête et on renvoie sa valeur. L’attention en fait une version continue. Chaque position produit, par des projections apprises, une requête qui décrit ce qu’elle cherche, une clé qui décrit ce qu’elle offre, et une valeur qui est l’information à transmettre. On calcule la similarité de la requête avec toutes les clés par produit scalaire, divisé par $\\sqrt{d_k}$ pour que l’échelle des scores ne dépende pas de la dimension. Le softmax transforme ces scores en poids positifs qui somment à 1, et la sortie est la moyenne des valeurs pondérée par ces poids. Comme tout est différentiable, le réseau apprend par rétropropagation quoi chercher, comment s’indexer et quoi renvoyer."
+    },
+    {
+      "question_md": "Quelles sont les limites du mécanisme d’attention standard, et quelles pistes y répondent ?",
+      "rubric": [
+        "Coût quadratique en calcul et mémoire avec la longueur",
+        "Pas de notion d’ordre sans encodage positionnel",
+        "Poids d’attention peu fiables comme explication",
+        "Pistes : FlashAttention (mémoire), GQA et KV cache (inférence), attention linéaire et SSM (complexité), RoPE (position)"
+      ],
+      "model_answer_md": "La première limite est le coût : chaque position se compare à toutes les autres, d’où un calcul en $O(n^2 d)$ et une matrice d’attention en $O(n^2)$, ce qui rend les très longs contextes coûteux. FlashAttention évite de matérialiser cette matrice en mémoire, sans changer le résultat ; l’attention linéaire et les state space models changent le mécanisme pour obtenir un coût linéaire. Deuxième limite : l’attention ignore l’ordre des tokens, il faut ajouter des encodages positionnels comme RoPE. Troisième limite, à l’inférence : il faut garder les clés et valeurs de tous les tokens passés, d’où le KV cache et des variantes comme GQA qui le réduisent. Enfin, les poids d’attention sont tentants à interpréter, mais ne constituent pas une explication fiable de ce qui cause la prédiction."
+    }
+  ]
+}

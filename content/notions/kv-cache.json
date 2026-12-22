@@ -1,0 +1,131 @@
+{
+  "id": "kv-cache",
+  "domain": "transformers",
+  "title": "Inférence — KV cache & serving",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "Pourquoi générer un token coûte cher, et comment vLLM et le KV cache y remédient.",
+  "sheet": {
+    "intuition_md": "Un LLM génère **un token à la fois** : chaque nouveau token dépend de tous les précédents. Naïvement, pour produire le token 1 000, on referait passer les 999 premiers dans tout le réseau. Le **KV cache** évite ce gâchis : les clés et valeurs d’un token passé ne changent pas, on les calcule une fois et on les garde. Chaque pas ne calcule plus que la requête, la clé et la valeur du **nouveau** token, puis lit le cache.\n\nL’inférence a donc deux phases très différentes :\n- **prefill** : le prompt entier est traité en parallèle ; c’est limité par le **calcul** ;\n- **décodage** : un token par pas ; à chaque pas, il faut relire **tous les poids** et tout le cache pour très peu de calcul, donc c’est limité par la **bande passante mémoire**.\n\nConséquence : générer un token pour 1 utilisateur ou pour 64 coûte presque le même temps, puisque les poids sont lus une fois pour tout le batch. Le **batching** est la clé du débit. Mais les requêtes n’ont pas la même longueur : le **continuous batching** fait entrer et sortir les requêtes du batch à chaque pas, au lieu d’attendre la plus longue.\n\nReste la mémoire du cache, gaspillée quand on réserve à l’avance la longueur maximale pour chaque requête. **PagedAttention** (vLLM) gère le cache comme la mémoire virtuelle d’un système d’exploitation : par **blocs** de taille fixe, alloués à la demande et non contigus. La fragmentation disparaît presque, et des requêtes qui partagent un même préfixe (prompt système) peuvent partager ses blocs. D’autres leviers complètent l’arsenal : GQA, quantization du cache, décodage spéculatif.",
+    "formalism_md": "**Au pas $t$ du décodage**, pour chaque couche, avec le cache $K_{1:t-1}, V_{1:t-1}$ :\n$$q_t, k_t, v_t = x_t W_Q,\\; x_t W_K,\\; x_t W_V; \\qquad K_{1:t} = [K_{1:t-1}; k_t]$$\n$$o_t = \\mathrm{softmax}\\!\\left(\\frac{q_t K_{1:t}^{\\top}}{\\sqrt{d_k}}\\right) V_{1:t}$$\nCoût par pas : $O(t\\, d)$ pour l’attention, au lieu de $O(t^2 d)$ sans cache.\n\n**Intensité arithmétique.** Un produit matriciel de $B$ tokens par une matrice $d \\times d$ demande $2Bd^2$ FLOPs pour lire $d^2$ poids. Avec $B = 1$, environ 1 FLOP par octet de poids en BF16 (2 FLOPs pour 2 octets), alors qu’un GPU H100 peut faire environ 300 FLOPs par octet lu : le décodage individuel exploite moins de 1 % du calcul.\n\n**Borne du temps par token** pour $P$ paramètres de $b$ octets et une bande passante $W$ :\n$$t_{\\text{token}} \\gtrsim \\frac{P\\, b + \\text{taille du KV cache}}{W}$$\n\n**PagedAttention.** Le cache d’une séquence est découpé en blocs de $B$ tokens ; une **table de blocs** relie les blocs logiques aux blocs physiques. Gaspillage : au plus un bloc incomplet par séquence, au lieu de toute la longueur réservée non utilisée.",
+    "example_md": "Ordre de grandeur pour un modèle de 8 milliards de paramètres en BF16 sur un H100 (environ 3,35 To/s de bande passante) :\n\n```text\nPoids : 8e9 × 2 o = 16 Go\nTemps minimal par token : 16 Go / 3,35 To/s ≈ 4,8 ms → ≈ 200 tokens/s au mieux, pour 1 utilisateur\nAvec 32 requêtes en batch : toujours ≈ 5 ms par pas (+ lecture des caches)\n→ jusqu’à ≈ 6 000 tokens/s au total\n```\n\nLe débit total dépend du nombre de requêtes qui tiennent en mémoire, donc de la taille du KV cache, d’où l’intérêt de GQA et de PagedAttention.\n\nServir un modèle avec vLLM :\n\n```python\nfrom vllm import LLM, SamplingParams\nllm = LLM(model=\"meta-llama/Llama-3.1-8B-Instruct\", gpu_memory_utilization=0.9)\nouts = llm.generate([\"Explique le KV cache.\"] * 64, SamplingParams(max_tokens=256))\n# continuous batching + PagedAttention, automatiquement\n```",
+    "pitfalls": [
+      "Croire que le décodage est limité par la puissance de calcul : pour de petits batchs, il est limité par la bande passante mémoire.",
+      "Mesurer la vitesse d’un modèle sur une seule requête : le débit total avec du batching est bien supérieur.",
+      "Oublier que le KV cache croît avec la longueur du contexte et le nombre de requêtes : il devient souvent plus gros que les poids.",
+      "Confondre latence du premier token (prefill, limité par le calcul) et vitesse de génération (décodage, limité par la mémoire) : leurs optimisations diffèrent.",
+      "Réserver la longueur maximale du cache pour chaque requête : la fragmentation gaspille la plus grande partie de la mémoire."
+    ],
+    "connections": [
+      { "id": "efficient-attention", "why": "GQA et MQA réduisent directement la taille du cache." },
+      { "id": "decoding", "why": "Le décodage spéculatif exploite le temps libre du décodage limité par la mémoire." },
+      { "id": "quantization", "why": "Quantifier poids et cache réduit les octets lus à chaque pas." },
+      { "id": "language-modeling", "why": "La génération autorégressive impose le décodage token par token." },
+      { "id": "mixture-of-experts", "why": "Les MoE ont beaucoup de paramètres à charger mais peu de calcul par token." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2211.05102",
+        "title": "Efficiently Scaling Transformer Inference",
+        "year": 2022,
+        "why": "Analyse le coût de l’inférence (latence, débit, mémoire) et les stratégies de partitionnement."
+      },
+      {
+        "arxiv_id": "2309.06180",
+        "title": "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+        "year": 2023,
+        "why": "PagedAttention et vLLM : le KV cache géré par blocs, comme la mémoire virtuelle."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que stocke le KV cache ?", "back_md": "Les clés et valeurs de tous les tokens passés, pour chaque couche, afin de ne pas les recalculer." },
+    { "front_md": "Différence entre prefill et décodage ?", "back_md": "Prefill : prompt traité en parallèle, limité par le calcul. Décodage : un token par pas, limité par la bande passante mémoire." },
+    { "front_md": "Pourquoi le batching augmente-t-il fortement le débit ?", "back_md": "Les poids sont lus une fois pour tout le batch : le coût par pas change peu avec le nombre de requêtes." },
+    { "front_md": "Qu’est-ce que le continuous batching ?", "back_md": "Faire entrer et sortir les requêtes du batch à chaque pas, au lieu d’attendre la fin de la plus longue." },
+    { "front_md": "Principe de PagedAttention ?", "back_md": "Découper le KV cache en blocs fixes, alloués à la demande et adressés par une table, comme des pages mémoire." },
+    { "front_md": "Borne inférieure du temps par token ?", "back_md": "(taille des poids + taille du cache lu) / bande passante mémoire." },
+    { "front_md": "Coût de l’attention par pas avec KV cache ?", "back_md": "$O(t\\, d)$ au pas $t$, au lieu de $O(t^2 d)$ sans cache." },
+    { "front_md": "Autre avantage de PagedAttention ?", "back_md": "Partager les blocs d’un préfixe commun (prompt système) entre plusieurs requêtes." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi générer un token pour 1 utilisateur prend-il presque le même temps que pour 32 utilisateurs en batch ?",
+      "choices": [
+        "Parce que le GPU limite le nombre d’utilisateurs",
+        "Parce que le décodage est limité par la lecture des poids en mémoire, faite une seule fois pour tout le batch",
+        "Parce que le KV cache est partagé entre tous les utilisateurs",
+        "Parce que l’attention est linéaire"
+      ],
+      "answer": 1,
+      "explanation_md": "Avec un seul token, il y a très peu de calcul par octet de poids lu. Ajouter des requêtes au batch utilise le calcul disponible sans relire les poids."
+    },
+    {
+      "question_md": "Un modèle de 70 milliards de paramètres en BF16 tourne sur des GPU totalisant 6,7 To/s de bande passante. Quel est le temps minimal par token, hors KV cache ?",
+      "choices": [
+        "Environ 1 ms",
+        "Environ 100 ms",
+        "Environ 21 ms",
+        "Environ 2 s"
+      ],
+      "answer": 2,
+      "explanation_md": "$70 \\cdot 10^9 \\times 2$ octets $= 140$ Go ; $140 / 6{,}7 \\approx 21$ ms, soit au mieux environ 48 tokens/s par flux."
+    },
+    {
+      "question_md": "Quel problème PagedAttention résout-il principalement ?",
+      "choices": [
+        "La fragmentation et la sur-réservation de la mémoire du KV cache",
+        "Le coût quadratique de l’attention",
+        "La qualité des réponses",
+        "La latence du prefill"
+      ],
+      "answer": 0,
+      "explanation_md": "En allouant le cache par petits blocs à la demande, vLLM évite de réserver la longueur maximale par requête et peut servir bien plus de requêtes simultanées."
+    },
+    {
+      "question_md": "Laquelle de ces optimisations réduit surtout la latence du **premier** token d’un long prompt ?",
+      "choices": [
+        "Le continuous batching",
+        "La quantization du KV cache",
+        "Le décodage spéculatif",
+        "Un prefill efficace (FlashAttention, découpage du prompt en morceaux)"
+      ],
+      "answer": 3,
+      "explanation_md": "Le premier token dépend du prefill, limité par le calcul. Le décodage spéculatif et la quantization du cache accélèrent surtout la phase de décodage."
+    },
+    {
+      "question_md": "Sans KV cache, quel serait le coût cumulé de l’attention pour générer $T$ tokens ?",
+      "choices": [
+        "$O(T)$",
+        "$O(T^3)$, car on recalcule toute la séquence à chaque pas",
+        "$O(T^2)$",
+        "$O(\\log T)$"
+      ],
+      "answer": 1,
+      "explanation_md": "Chaque pas $t$ recalcule une attention en $O(t^2)$ ; la somme sur $t \\le T$ donne $O(T^3)$. Avec cache, chaque pas coûte $O(t)$, soit $O(T^2)$ au total."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi le décodage d’un LLM est limité par la bande passante mémoire, et quelles conséquences cela a sur l’organisation du serving.",
+      "rubric": [
+        "À chaque pas, un seul token par requête : il faut lire tous les poids et le KV cache pour très peu de calcul",
+        "Intensité arithmétique faible ; temps par token borné par (octets lus)/(bande passante)",
+        "Le batching amortit la lecture des poids : continuous batching",
+        "Réduire les octets lus : quantization, GQA, PagedAttention pour loger plus de requêtes ; décodage spéculatif"
+      ],
+      "model_answer_md": "Pendant le décodage, chaque requête ne produit qu’un token par pas. Pour ce seul token, le GPU doit lire depuis la mémoire tous les poids du modèle et tout le cache des clés et valeurs, mais ne fait qu’environ deux opérations par paramètre : l’intensité arithmétique est très faible, et le temps par token est borné par la quantité d’octets lus divisée par la bande passante. On a donc intérêt à traiter beaucoup de requêtes à la fois, puisque les poids sont lus une seule fois pour tout le batch : c’est le continuous batching, qui ajoute et retire les requêtes à chaque pas. La limite devient la mémoire disponible pour les caches, d’où PagedAttention, GQA et la quantization du cache. Enfin, quantifier les poids réduit les octets lus, et le décodage spéculatif utilise le calcul inutilisé pour vérifier plusieurs tokens en un pas."
+    },
+    {
+      "question_md": "Compare la phase de prefill et la phase de décodage d’une requête LLM.",
+      "rubric": [
+        "Prefill : tous les tokens du prompt en parallèle, construit le KV cache",
+        "Prefill limité par le calcul ; détermine la latence du premier token",
+        "Décodage : un token par pas, lit tout le cache ; limité par la mémoire",
+        "Optimisations différentes ; certains systèmes séparent les deux phases sur des machines distinctes"
+      ],
+      "model_answer_md": "Le prefill traite le prompt entier en une passe : tous les tokens sont calculés en parallèle, ce qui ressemble à l’entraînement et sature le calcul du GPU. Il remplit le KV cache et détermine le temps avant le premier token, qui croît avec la longueur du prompt. Le décodage produit ensuite un token par pas ; chaque pas lit tous les poids et le cache pour un calcul minime, il est donc limité par la bande passante mémoire, et il détermine la vitesse d’affichage des tokens suivants. Les optimisations diffèrent : pour le prefill, des noyaux d’attention efficaces et le découpage des longs prompts en morceaux ; pour le décodage, le batching, la réduction du cache et le décodage spéculatif. Comme leurs profils sont opposés, certains systèmes exécutent même les deux phases sur des GPU distincts."
+    }
+  ]
+}

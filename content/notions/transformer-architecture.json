@@ -1,0 +1,134 @@
+{
+  "id": "transformer-architecture",
+  "domain": "transformers",
+  "title": "Architecture Transformer",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Multi-head attention, MLP, résiduel, pre-norm — le bloc complet.",
+  "sheet": {
+    "intuition_md": "Le Transformer (Vaswani et al., 2017) abandonne la récurrence : au lieu de lire une séquence mot après mot comme un RNN, il traite **tous les tokens en parallèle** et les fait communiquer par l’attention. L’entraînement devient massivement parallélisable sur GPU, ce qui a ouvert la voie aux modèles à des milliards de paramètres.\n\nUn Transformer est un empilement de **blocs identiques**. Chaque bloc a deux sous-couches, chacune entourée d’une connexion résiduelle et d’une normalisation :\n1. **l’attention multi-têtes** : les tokens **échangent** de l’information entre eux ;\n2. **le MLP** (*feed-forward*) : chaque token est transformé **individuellement**, avec les mêmes poids pour tous ; on y voit souvent une mémoire de connaissances.\n\nOn peut le résumer ainsi : l’attention fait **communiquer**, le MLP fait **calculer**, et le flux résiduel transporte la représentation de bloc en bloc.\n\nTrois familles :\n- **encodeur seul** (BERT) : attention bidirectionnelle, pour comprendre et représenter ;\n- **décodeur seul** (GPT, LLaMA) : attention causale, pour générer ; c’est l’architecture de presque tous les LLM ;\n- **encodeur-décodeur** (Transformer original, T5) : le décodeur lit l’encodeur par **cross-attention**, pour la traduction ou le résumé.\n\nDepuis 2017, quelques retouches sont devenues standard : normalisation **avant** chaque sous-couche (*pre-norm*), RMSNorm, SwiGLU, RoPE, et suppression des biais.",
+    "formalism_md": "Entrée : identifiants de tokens $t_1, \\dots, t_n$ ; embeddings $x_i^{(0)} = E[t_i]$ (plus l’encodage positionnel, ou RoPE dans l’attention).\n\n**Bloc pre-norm** (standard actuel), pour $\\ell = 1, \\dots, L$ :\n$$h = x^{(\\ell-1)} + \\mathrm{MHA}\\big(\\mathrm{Norm}(x^{(\\ell-1)})\\big)$$\n$$x^{(\\ell)} = h + \\mathrm{MLP}\\big(\\mathrm{Norm}(h)\\big)$$\n\n**Post-norm** (original) : $x^{(\\ell)} = \\mathrm{Norm}(h + \\mathrm{MLP}(h))$, avec $h = \\mathrm{Norm}(x + \\mathrm{MHA}(x))$ : la normalisation est sur le chemin résiduel.\n\n**MLP** : $\\mathrm{MLP}(x) = W_2\\, \\sigma(W_1 x)$ avec $W_1 \\in \\mathbb{R}^{4d \\times d}$ (GELU), ou SwiGLU avec une dimension cachée d’environ $\\tfrac{8}{3}d$.\n\n**Sortie** : $p(t_{i+1} \\mid t_{\\le i}) = \\mathrm{softmax}\\big(W_U\\, \\mathrm{Norm}(x_i^{(L)})\\big)$, où $W_U$ est souvent liée à $E$.\n\n**Paramètres par bloc** : environ $4d^2$ pour l’attention ($W_Q, W_K, W_V, W_O$) et $8d^2$ pour le MLP, soit environ $12 d^2$. Pour $L$ blocs : $\\approx 12 L d^2$ (hors embeddings).\n\n**Calcul** : environ $2P$ FLOPs par token en passe avant (pour $P$ paramètres), plus le terme d’attention en $O(n\\, d)$ par token et par couche.",
+    "example_md": "Vérifier la formule $12 L d^2$ sur GPT-2 small ($L = 12$, $d = 768$, vocabulaire 50 257) :\n\n```text\nBlocs   : 12 × 12 × 768²      ≈ 84,9 M\nEmbeddings tokens : 50 257 × 768 ≈ 38,6 M\nPositions : 1 024 × 768         ≈ 0,8 M\nTotal   ≈ 124 M   (la valeur annoncée de GPT-2 small)\n```\n\nUn bloc décodeur pre-norm complet :\n\n```python\nclass Block(nn.Module):\n    def __init__(self, d, n_heads):\n        super().__init__()\n        self.norm1, self.norm2 = nn.RMSNorm(d), nn.RMSNorm(d)\n        self.attn = nn.MultiheadAttention(d, n_heads, bias=False, batch_first=True)\n        self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))\n\n    def forward(self, x, causal_mask):\n        h = self.norm1(x)\n        x = x + self.attn(h, h, h, attn_mask=causal_mask, need_weights=False)[0]\n        return x + self.mlp(self.norm2(x))\n```",
+    "pitfalls": [
+      "Croire que l’attention contient l’essentiel des paramètres : environ deux tiers sont dans les MLP.",
+      "Oublier que le Transformer ne connaît pas l’ordre des tokens sans encodage positionnel.",
+      "Placer la normalisation après l’addition résiduelle (post-norm) dans un modèle profond sans long warmup : l’entraînement devient instable.",
+      "Confondre self-attention et cross-attention : dans la cross-attention, les requêtes viennent du décodeur, les clés et valeurs de l’encodeur.",
+      "Penser que l’entraînement et la génération ont le même coût par token : à l’entraînement, tous les tokens sont traités en parallèle ; à la génération, un token à la fois."
+    ],
+    "connections": [
+      { "id": "attention", "why": "La sous-couche qui fait communiquer les tokens." },
+      { "id": "residual", "why": "Chaque sous-couche écrit dans le flux résiduel." },
+      { "id": "normalization", "why": "Pre-norm et RMSNorm stabilisent les Transformers profonds." },
+      { "id": "positional-encodings", "why": "Injectent l’ordre des tokens." },
+      { "id": "language-modeling", "why": "Le décodeur seul entraîné à prédire le token suivant donne les LLM." },
+      { "id": "bert-encoders", "why": "L’encodeur seul entraîné par masquage donne BERT." },
+      { "id": "vit", "why": "Le même bloc s’applique aux images découpées en patchs." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1706.03762",
+        "title": "Attention Is All You Need",
+        "year": 2017,
+        "why": "Le Transformer original : attention multi-têtes, encodeur-décodeur, sans récurrence."
+      },
+      {
+        "arxiv_id": "2002.04745",
+        "title": "On Layer Normalization in the Transformer Architecture",
+        "year": 2020,
+        "why": "Explique pourquoi le pre-norm stabilise l’entraînement et réduit le besoin de warmup."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Quelles sont les deux sous-couches d’un bloc Transformer ?", "back_md": "L’attention multi-têtes (les tokens communiquent) et le MLP (chaque token est transformé séparément)." },
+    { "front_md": "Formule d’un bloc pre-norm ?", "back_md": "$h = x + \\mathrm{MHA}(\\mathrm{Norm}(x))$, puis $x' = h + \\mathrm{MLP}(\\mathrm{Norm}(h))$." },
+    { "front_md": "Nombre de paramètres approximatif par bloc ?", "back_md": "$\\approx 12 d^2$ : $4d^2$ pour l’attention et $8d^2$ pour le MLP." },
+    { "front_md": "Quelle famille de Transformer utilisent les LLM comme GPT ou LLaMA ?", "back_md": "Le décodeur seul, avec attention causale." },
+    { "front_md": "Qu’est-ce que la cross-attention ?", "back_md": "Une attention dont les requêtes viennent du décodeur et les clés et valeurs de l’encodeur." },
+    { "front_md": "Pourquoi le Transformer s’entraîne-t-il plus vite qu’un RNN ?", "back_md": "Tous les tokens sont traités en parallèle, sans dépendance séquentielle." },
+    { "front_md": "FLOPs par token en passe avant ?", "back_md": "Environ $2P$ pour $P$ paramètres (plus le coût de l’attention, qui croît avec le contexte)." },
+    { "front_md": "Quelles retouches modernes au Transformer de 2017 ?", "back_md": "Pre-norm, RMSNorm, SwiGLU, RoPE, suppression des biais." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans un bloc Transformer standard, quelle partie contient le plus de paramètres ?",
+      "choices": [
+        "La normalisation",
+        "L’attention ($\\approx 4d^2$)",
+        "Les encodages positionnels",
+        "Le MLP ($\\approx 8d^2$)"
+      ],
+      "answer": 3,
+      "explanation_md": "Avec une dimension cachée $4d$, le MLP a deux matrices de $4d^2$ paramètres, soit deux fois plus que l’attention."
+    },
+    {
+      "question_md": "Un modèle a $L = 32$ couches et $d = 4\\,096$. Combien de paramètres environ, hors embeddings ?",
+      "choices": [
+        "6,4 milliards",
+        "524 millions",
+        "64 milliards",
+        "1,3 milliard"
+      ],
+      "answer": 0,
+      "explanation_md": "$12 \\times 32 \\times 4096^2 \\approx 6{,}4 \\cdot 10^9$ : l’ordre de grandeur d’un modèle de 7 milliards de paramètres, comme LLaMA-7B."
+    },
+    {
+      "question_md": "Quelle est la différence entre pre-norm et post-norm ?",
+      "choices": [
+        "Pre-norm normalise les embeddings une seule fois",
+        "Pre-norm normalise l’entrée de chaque sous-couche ; post-norm normalise après l’addition résiduelle",
+        "Post-norm supprime les connexions résiduelles",
+        "Il n’y a aucune différence pratique"
+      ],
+      "answer": 1,
+      "explanation_md": "En pre-norm, le chemin résiduel reste une identité pure, ce qui stabilise l’entraînement. En post-norm, le gradient traverse une normalisation à chaque couche."
+    },
+    {
+      "question_md": "Pour la traduction automatique avec un encodeur-décodeur, d’où viennent les clés et valeurs de la cross-attention ?",
+      "choices": [
+        "Du décodeur",
+        "Des embeddings de position",
+        "De la sortie de l’encodeur",
+        "D’une mémoire externe"
+      ],
+      "answer": 2,
+      "explanation_md": "Le décodeur pose les requêtes et lit la phrase source encodée, qui fournit clés et valeurs."
+    },
+    {
+      "question_md": "Pourquoi dit-on que l’attention « fait communiquer » et le MLP « fait calculer » ?",
+      "choices": [
+        "Parce que l’attention mélange l’information entre positions, alors que le MLP transforme chaque position séparément",
+        "Parce que le MLP est plus lent",
+        "Parce que l’attention n’a pas de paramètres",
+        "Parce que le MLP n’existe que dans le décodeur"
+      ],
+      "answer": 0,
+      "explanation_md": "Seule l’attention combine plusieurs positions. Le MLP applique les mêmes poids à chaque token indépendamment ; il contient la majorité des paramètres et stocke une grande part des connaissances."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris un bloc Transformer décodeur moderne de bout en bout et le rôle de chaque composant.",
+      "rubric": [
+        "Normalisation (RMSNorm) en entrée de chaque sous-couche (pre-norm)",
+        "Attention multi-têtes causale : échange d’information entre positions passées",
+        "MLP (SwiGLU) appliqué à chaque position : transformation non linéaire, stockage de connaissances",
+        "Connexions résiduelles autour de chaque sous-couche",
+        "Empilement de $L$ blocs puis normalisation finale et projection sur le vocabulaire"
+      ],
+      "model_answer_md": "Chaque token entre sous forme d’embedding dans le flux résiduel. Dans chaque bloc, on normalise d’abord ce flux avec une RMSNorm, puis on applique l’attention multi-têtes causale : chaque position combine l’information des positions précédentes selon ce qu’elle cherche, et le résultat est ajouté au flux par une connexion résiduelle. On normalise à nouveau et on applique le MLP, souvent avec SwiGLU : il transforme chaque position séparément, avec les mêmes poids, et c’est là que se trouvent la majorité des paramètres et une grande partie des connaissances factuelles ; sa sortie est elle aussi ajoutée au flux. On empile $L$ blocs, puis une normalisation finale et une projection sur le vocabulaire donnent, par softmax, la distribution du token suivant. La position est généralement injectée par RoPE dans l’attention."
+    },
+    {
+      "question_md": "Pourquoi le Transformer a-t-il supplanté les RNN pour le traitement du langage ?",
+      "rubric": [
+        "Parallélisme à l’entraînement (pas de dépendance séquentielle entre positions)",
+        "Chemin direct entre deux positions quelconques via l’attention (dépendances longues)",
+        "Passage à l’échelle sur GPU et lois d’échelle favorables",
+        "Contrepartie : coût quadratique et KV cache à l’inférence"
+      ],
+      "model_answer_md": "Un RNN traite la séquence pas à pas : l’état au temps $t$ dépend de l’état au temps $t-1$, ce qui interdit de paralléliser l’entraînement sur la longueur et oblige l’information à traverser de nombreux pas pour relier deux mots éloignés, avec des gradients qui se dégradent. Le Transformer traite tous les tokens en même temps et relie deux positions quelconques en une seule couche d’attention. L’entraînement exploite donc pleinement les GPU, et les dépendances longues sont plus faciles à apprendre. Cette efficacité a permis d’entraîner des modèles bien plus grands sur bien plus de données, avec des gains prévisibles. La contrepartie est un coût quadratique en la longueur, et une inférence qui doit garder en mémoire les clés et valeurs de tous les tokens passés, ce qui relance aujourd’hui l’intérêt pour des architectures récurrentes modernes."
+    }
+  ]
+}
