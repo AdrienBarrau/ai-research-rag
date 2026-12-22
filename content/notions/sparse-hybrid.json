@@ -1,0 +1,136 @@
+{
+  "id": "sparse-hybrid",
+  "domain": "retrieval",
+  "title": "Recherche lexicale, sparse et hybride",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "BM25, SPLADE et la fusion avec la recherche dense.",
+  "sheet": {
+    "intuition_md": "La recherche **lexicale** compare les **mots** de la requête à ceux des documents. Chaque document est un vecteur **creux** (*sparse*) de la taille du vocabulaire, presque entièrement nul. Son représentant historique, **BM25**, reste en 2025 une base très solide, souvent meilleure que la recherche dense sur des domaines nouveaux.\n\nBM25 repose sur trois intuitions :\n- un mot **rare** dans le corpus est plus informatif qu’un mot fréquent (**IDF**) ;\n- répéter un mot dans un document augmente le score, mais avec **saturation** : la dixième occurrence compte moins que la deuxième ;\n- un document **long** contient mécaniquement plus de mots : on **normalise** par sa longueur.\n\nLa faiblesse de BM25 est le **décalage de vocabulaire** : il ne sait pas que « voiture » et « automobile » sont liés. **SPLADE** (2021) apprend des représentations creuses avec un modèle de langage masqué : chaque document reçoit des poids sur **son vocabulaire et sur des mots absents mais pertinents** (*expansion*). On garde l’index inversé et l’interprétabilité du lexical, avec une partie de la compréhension du dense.\n\nEnfin, la recherche **hybride** combine un classement lexical et un classement dense. La méthode la plus simple et la plus robuste est la **fusion par rangs réciproques** (*RRF*) : on additionne $1 / (k + \\text{rang})$ sur les classements, sans avoir à calibrer des scores aux échelles incompatibles. C’est ce que fait ce carnet, avec BM25 et BGE-M3, avant un reranker.",
+    "formalism_md": "**BM25** pour une requête $Q = (q_1, \\dots, q_n)$ et un document $D$ :\n$$\\mathrm{BM25}(Q, D) = \\sum_{i=1}^{n} \\mathrm{IDF}(q_i) \\cdot \\frac{f(q_i, D)\\,(k_1 + 1)}{f(q_i, D) + k_1 \\big(1 - b + b \\frac{|D|}{\\mathrm{avgdl}}\\big)}$$\n- $f(q_i, D)$ : nombre d’occurrences du terme dans $D$ ; $|D|$ : longueur de $D$ ; avgdl : longueur moyenne ;\n- $k_1 \\in [1{,}2;\\ 2]$ règle la saturation, $b \\approx 0{,}75$ la normalisation par la longueur ;\n- $\\mathrm{IDF}(q) = \\ln\\Big(\\frac{N - n(q) + 0{,}5}{n(q) + 0{,}5} + 1\\Big)$, avec $N$ documents dont $n(q)$ contiennent $q$.\n\n**SPLADE** : à partir des logits $w_{ij}$ de la tête de langage masqué (token $i$ du texte, mot $j$ du vocabulaire),\n$$w_j = \\max_{i} \\log\\big(1 + \\mathrm{ReLU}(w_{ij})\\big)$$\n(la première version utilisait une somme). Une régularisation **FLOPS** pousse la plupart des $w_j$ à zéro, pour garder un index inversé efficace. Le score est le produit scalaire des vecteurs creux de la requête et du document.\n\n**RRF** pour des classements $R_1, \\dots, R_m$ :\n$$\\mathrm{RRF}(d) = \\sum_{r=1}^{m} \\frac{1}{k + \\mathrm{rang}_r(d)}, \\qquad k = 60 \\text{ par défaut}$$",
+    "example_md": "**IDF** dans un corpus d’un million de documents :\n- « photosynthèse », présent dans 100 documents : $\\mathrm{IDF} \\approx 9{,}2$ ;\n- « le », présent dans 900 000 documents : $\\mathrm{IDF} \\approx 0{,}11$.\n\nUn mot rare pèse donc près de 90 fois plus qu’un mot très courant.\n\n**Fusion RRF** ($k = 60$) de deux classements :\n\n| Document | Rang dense | Rang BM25 | Score RRF |\n|---|---|---|---|\n| A | 1 | 3 | $1/61 + 1/63 \\approx 0{,}0323$ |\n| C | 4 | 1 | $1/64 + 1/61 \\approx 0{,}0320$ |\n| B | 2 | absent | $1/62 \\approx 0{,}0161$ |\n| D | absent | 2 | $1/62 \\approx 0{,}0161$ |\n\nLes documents trouvés par **les deux** méthodes passent devant ceux qu’une seule méthode classe très haut.\n\n```python\ndef rrf(rankings: list[list[str]], k: int = 60) -> list[str]:\n    scores: dict[str, float] = {}\n    for ranking in rankings:\n        for rank, doc in enumerate(ranking, start=1):\n            scores[doc] = scores.get(doc, 0.0) + 1 / (k + rank)\n    return sorted(scores, key=scores.get, reverse=True)\n```",
+    "pitfalls": [
+      "Additionner directement un score BM25 et un cosinus : leurs échelles n’ont rien à voir ; il faut normaliser ou fusionner par rangs.",
+      "Négliger la tokenisation et la normalisation du texte pour BM25 (accents, casse, lemmatisation, langue) : elles changent beaucoup les résultats.",
+      "Sous-estimer BM25 : sur des benchmarks hors domaine comme BEIR, il bat de nombreux modèles denses.",
+      "Utiliser SPLADE sans contrôler la parcimonie : des vecteurs trop denses rendent l’index inversé lent.",
+      "Croire que l’hybride est toujours meilleur : si une des deux méthodes est très mauvaise sur le corpus, elle ajoute du bruit."
+    ],
+    "connections": [
+      { "id": "embeddings-retrieval", "why": "La recherche dense est l’autre moitié de la recherche hybride." },
+      { "id": "bert-encoders", "why": "SPLADE utilise la tête de langage masqué d’un encodeur de type BERT." },
+      { "id": "rag-basics", "why": "La recherche hybride améliore le premier étage des pipelines RAG." },
+      { "id": "reranking", "why": "Les candidats fusionnés sont ensuite reclassés finement." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2107.05720",
+        "title": "SPLADE: Sparse Lexical and Expansion Model for First Stage Ranking",
+        "year": 2021,
+        "why": "Représentations creuses apprises avec expansion de vocabulaire, compatibles avec un index inversé."
+      },
+      {
+        "arxiv_id": "2104.08663",
+        "title": "BEIR: A Heterogeneous Benchmark for Zero-shot Evaluation of Information Retrieval Models",
+        "year": 2021,
+        "why": "Montre que BM25 reste très compétitif hors domaine face aux modèles denses."
+      },
+      {
+        "arxiv_id": "2109.10086",
+        "title": "SPLADE v2: Sparse Lexical and Expansion Model for Information Retrieval",
+        "year": 2021,
+        "why": "Max pooling, distillation et négatifs difficiles : SPLADE rejoint les meilleurs modèles denses."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les trois ingrédients de BM25 ?", "back_md": "L’IDF (mots rares plus informatifs), la saturation de la fréquence, la normalisation par la longueur." },
+    { "front_md": "Rôle de $k_1$ dans BM25 ?", "back_md": "Régler la saturation : combien les occurrences répétées d’un terme continuent d’augmenter le score." },
+    { "front_md": "Rôle de $b$ dans BM25 ?", "back_md": "Régler la normalisation par la longueur du document ($b = 0$ : aucune, $b = 1$ : totale)." },
+    { "front_md": "Qu’est-ce que le décalage de vocabulaire ?", "back_md": "Requête et document parlent de la même chose avec des mots différents ; la recherche lexicale échoue." },
+    { "front_md": "Qu’apporte SPLADE par rapport à BM25 ?", "back_md": "Des poids appris et une expansion vers des mots absents mais pertinents, tout en gardant un index inversé." },
+    { "front_md": "Formule de RRF ?", "back_md": "$\\sum_r 1 / (k + \\mathrm{rang}_r(d))$, avec $k = 60$ par défaut." },
+    { "front_md": "Pourquoi fusionner par rangs plutôt que par scores ?", "back_md": "Les scores des différentes méthodes ont des échelles incompatibles ; les rangs non." },
+    { "front_md": "Qu’a montré BEIR ?", "back_md": "Que BM25 reste très compétitif hors domaine, où beaucoup de modèles denses généralisent mal." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans BM25, pourquoi le mot « le » contribue-t-il presque rien au score ?",
+      "choices": [
+        "Parce qu’il est court",
+        "Parce qu’il apparaît dans presque tous les documents, donc son IDF est très faible",
+        "Parce que BM25 ignore les articles par construction",
+        "Parce que sa fréquence sature"
+      ],
+      "answer": 1,
+      "explanation_md": "Un mot présent partout ne distingue aucun document : son IDF est proche de zéro."
+    },
+    {
+      "question_md": "Un document est classé 1er par la recherche dense et absent du classement BM25 ; un autre est 5e dans les deux. Avec RRF ($k = 60$), lequel passe devant ?",
+      "choices": [
+        "Le premier, car il est 1er quelque part",
+        "Ils sont à égalité",
+        "Le second, car $2/65 \\approx 0{,}031 > 1/61 \\approx 0{,}016$",
+        "Impossible à dire sans les scores"
+      ],
+      "answer": 2,
+      "explanation_md": "RRF récompense le consensus : être bien classé par les deux méthodes vaut plus qu’être premier d’une seule."
+    },
+    {
+      "question_md": "Que fait la régularisation FLOPS dans SPLADE ?",
+      "choices": [
+        "Elle pousse la plupart des poids à zéro pour garder des vecteurs creux",
+        "Elle accélère l’entraînement sur GPU",
+        "Elle normalise les vecteurs",
+        "Elle supprime les mots rares"
+      ],
+      "answer": 0,
+      "explanation_md": "Des vecteurs creux permettent d’utiliser un index inversé efficace ; sans cette régularisation, les poids se répartissent sur tout le vocabulaire."
+    },
+    {
+      "question_md": "Ton corpus est une base juridique très spécialisée, et ton modèle dense a été entraîné sur des données web générales. Quelle stratégie est la plus sûre ?",
+      "choices": [
+        "Recherche dense seule",
+        "Réduire la dimension des embeddings",
+        "Ignorer les mots rares",
+        "Recherche hybride BM25 + dense, puis reranking"
+      ],
+      "answer": 3,
+      "explanation_md": "Hors domaine, BM25 est robuste ; la fusion limite les échecs de chacune des méthodes."
+    },
+    {
+      "question_md": "Pourquoi ne pas simplement additionner le score BM25 et le cosinus ?",
+      "choices": [
+        "Parce que le calcul est trop lent",
+        "Parce que BM25 est toujours négatif",
+        "Parce que les échelles sont incompatibles : BM25 peut valoir 20, le cosinus reste entre −1 et 1",
+        "Parce que le cosinus est déjà inclus dans BM25"
+      ],
+      "answer": 2,
+      "explanation_md": "Sans normalisation, BM25 écraserait le cosinus ; la fusion par rangs évite le problème."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique la formule de BM25 et l’intuition derrière chacun de ses termes.",
+      "rubric": [
+        "Somme sur les termes de la requête de IDF × fréquence saturée",
+        "IDF : un terme rare est plus discriminant",
+        "Saturation contrôlée par $k_1$ : rendements décroissants des répétitions",
+        "Normalisation par la longueur contrôlée par $b$"
+      ],
+      "model_answer_md": "BM25 additionne, pour chaque terme de la requête, le produit de deux facteurs. Le premier est l’IDF : il est élevé pour un terme présent dans peu de documents et proche de zéro pour un terme présent partout, car un mot rare discrimine mieux. Le second dépend du nombre d’occurrences du terme dans le document, mais avec saturation : grâce à la forme $f(k_1 + 1) / (f + k_1 \\cdot \\ldots)$, le score croît vite pour les premières occurrences puis plafonne, et $k_1$ règle la vitesse de ce plafonnement. Enfin, le dénominateur inclut la longueur du document rapportée à la longueur moyenne, pondérée par $b$ : un document long contient mécaniquement plus d’occurrences, et on corrige cet avantage. Avec $b = 0$, pas de correction ; avec $b = 1$, une correction totale."
+    },
+    {
+      "question_md": "Pourquoi la recherche hybride fonctionne-t-elle souvent mieux que chaque méthode seule, et comment fusionner les résultats ?",
+      "rubric": [
+        "Erreurs complémentaires : lexical exact sur termes rares, dense sur les reformulations",
+        "Échelles de scores incompatibles",
+        "RRF : somme de $1/(k + \\mathrm{rang})$, robuste et sans calibration",
+        "Alternative : combinaison pondérée de scores normalisés ; ensuite reranking"
+      ],
+      "model_answer_md": "La recherche lexicale et la recherche dense se trompent sur des requêtes différentes : la première rate les reformulations et les synonymes, la seconde rate les termes rares, les noms propres et les codes. En combinant leurs classements, un document pertinent manqué par l’une est souvent retrouvé par l’autre. On ne peut pas additionner leurs scores bruts, car ils n’ont pas la même échelle. La fusion par rangs réciproques contourne le problème : chaque document reçoit la somme de $1/(k + \\mathrm{rang})$ sur les classements, avec $k = 60$ en général, ce qui favorise les documents bien classés par les deux méthodes sans aucune calibration. On peut aussi normaliser les scores puis les pondérer, mais il faut alors régler le poids. Dans tous les cas, on fait souvent suivre la fusion d’un reranker qui reclasse finement les meilleurs candidats."
+    }
+  ]
+}

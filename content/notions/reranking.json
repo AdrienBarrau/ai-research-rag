@@ -1,0 +1,138 @@
+{
+  "id": "reranking",
+  "domain": "retrieval",
+  "title": "Reranking & late interaction",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Cross-encoders et ColBERT pour reclasser finement les candidats.",
+  "sheet": {
+    "intuition_md": "Un bi-encodeur compresse chaque document en **un seul vecteur**, calculé **sans connaître la question**. C’est rapide, mais grossier : le vecteur doit résumer tout ce qu’on pourrait un jour demander au document. Pour classer finement, on veut un modèle qui lit **la question et le document ensemble**.\n\nC’est le rôle du **cross-encoder**. On donne à un modèle de type BERT la séquence `[CLS] question [SEP] document`, et il prédit un score de pertinence. L’attention peut relier chaque mot de la question à chaque mot du document : le modèle voit qu’une négation, une date ou une entité ne correspond pas. **Nogueira et Cho (2019)** ont ainsi presque doublé le MRR@10 de BM25 sur MS MARCO.\n\nLe prix : il faut un passage complet dans le modèle **pour chaque paire** question-document. Impossible sur des millions de documents. D’où le schéma **en deux étages** :\n1. un retriever rapide (BM25, dense ou hybride) récupère 50 à 200 candidats ;\n2. un cross-encoder les **reclasse** et ne garde que les meilleurs.\n\nCe carnet fait exactement cela avec le reranker `bge-reranker-v2-m3`.\n\n**ColBERT** (2020) propose un intermédiaire, l’**interaction tardive** (*late interaction*). Chaque document est encodé **hors ligne** en **un vecteur par token**. À la requête, chaque token de la question cherche son token le plus proche dans le document (*MaxSim*), et on additionne. On garde l’essentiel de la finesse du cross-encoder, avec des documents précalculés : ColBERT est environ **deux ordres de grandeur** plus rapide qu’un cross-encoder BERT. Le coût se déplace vers le **stockage**, un vecteur par token, que ColBERTv2 réduit par compression.",
+    "formalism_md": "**Cross-encoder** :\n$$s(q, d) = w^\\top\\, \\mathrm{BERT}\\big([\\mathrm{CLS}]\\ q\\ [\\mathrm{SEP}]\\ d\\big)_{[\\mathrm{CLS}]}$$\nentraîné en classification binaire (pertinent ou non) ou avec une perte listwise sur un positif et plusieurs négatifs. On le distille souvent depuis un modèle plus grand ou un LLM.\n\n**ColBERT** : la requête donne des vecteurs $q_1, \\dots, q_n$, le document des vecteurs $d_1, \\dots, d_m$ (normalisés, de dimension réduite, typiquement 128). Score **MaxSim** :\n$$s(q, d) = \\sum_{i=1}^{n} \\max_{j = 1, \\dots, m}\\ q_i^\\top d_j$$\n\n**Coûts comparés** pour $K$ candidats :\n| | Calcul hors ligne | Calcul à la requête | Stockage par document |\n|---|---|---|---|\n| Bi-encodeur | encoder $d$ | 1 encodage + $K$ produits scalaires | 1 vecteur |\n| ColBERT | encoder $d$ | 1 encodage + $K \\cdot n \\cdot m$ produits | $m$ vecteurs |\n| Cross-encoder | rien | $K$ passages complets dans le modèle | texte |\n\n**Métriques** : MRR@10 (inverse du rang du premier document pertinent), nDCG@10 (gain pondéré par le rang, avec des niveaux de pertinence).",
+    "example_md": "**MaxSim** avec une requête de 2 tokens et un document de 3 tokens. Similarités $q_i^\\top d_j$ :\n\n| | $d_1$ | $d_2$ | $d_3$ | max |\n|---|---|---|---|---|\n| $q_1$ « batterie » | **0,9** | 0,1 | 0,3 | 0,9 |\n| $q_2$ « durée » | 0,2 | **0,7** | 0,4 | 0,7 |\n\nScore : $0{,}9 + 0{,}7 = 1{,}6$. Chaque mot de la requête trouve « son » mot dans le document.\n\n**Effet du reranking** sur une requête « effets secondaires de l’ibuprofène chez l’enfant » :\n- le retriever met en tête un passage sur l’ibuprofène chez l’adulte (très proche en vecteur) ;\n- le cross-encoder, qui lit la question et le passage ensemble, remarque « adulte » contre « enfant » et le fait descendre.\n\n```python\nfrom sentence_transformers import CrossEncoder\n\nreranker = CrossEncoder(\"BAAI/bge-reranker-v2-m3\")\npairs = [(question, c.text) for c in candidates]          # 50 à 200 candidats\nscores = reranker.predict(pairs)\ntop = [c for _, c in sorted(zip(scores, candidates), key=lambda t: -t[0])][:8]\n```",
+    "pitfalls": [
+      "Appliquer un cross-encoder à tout le corpus : son coût est linéaire en nombre de documents ; on ne l’utilise que sur une liste courte.",
+      "Reclasser trop peu de candidats : le reranker ne peut pas remonter un document que le premier étage n’a pas récupéré.",
+      "Ignorer la longueur maximale du reranker : un passage tronqué perd l’information qui le rendait pertinent.",
+      "Sous-estimer le stockage de ColBERT : un vecteur par token peut multiplier la taille de l’index par 50 ou plus sans compression.",
+      "Mesurer la latence sur une seule requête : le coût du cross-encoder croît avec le nombre de candidats et la longueur des passages."
+    ],
+    "connections": [
+      { "id": "embeddings-retrieval", "why": "Le bi-encodeur fournit les candidats que le reranker reclasse." },
+      { "id": "bert-encoders", "why": "Cross-encoders et ColBERT sont construits sur des encodeurs de type BERT." },
+      { "id": "rag-basics", "why": "Le reranking choisit les passages qui entrent dans le prompt." },
+      { "id": "sparse-hybrid", "why": "La fusion hybride produit souvent la liste de candidats à reclasser." },
+      { "id": "advanced-rag", "why": "Le reranking est une brique de base des pipelines RAG avancés." },
+      { "id": "attention", "why": "Le cross-encoder tire sa finesse de l’attention entre tokens de la question et du document." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1901.04085",
+        "title": "Passage Re-ranking with BERT",
+        "year": 2019,
+        "why": "Le cross-encoder BERT presque double le MRR@10 de BM25 sur MS MARCO."
+      },
+      {
+        "arxiv_id": "2004.12832",
+        "title": "ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT",
+        "year": 2020,
+        "why": "L’interaction tardive : un vecteur par token et le score MaxSim."
+      },
+      {
+        "arxiv_id": "2112.01488",
+        "title": "ColBERTv2: Effective and Efficient Retrieval via Lightweight Late Interaction",
+        "year": 2021,
+        "why": "Compression résiduelle et distillation : ColBERT avec un index bien plus petit."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce qu’un cross-encoder ?", "back_md": "Un modèle qui lit la question et le document ensemble et prédit directement un score de pertinence." },
+    { "front_md": "Pourquoi le cross-encoder est-il plus précis qu’un bi-encodeur ?", "back_md": "L’attention relie chaque mot de la question à chaque mot du document." },
+    { "front_md": "Pourquoi ne peut-on pas utiliser un cross-encoder sur tout le corpus ?", "back_md": "Il faut un passage complet dans le modèle par paire question-document, rien n’est précalculable." },
+    { "front_md": "Principe de la recherche en deux étages ?", "back_md": "Un retriever rapide récupère des candidats, un reranker précis les reclasse." },
+    { "front_md": "Formule du score MaxSim de ColBERT ?", "back_md": "$\\sum_i \\max_j q_i^\\top d_j$." },
+    { "front_md": "Ce que ColBERT précalcule ?", "back_md": "Un vecteur par token de chaque document." },
+    { "front_md": "Principal coût de ColBERT ?", "back_md": "Le stockage : un vecteur par token au lieu d’un par document." },
+    { "front_md": "Qu’est-ce que le MRR@10 ?", "back_md": "La moyenne de l’inverse du rang du premier document pertinent, compté seulement s’il est dans les 10 premiers." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Tu as 2 millions de passages et une latence cible de 300 ms. Comment utiliser un cross-encoder ?",
+      "choices": [
+        "Sur tous les passages, en parallèle sur GPU",
+        "Sur les 100 meilleurs candidats d’un retriever rapide",
+        "À la place de l’index vectoriel",
+        "Pour encoder les passages hors ligne"
+      ],
+      "answer": 1,
+      "explanation_md": "Le cross-encoder ne se précalcule pas : on le réserve à une courte liste fournie par un premier étage rapide."
+    },
+    {
+      "question_md": "Avec ColBERT, une requête a 3 tokens dont les meilleures similarités dans un document valent 0,8, 0,5 et 0,6. Quel est le score ?",
+      "choices": [
+        "0,8",
+        "0,63",
+        "1,9",
+        "0,24"
+      ],
+      "answer": 2,
+      "explanation_md": "MaxSim additionne le maximum de chaque token de la requête : $0{,}8 + 0{,}5 + 0{,}6 = 1{,}9$."
+    },
+    {
+      "question_md": "Le reranker ne remonte jamais le bon document. Il n’apparaît pas parmi les 50 candidats. Que faire ?",
+      "choices": [
+        "Améliorer le premier étage ou augmenter le nombre de candidats",
+        "Utiliser un reranker plus grand",
+        "Diminuer le nombre de candidats",
+        "Changer la métrique d’évaluation"
+      ],
+      "answer": 0,
+      "explanation_md": "Un reranker ne fait que réordonner ce qu’on lui donne : le rappel est décidé au premier étage."
+    },
+    {
+      "question_md": "Qu’est-ce qui rend ColBERT plus rapide qu’un cross-encoder ?",
+      "choices": [
+        "Il utilise un modèle beaucoup plus petit",
+        "Il ignore la requête",
+        "Il ne lit que les titres",
+        "Les vecteurs des tokens des documents sont précalculés ; seule la requête est encodée en ligne"
+      ],
+      "answer": 3,
+      "explanation_md": "L’interaction entre question et document se limite à des produits scalaires entre vecteurs déjà calculés."
+    },
+    {
+      "question_md": "Quel système stocke le plus de données par document ?",
+      "choices": [
+        "Un bi-encodeur",
+        "ColBERT, sans compression",
+        "Un cross-encoder",
+        "BM25"
+      ],
+      "answer": 1,
+      "explanation_md": "ColBERT garde un vecteur par token ; un bi-encodeur un seul vecteur ; le cross-encoder ne stocke que le texte."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare bi-encodeur, ColBERT et cross-encoder en termes de qualité, de coût et d’usage.",
+      "rubric": [
+        "Bi-encodeur : un vecteur par document, très rapide, moins précis ; premier étage",
+        "Cross-encoder : lecture conjointe, le plus précis, rien de précalculable ; reranking d’une liste courte",
+        "ColBERT : un vecteur par token, MaxSim, compromis précision / vitesse, stockage élevé",
+        "Pipeline typique : premier étage rapide puis reranking"
+      ],
+      "model_answer_md": "Le bi-encodeur résume chaque document en un vecteur calculé sans connaître la question : la recherche se réduit à des produits scalaires dans un index, ce qui est très rapide, mais la compression perd des détails. Le cross-encoder lit la question et le document ensemble, avec une attention complète entre les deux : c’est le plus précis, mais il faut un passage dans le modèle par paire, donc on le réserve au reclassement de quelques dizaines à quelques centaines de candidats. ColBERT se place entre les deux : les documents sont encodés hors ligne en un vecteur par token, et chaque token de la question cherche son meilleur correspondant dans le document. On garde une grande partie de la finesse du cross-encoder avec des calculs précalculés, au prix d’un stockage beaucoup plus lourd. En pratique, on combine un premier étage rapide, bi-encodeur, lexical ou hybride, avec un reranker."
+    },
+    {
+      "question_md": "Pourquoi un cross-encoder repère-t-il des erreurs que la recherche dense manque ? Donne un exemple.",
+      "rubric": [
+        "Le bi-encodeur compresse le document indépendamment de la question",
+        "Les détails (négation, entité, date, contrainte) pèsent peu dans un vecteur global",
+        "Le cross-encoder compare mot à mot grâce à l’attention croisée",
+        "Exemple concret (adulte / enfant, année, négation)"
+      ],
+      "model_answer_md": "Un bi-encodeur doit résumer tout un passage en un seul vecteur, avant de connaître la question. Les détails comme une négation, une date, une population ou une entité précise y pèsent peu face au thème général : deux passages sur le même sujet ont des vecteurs très proches même s’ils diffèrent sur le point exact demandé. Le cross-encoder, lui, lit la question et le passage dans la même séquence, et son attention relie chaque mot de l’une à chaque mot de l’autre. Par exemple, pour « effets secondaires de l’ibuprofène chez l’enfant », la recherche dense peut placer en tête un passage sur l’adulte ; le cross-encoder voit le décalage entre « enfant » et « adulte » et le fait descendre. De même, il distingue « les résultats de 2023 » de ceux de 2021, ou « ne provoque pas » de « provoque »."
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "id": "embeddings-retrieval",
+  "domain": "retrieval",
+  "title": "Embeddings & recherche dense",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 14,
+  "summary": "Représenter textes et requêtes dans un même espace vectoriel.",
+  "sheet": {
+    "intuition_md": "La recherche par mots-clés échoue dès que la requête et le document n’emploient pas les mêmes mots : « voiture électrique » ne trouve pas « véhicule à batterie ». La **recherche dense** encode requêtes et documents en **vecteurs** (des *embeddings*) dans un même espace, de sorte que des textes de **sens proche** soient **proches géométriquement**. Chercher revient alors à trouver les vecteurs les plus proches de celui de la requête.\n\n**DPR** (*Dense Passage Retrieval*, 2020) a montré qu’un tel système, entraîné sur des paires question-passage, bat nettement BM25 pour la recherche de passages en questions-réponses. Son architecture, le **bi-encodeur**, est restée la norme :\n- un encodeur (type BERT) transforme la question en vecteur ;\n- un encodeur transforme chaque passage en vecteur, **une fois pour toutes**, hors ligne ;\n- le score est un **produit scalaire** (ou un cosinus) entre les deux.\n\nComme les passages sont encodés à l’avance, on peut chercher parmi des millions d’entre eux en quelques millisecondes avec un index ANN.\n\nL’entraînement est **contrastif** : rapprocher la question de son bon passage et l’éloigner des autres. Les autres passages du même batch servent de négatifs gratuits (*in-batch negatives*), et les **négatifs difficiles** (passages proches mais faux, par exemple trouvés par BM25) apprennent les distinctions fines.\n\nLes modèles récents comme **BGE-M3** (2024), utilisé par ce carnet, sont **multilingues** (plus de 100 langues), gèrent des documents jusqu’à **8 192 tokens** et produisent à la fois un vecteur dense, des poids lexicaux et des vecteurs par token.",
+    "formalism_md": "Deux encodeurs $E_Q$ et $E_P$ (souvent partagés) donnent les vecteurs $q = E_Q(\\text{question})$ et $p = E_P(\\text{passage})$. Score :\n$$s(q, p) = q^\\top p \\qquad \\text{ou} \\qquad \\cos(q, p) = \\frac{q^\\top p}{\\|q\\|\\,\\|p\\|}$$\n\n**Perte contrastive** (InfoNCE) pour une question, son passage positif $p^+$ et des négatifs $p^-_1, \\dots, p^-_n$ :\n$$\\mathcal{L} = -\\log \\frac{e^{s(q, p^+) / \\tau}}{e^{s(q, p^+) / \\tau} + \\sum_{j=1}^{n} e^{s(q, p^-_j) / \\tau}}$$\n\nAvec des négatifs *in-batch*, un batch de $B$ paires donne $B - 1$ négatifs par question sans calcul supplémentaire. DPR ajoute un négatif difficile par question, tiré de BM25.\n\nLe vecteur d’un texte est obtenu par le token `[CLS]` ou par la **moyenne** des représentations de ses tokens. Pour la similarité cosinus, on **normalise** les vecteurs : produit scalaire et cosinus deviennent alors identiques.\n\n**BGE-M3** est entraîné avec une **auto-distillation** : la combinaison de ses trois scores (dense, lexical, multi-vecteur) sert de professeur pour chacun d’eux.",
+    "example_md": "Vecteurs normalisés en 2 dimensions (en réalité 768 à 1 024) :\n\n| Texte | Vecteur | Cosinus avec la requête $(0{,}6;\\ 0{,}8)$ |\n|---|---|---|\n| « véhicule à batterie » | $(0{,}8;\\ 0{,}6)$ | $0{,}96$ |\n| « moteur thermique » | $(1;\\ 0)$ | $0{,}60$ |\n| « recette de crêpes » | $(-0{,}6;\\ 0{,}8)$ | $0{,}28$ |\n\nLa requête « voiture électrique » trouve d’abord « véhicule à batterie », sans aucun mot en commun.\n\n```python\nfrom sentence_transformers import SentenceTransformer\n\nmodel = SentenceTransformer(\"BAAI/bge-m3\")\ndocs = [\"Le véhicule à batterie se recharge la nuit.\",\n        \"Recette de crêpes bretonnes.\"]\nq = model.encode(\"voiture électrique\", normalize_embeddings=True)\nD = model.encode(docs, normalize_embeddings=True)\nprint(D @ q)        # cosinus : le premier document l'emporte\n```",
+    "pitfalls": [
+      "Comparer des vecteurs non normalisés avec un produit scalaire alors que le modèle a été entraîné pour le cosinus : les textes longs ou fréquents sont favorisés.",
+      "Oublier les préfixes ou instructions attendus par certains modèles (par exemple « query: » et « passage: ») : la qualité chute nettement.",
+      "Croire que la recherche dense bat toujours BM25 : sur les noms propres, les codes ou les termes rares hors domaine, la recherche lexicale reste souvent meilleure.",
+      "Changer de modèle d’embedding sans tout réindexer : les vecteurs de deux modèles ne sont pas comparables.",
+      "Encoder des documents plus longs que la fenêtre du modèle : la fin est tronquée silencieusement ; il faut découper en passages."
+    ],
+    "connections": [
+      { "id": "bert-encoders", "why": "Les encodeurs de type BERT produisent les représentations des requêtes et des passages." },
+      { "id": "contrastive-infonce", "why": "Les bi-encodeurs sont entraînés avec une perte InfoNCE." },
+      { "id": "sparse-hybrid", "why": "La recherche lexicale complète la recherche dense sur les termes rares." },
+      { "id": "ann-indexes", "why": "Les index ANN rendent la recherche dense rapide sur des millions de vecteurs." },
+      { "id": "rag-basics", "why": "La recherche dense est le premier étage d’un pipeline RAG." },
+      { "id": "reranking", "why": "Un cross-encoder reclasse les candidats du bi-encodeur." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2004.04906",
+        "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+        "year": 2020,
+        "why": "Le bi-encodeur DPR, avec négatifs in-batch et négatifs BM25, bat BM25 en questions-réponses."
+      },
+      {
+        "arxiv_id": "2402.03216",
+        "title": "M3-Embedding: Multi-Linguality, Multi-Functionality, Multi-Granularity Text Embeddings Through Self-Knowledge Distillation",
+        "year": 2024,
+        "why": "BGE-M3 : multilingue, jusqu’à 8 192 tokens, et trois modes de recherche dans un seul modèle."
+      },
+      {
+        "arxiv_id": "1908.10084",
+        "title": "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks",
+        "year": 2019,
+        "why": "Fine-tune BERT en réseau siamois pour obtenir des embeddings de phrases comparables par cosinus."
+      },
+      {
+        "arxiv_id": "2210.07316",
+        "title": "MTEB: Massive Text Embedding Benchmark",
+        "year": 2022,
+        "why": "Le benchmark de référence pour comparer les modèles d’embedding sur de nombreuses tâches."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce qu’un bi-encodeur ?", "back_md": "Deux encodeurs (souvent partagés) qui transforment séparément requête et document en vecteurs comparés par produit scalaire." },
+    { "front_md": "Pourquoi la recherche dense est-elle rapide malgré un modèle lourd ?", "back_md": "Les documents sont encodés une seule fois, hors ligne ; seule la requête est encodée à la volée." },
+    { "front_md": "Qu’est-ce qu’un négatif in-batch ?", "back_md": "Le passage positif d’une autre question du batch, utilisé comme négatif gratuit." },
+    { "front_md": "Qu’est-ce qu’un négatif difficile ?", "back_md": "Un passage proche de la requête mais qui ne contient pas la réponse, par exemple trouvé par BM25." },
+    { "front_md": "Quand produit scalaire et cosinus sont-ils identiques ?", "back_md": "Quand les vecteurs sont normalisés (norme 1)." },
+    { "front_md": "Trois propriétés de BGE-M3 ?", "back_md": "Multilingue, multi-fonction (dense, lexical, multi-vecteur), multi-granularité (jusqu’à 8 192 tokens)." },
+    { "front_md": "Point faible typique de la recherche dense ?", "back_md": "Les noms propres, codes et termes rares, où BM25 fait souvent mieux." },
+    { "front_md": "Que faut-il faire quand on change de modèle d’embedding ?", "back_md": "Réencoder et réindexer tout le corpus." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi un bi-encodeur peut-il chercher parmi des millions de documents en quelques millisecondes ?",
+      "choices": [
+        "Parce qu’il est plus petit qu’un cross-encoder",
+        "Parce que les vecteurs des documents sont calculés à l’avance et indexés",
+        "Parce qu’il ne lit que les titres",
+        "Parce qu’il utilise BM25 en interne"
+      ],
+      "answer": 1,
+      "explanation_md": "Seule la requête est encodée au moment de la recherche ; le reste est une recherche de plus proches voisins dans un index."
+    },
+    {
+      "question_md": "La requête « erreur ORA-01017 » ne trouve pas la page de documentation qui contient exactement ce code. Quelle est la meilleure correction ?",
+      "choices": [
+        "Augmenter la dimension des embeddings",
+        "Diminuer la température",
+        "Ajouter une recherche lexicale (BM25) et fusionner les résultats",
+        "Utiliser des passages plus longs"
+      ],
+      "answer": 2,
+      "explanation_md": "Les codes et identifiants rares sont mal représentés par les embeddings ; la recherche lexicale les retrouve exactement."
+    },
+    {
+      "question_md": "Dans un batch de 32 paires question-passage avec négatifs in-batch, combien de négatifs a chaque question ?",
+      "choices": [
+        "31",
+        "32",
+        "1",
+        "64"
+      ],
+      "answer": 0,
+      "explanation_md": "Les 31 passages positifs des autres questions servent de négatifs."
+    },
+    {
+      "question_md": "Tu remplaces ton modèle d’embedding par un modèle plus récent, mais tu gardes l’index existant. Que se passe-t-il ?",
+      "choices": [
+        "Les résultats s’améliorent immédiatement",
+        "Rien ne change",
+        "L’index se met à jour automatiquement",
+        "Les résultats deviennent incohérents : les requêtes et les documents ne sont plus dans le même espace"
+      ],
+      "answer": 3,
+      "explanation_md": "Chaque modèle a son propre espace vectoriel ; il faut réencoder tous les documents."
+    },
+    {
+      "question_md": "À quoi servent les négatifs difficiles dans l’entraînement de DPR ?",
+      "choices": [
+        "À accélérer l’entraînement",
+        "À apprendre à distinguer un passage qui ressemble à la question d’un passage qui y répond vraiment",
+        "À réduire la taille du modèle",
+        "À rendre le modèle multilingue"
+      ],
+      "answer": 1,
+      "explanation_md": "Les négatifs aléatoires sont trop faciles ; les négatifs proches forcent le modèle à apprendre des distinctions fines."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment fonctionne et comment s’entraîne un système de recherche dense de type DPR.",
+      "rubric": [
+        "Bi-encodeur : requête et passages encodés séparément, score par produit scalaire",
+        "Passages encodés hors ligne et indexés ; seule la requête est encodée en ligne",
+        "Perte contrastive : positif contre négatifs",
+        "Négatifs in-batch et négatifs difficiles (BM25)"
+      ],
+      "model_answer_md": "Un système de type DPR utilise deux encodeurs de type BERT : l’un transforme la question en vecteur, l’autre chaque passage. Le score de pertinence est le produit scalaire entre les deux vecteurs. Comme les passages sont encodés indépendamment de la question, on les encode une seule fois, hors ligne, et on les range dans un index de plus proches voisins ; au moment de la recherche, on n’encode que la question. L’entraînement est contrastif : pour chaque question, on maximise le score de son bon passage par rapport à celui de passages négatifs, avec une perte de type softmax. Les passages positifs des autres questions du batch servent de négatifs gratuits, et on ajoute des négatifs difficiles, proches de la question mais faux, par exemple trouvés par BM25, pour apprendre des distinctions fines."
+    },
+    {
+      "question_md": "Compare recherche dense et recherche lexicale : forces, faiblesses, et pourquoi on les combine souvent.",
+      "rubric": [
+        "Dense : capte le sens et les synonymes, multilingue, mais faible sur les termes rares et exacts",
+        "Lexicale (BM25) : exacte sur les mots rares, noms, codes ; ne gère pas les reformulations",
+        "Dense nécessite un entraînement et généralise moins bien hors domaine",
+        "Combinaison (hybride, fusion RRF) : les erreurs des deux sont complémentaires"
+      ],
+      "model_answer_md": "La recherche dense compare des vecteurs de sens : elle retrouve des documents qui disent la même chose avec d’autres mots, gère les paraphrases et même d’autres langues avec un modèle multilingue. Elle peine en revanche sur les termes rares ou exacts, comme les noms propres, les codes d’erreur ou les identifiants, et sa qualité peut chuter sur un domaine éloigné de ses données d’entraînement. La recherche lexicale comme BM25 fait l’inverse : elle retrouve exactement les mots rares et généralise bien d’un domaine à l’autre, mais elle ne comprend pas les reformulations. Leurs erreurs sont complémentaires, c’est pourquoi on combine souvent les deux en recherche hybride, en fusionnant les classements, par exemple avec la fusion RRF, comme le fait ce carnet."
+    }
+  ]
+}

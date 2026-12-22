@@ -1,0 +1,137 @@
+{
+  "id": "long-context-vs-rag",
+  "domain": "retrieval",
+  "title": "Long contexte vs RAG",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 14,
+  "summary": "Quand mettre tout dans le contexte, quand récupérer — et « lost in the middle ».",
+  "sheet": {
+    "intuition_md": "Les fenêtres de contexte sont passées de 2 000 tokens (GPT-3) à des centaines de milliers, voire des millions. Pourquoi alors s’embêter à récupérer des passages ? Pourquoi ne pas **tout mettre dans le prompt** ?\n\nParce qu’un long contexte n’est **ni gratuit ni parfaitement utilisé**.\n\n**« Lost in the middle »** (Liu et al., 2023) : on donne à un modèle 20 documents dont un seul contient la réponse, en faisant varier sa position. La performance suit une **courbe en U** : excellente quand le bon document est au **début** ou à la **fin**, nettement moins bonne quand il est **au milieu**, parfois même inférieure à la performance **sans aucun document**. Les modèles récents ont beaucoup progressé sur les tests simples d’aiguille dans une botte de foin, mais des benchmarks plus exigeants comme **RULER** montrent que la **longueur effective** reste souvent bien inférieure à la longueur annoncée, surtout pour raisonner sur plusieurs informations dispersées.\n\nLe **coût** compte aussi : chaque requête à 500 000 tokens se paie en latence, en argent et en mémoire (le cache KV grossit linéairement avec la longueur).\n\nLa règle pratique :\n- **long contexte** quand le corpus est **petit et utilisé en entier** : un contrat, un dépôt de code, un livre, une question qui demande une vue globale d’un document ;\n- **RAG** quand le corpus est **grand ou change souvent**, quand il faut **citer**, filtrer par droits d’accès, ou servir beaucoup de requêtes à faible coût ;\n- **les deux** : récupérer plus largement grâce au long contexte, et placer les passages les plus pertinents **au début ou à la fin**.",
+    "formalism_md": "**Coût mémoire du cache KV** par token :\n$$\\text{octets/token} = 2 \\times n_{\\mathrm{couches}} \\times n_{\\mathrm{têtes\\ KV}} \\times d_{\\mathrm{tête}} \\times \\text{octets par valeur}$$\nIl croît **linéairement** avec la longueur du contexte et le nombre de requêtes simultanées.\n\n**Coût de calcul** : le préremplissage (*prefill*) d’un contexte de $n$ tokens coûte environ $2 N_{\\mathrm{params}}\\, n$ FLOPs pour les couches denses, plus un terme d’attention en $O(n^2 d)$ qui domine aux très grandes longueurs. Chaque token généré ensuite doit lire tout le cache.\n\n**Mise en cache du préfixe** (*prompt caching*) : si le même long document sert à de nombreuses questions, son cache KV peut être calculé une fois et réutilisé, ce qui réduit fortement le coût marginal du long contexte.\n\n**Mesurer l’usage du contexte** :\n- *needle in a haystack* : retrouver une phrase insérée à une profondeur variable (test facile, souvent saturé) ;\n- **RULER** : recherche multi-aiguilles, traçage de variables, agrégation ; la longueur effective est celle où la performance reste au-dessus d’un seuil ;\n- courbe de précision selon la **position** de l’information pertinente (courbe en U).",
+    "example_md": "**Mémoire du cache KV** pour un modèle de type Llama 3 8B (32 couches, 8 têtes KV, dimension 128, bf16) :\n$$2 \\times 32 \\times 8 \\times 128 \\times 2 = 131\\,072 \\text{ octets} = 128 \\text{ Kio par token}$$\nPour un contexte de 128 000 tokens (131 072 exactement) : **16 Gio** de cache, pour **une seule** requête, en plus des 16 Go de poids.\n\n**Comparaison** pour une question sur une base de 2 000 documents de 500 tokens (1 million de tokens) :\n\n| Approche | Tokens envoyés au modèle |\n|---|---|\n| Tout le corpus en contexte | ≈ 1 000 000 |\n| RAG avec 5 passages | ≈ 2 500 |\n\nSoit environ **400 fois moins** de tokens par requête avec le RAG.\n\n**Ordonner les passages** pour limiter l’effet « lost in the middle » :\n```python\ndef order_for_context(passages):            # triés du plus au moins pertinent\n    head, tail = passages[0::2], passages[1::2]\n    return head + tail[::-1]                 # les meilleurs aux deux extrémités\n```",
+    "pitfalls": [
+      "Se fier à la longueur de contexte annoncée : la longueur effective, pour un raisonnement sur plusieurs informations, est souvent bien plus courte.",
+      "Juger un modèle sur le seul test de l’aiguille dans une botte de foin : retrouver une phrase n’est pas raisonner sur un long document.",
+      "Placer l’information clé au milieu d’un long prompt : elle a plus de chances d’être ignorée.",
+      "Oublier le coût par requête : un long contexte multiplie latence et facture, sauf si le préfixe est mis en cache.",
+      "Opposer les deux approches : un long contexte permet de récupérer plus de passages, ce qui rend le RAG plus tolérant aux erreurs de classement."
+    ],
+    "connections": [
+      { "id": "rag-basics", "why": "Le RAG est l’alternative au tout-en-contexte pour les grands corpus." },
+      { "id": "kv-cache", "why": "Le cache KV fixe le coût mémoire des longs contextes." },
+      { "id": "positional-encodings", "why": "L’extension du contexte repose sur l’adaptation des encodages positionnels comme RoPE." },
+      { "id": "efficient-attention", "why": "Les attentions efficaces rendent les longs contextes calculables." },
+      { "id": "advanced-rag", "why": "Les questions globales poussent vers le long contexte ou GraphRAG." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2307.03172",
+        "title": "Lost in the Middle: How Language Models Use Long Contexts",
+        "year": 2023,
+        "why": "La courbe en U : l’information au milieu du contexte est la moins bien utilisée."
+      },
+      {
+        "arxiv_id": "2404.06654",
+        "title": "RULER: What's the Real Context Size of Your Long-Context Language Models?",
+        "year": 2024,
+        "why": "Mesure la longueur de contexte effective, souvent bien inférieure à la longueur annoncée."
+      },
+      {
+        "arxiv_id": "2310.03025",
+        "title": "Retrieval meets Long Context Large Language Models",
+        "year": 2023,
+        "why": "La récupération améliore les modèles à court comme à long contexte ; les deux se combinent."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que l’effet « lost in the middle » ?", "back_md": "Les modèles utilisent mieux l’information au début et à la fin du contexte qu’au milieu (courbe en U)." },
+    { "front_md": "Qu’est-ce que la longueur de contexte effective ?", "back_md": "La longueur jusqu’à laquelle le modèle reste performant sur des tâches exigeantes, souvent inférieure à la longueur annoncée." },
+    { "front_md": "Pourquoi le test de l’aiguille dans une botte de foin ne suffit-il pas ?", "back_md": "Retrouver une phrase isolée est facile ; raisonner sur plusieurs informations dispersées l’est beaucoup moins." },
+    { "front_md": "Comment le cache KV évolue-t-il avec la longueur du contexte ?", "back_md": "Linéairement, et pour chaque requête simultanée." },
+    { "front_md": "Quand préférer le long contexte ?", "back_md": "Corpus petit utilisé en entier, besoin d’une vue globale d’un document (contrat, code, livre)." },
+    { "front_md": "Quand préférer le RAG ?", "back_md": "Grand corpus ou qui change souvent, besoin de citations ou de contrôle d’accès, coût par requête à limiter." },
+    { "front_md": "Comment ordonner des passages dans un long prompt ?", "back_md": "Placer les plus pertinents au début et à la fin." },
+    { "front_md": "Qu’est-ce que la mise en cache du préfixe ?", "back_md": "Réutiliser le cache KV d’un long préfixe commun à plusieurs requêtes pour ne pas le recalculer." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans l’expérience « lost in the middle », où le bon document donne-t-il les moins bons résultats ?",
+      "choices": [
+        "En première position",
+        "En dernière position",
+        "Au milieu de la liste",
+        "La position n’a aucun effet"
+      ],
+      "answer": 2,
+      "explanation_md": "La performance suit une courbe en U : meilleure aux extrémités, plus faible au milieu."
+    },
+    {
+      "question_md": "Tu dois répondre à des milliers de questions par jour sur une base documentaire de 50 millions de tokens mise à jour quotidiennement. Quelle approche ?",
+      "choices": [
+        "RAG, éventuellement avec un contexte assez long pour beaucoup de passages",
+        "Tout mettre dans le contexte à chaque requête",
+        "Fine-tuner chaque jour",
+        "Aucune ne convient"
+      ],
+      "answer": 0,
+      "explanation_md": "Le corpus dépasse les fenêtres et change souvent ; le coût par requête serait énorme en tout-en-contexte."
+    },
+    {
+      "question_md": "Un avocat veut trouver les incohérences entre les clauses d’un contrat de 80 pages. Quelle approche est la plus adaptée ?",
+      "choices": [
+        "Un RAG avec 3 passages",
+        "Une recherche BM25",
+        "Un reranker",
+        "Le contrat entier en contexte"
+      ],
+      "answer": 3,
+      "explanation_md": "La tâche demande de comparer des passages dispersés dans un document de taille raisonnable : le long contexte s’y prête mieux qu’une récupération partielle."
+    },
+    {
+      "question_md": "Pourquoi un modèle annoncé à 128 000 tokens peut-il échouer sur une tâche à 64 000 tokens ?",
+      "choices": [
+        "Parce que le tokenizer est différent",
+        "Parce que sa longueur effective pour des tâches complexes est inférieure à la longueur annoncée",
+        "Parce que le cache KV est désactivé",
+        "Parce que la température est trop basse"
+      ],
+      "answer": 1,
+      "explanation_md": "Des benchmarks comme RULER montrent que beaucoup de modèles se dégradent bien avant leur limite nominale."
+    },
+    {
+      "question_md": "Le même manuel de 200 000 tokens sert à répondre à de nombreuses questions. Quelle optimisation rend le long contexte bien moins coûteux ?",
+      "choices": [
+        "Augmenter la température",
+        "Réduire la taille du modèle",
+        "Mettre en cache le préfixe (cache KV du manuel)",
+        "Découper le manuel en mots"
+      ],
+      "answer": 2,
+      "explanation_md": "Le cache KV du manuel est calculé une fois et réutilisé ; seul le coût de la question et de la réponse reste par requête."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Un collègue affirme : « avec des contextes d’un million de tokens, le RAG est mort ». Que lui réponds-tu ?",
+      "rubric": [
+        "Coût et latence par requête proportionnels au contexte ; cache KV linéaire",
+        "Usage imparfait du contexte : lost in the middle, longueur effective (RULER)",
+        "Corpus trop grands ou changeants, besoin de citations et de contrôle d’accès",
+        "Complémentarité : long contexte pour petits corpus et vues globales, combinaison avec la récupération"
+      ],
+      "model_answer_md": "Les longs contextes changent beaucoup de choses, mais ils ne remplacent pas le RAG. D’abord, le coût : chaque requête paie tous les tokens du contexte en calcul, en latence et en mémoire, le cache KV grossissant linéairement ; un RAG qui envoie quelques milliers de tokens est des centaines de fois moins cher. Ensuite, les modèles n’utilisent pas parfaitement leur contexte : l’information au milieu est moins bien exploitée, et la longueur effective pour raisonner sur plusieurs informations reste souvent inférieure à la longueur annoncée. Enfin, beaucoup de corpus dépassent toute fenêtre ou changent en permanence, et le RAG apporte des citations et un contrôle d’accès par document. En revanche, pour un contrat, un dépôt de code ou un livre utilisé en entier, le long contexte est souvent préférable. Le plus efficace est souvent de combiner : récupérer plus largement grâce au long contexte, et ordonner les passages intelligemment."
+    },
+    {
+      "question_md": "Comment construirais-tu un prompt long qui limite l’effet « lost in the middle » ?",
+      "rubric": [
+        "Réduire le bruit : filtrer et reclasser plutôt que tout inclure",
+        "Placer les éléments les plus importants au début et à la fin ; question à la fin (et éventuellement au début)",
+        "Structurer : documents numérotés, titres, balises",
+        "Demander d’extraire les citations pertinentes avant de répondre ; évaluer selon la position"
+      ],
+      "model_answer_md": "D’abord, je n’inclurais que ce qui est utile : un reranking ou un filtrage réduit le nombre de documents et donc le milieu où l’information se perd. Ensuite, j’ordonnerais les documents pour placer les plus pertinents aux extrémités, en alternant les meilleurs au début et à la fin, et je mettrais la question à la fin, éventuellement aussi au début, pour que le modèle lise les documents en sachant ce qu’il cherche. Je structurerais le contenu avec des documents numérotés, des titres et des balises pour faciliter le repérage. Je demanderais aussi au modèle de commencer par citer les passages pertinents avant de répondre, ce qui l’oblige à parcourir le contexte. Enfin, je vérifierais sur un jeu de test que la qualité ne dépend pas trop de la position de l’information."
+    }
+  ]
+}

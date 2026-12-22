@@ -1,0 +1,139 @@
+{
+  "id": "rag-basics",
+  "domain": "retrieval",
+  "title": "Retrieval-Augmented Generation",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 14,
+  "summary": "Récupérer des passages puis générer une réponse ancrée et citée.",
+  "sheet": {
+    "intuition_md": "Un LLM ne connaît que ce qu’il a vu au pré-entraînement : rien d’après sa date de coupure, rien de vos documents privés, et ses souvenirs des faits rares sont flous, d’où les hallucinations. La **génération augmentée par récupération** (*RAG*) lui donne un **livre ouvert** : avant de répondre, on **cherche** les passages pertinents dans une base de documents et on les **place dans le prompt**.\n\nLe terme vient de **Lewis et al. (2020)**, qui combinent un retriever dense (DPR) et un générateur (BART) entraînés ensemble. Aujourd’hui, le RAG désigne surtout un pipeline sans entraînement :\n1. **Découper** les documents en passages (*chunks*) de quelques centaines de tokens.\n2. **Indexer** ces passages (embeddings dans un index vectoriel, souvent aussi un index lexical).\n3. À chaque question, **récupérer** les $k$ passages les plus pertinents.\n4. **Générer** une réponse à partir de ces passages, en **citant** ses sources.\n\nAvantages :\n- des connaissances **à jour** sans réentraîner : il suffit de mettre l’index à jour ;\n- des réponses **vérifiables** grâce aux citations ;\n- moins d’hallucinations sur les faits ;\n- un contrôle d’accès naturel : on ne récupère que les documents autorisés.\n\nC’est exactement ce que fait le mode recherche de ce carnet : les articles arXiv récents sont découpés, indexés en hybride (dense et BM25), reclassés, puis un LLM rédige une réponse citée.\n\nLa qualité dépend d’abord de la **récupération** : si le bon passage n’est pas récupéré, le meilleur générateur ne peut rien faire.",
+    "formalism_md": "Dans l’article original, le document récupéré $z$ est une **variable latente** sur laquelle on marginalise.\n\n**RAG-Sequence** : le même document sert pour toute la réponse :\n$$p(y \\mid x) \\approx \\sum_{z \\in \\mathrm{top}\\text{-}k(x)} p_\\eta(z \\mid x)\\, \\prod_{i} p_\\theta(y_i \\mid x, z, y_{<i})$$\n\n**RAG-Token** : chaque token peut s’appuyer sur un document différent :\n$$p(y \\mid x) \\approx \\prod_{i} \\sum_{z \\in \\mathrm{top}\\text{-}k(x)} p_\\eta(z \\mid x)\\, p_\\theta(y_i \\mid x, z, y_{<i})$$\n\noù $p_\\eta(z \\mid x) \\propto \\exp(d(z)^\\top q(x))$ vient du retriever DPR. L’encodeur de requêtes et le générateur sont entraînés ensemble ; l’encodeur de documents reste fixe pour ne pas avoir à réindexer.\n\n**RAG moderne** (sans entraînement) : on concatène simplement les passages dans le prompt,\n$$y \\sim p_{\\mathrm{LLM}}\\big(\\cdot \\mid \\text{instructions},\\ z_1, \\dots, z_k,\\ x\\big)$$\n\nOn évalue séparément :\n- la **récupération** : rappel@k (le bon passage est-il dans les $k$ premiers ?), MRR, nDCG ;\n- la **génération** : fidélité aux passages (*faithfulness*), pertinence de la réponse, exactitude des citations.",
+    "example_md": "Un prompt RAG minimal :\n\n```text\nRéponds à la question en t'appuyant uniquement sur les extraits.\nCite chaque affirmation avec [n]. Si les extraits ne suffisent pas,\ndis-le.\n\n[1] (arXiv 2305.18290) DPO optimise directement les préférences\n    avec une perte de classification, sans modèle de récompense...\n[2] (arXiv 2203.02155) InstructGPT entraîne un modèle de récompense\n    puis optimise la politique avec PPO...\n\nQuestion : Quelle est la différence entre DPO et le RLHF classique ?\n```\n\nRéponse attendue : « Le RLHF classique entraîne un modèle de récompense puis optimise la politique par PPO [2], alors que DPO optimise directement les préférences avec une perte de classification [1]. »\n\n```python\ndef answer(question: str, k: int = 5) -> str:\n    passages = retriever.search(question, k=k)          # hybride + rerank\n    context = \"\\n\\n\".join(f\"[{i+1}] {p.text}\" for i, p in enumerate(passages))\n    return llm.generate(PROMPT.format(context=context, question=question))\n```",
+    "pitfalls": [
+      "Négliger le découpage : des passages trop courts perdent le contexte, trop longs diluent la pertinence ; couper au milieu d’un tableau ou d’une phrase dégrade tout le reste.",
+      "Évaluer seulement la réponse finale : il faut mesurer séparément le rappel de la récupération pour savoir où est le problème.",
+      "Ne pas autoriser le modèle à dire « je ne sais pas » : faute de bon passage, il invente une réponse plausible.",
+      "Faire confiance aux citations sans les vérifier : un modèle peut citer un passage qui ne soutient pas l’affirmation.",
+      "Mettre trop de passages dans le prompt : le bruit augmente et l’information au milieu du contexte est moins bien utilisée."
+    ],
+    "connections": [
+      { "id": "embeddings-retrieval", "why": "La recherche dense est le premier étage du pipeline." },
+      { "id": "sparse-hybrid", "why": "La recherche hybride améliore le rappel de la récupération." },
+      { "id": "reranking", "why": "Un reranker sélectionne les meilleurs passages à mettre dans le prompt." },
+      { "id": "advanced-rag", "why": "Réécriture de requêtes, Self-RAG et GraphRAG dépassent le pipeline naïf." },
+      { "id": "long-context-vs-rag", "why": "Les longs contextes sont une alternative, ou un complément, à la récupération." },
+      { "id": "hallucination", "why": "Le RAG est l’un des principaux moyens de réduire les hallucinations factuelles." },
+      { "id": "tool-use", "why": "Un moteur de recherche est l’outil le plus courant d’un agent." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2005.11401",
+        "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+        "year": 2020,
+        "why": "Introduit le RAG : retriever DPR et générateur BART entraînés ensemble."
+      },
+      {
+        "arxiv_id": "2002.08909",
+        "title": "REALM: Retrieval-Augmented Language Model Pre-Training",
+        "year": 2020,
+        "why": "Intègre la récupération dès le pré-entraînement d’un modèle de langage masqué."
+      },
+      {
+        "arxiv_id": "2007.01282",
+        "title": "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+        "year": 2020,
+        "why": "Fusion-in-Decoder : encoder chaque passage séparément et fusionner dans le décodeur."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les quatre étapes d’un pipeline RAG ?", "back_md": "Découper, indexer, récupérer les passages pertinents, générer une réponse citée." },
+    { "front_md": "Trois avantages du RAG sur un LLM seul ?", "back_md": "Connaissances à jour sans réentraîner, réponses vérifiables par citations, moins d’hallucinations factuelles." },
+    { "front_md": "Différence entre RAG-Sequence et RAG-Token ?", "back_md": "RAG-Sequence utilise le même document pour toute la réponse ; RAG-Token peut changer de document à chaque token." },
+    { "front_md": "Dans l’article RAG original, quelle partie du retriever reste fixe ?", "back_md": "L’encodeur de documents, pour éviter de réindexer pendant l’entraînement." },
+    { "front_md": "Quel est le principal goulot d’étranglement d’un RAG ?", "back_md": "La récupération : sans le bon passage, le générateur ne peut pas répondre correctement." },
+    { "front_md": "Qu’est-ce que la fidélité (faithfulness) d’une réponse RAG ?", "back_md": "Le fait que chaque affirmation soit effectivement soutenue par les passages fournis." },
+    { "front_md": "Comment mettre à jour les connaissances d’un système RAG ?", "back_md": "En ajoutant ou modifiant des documents dans l’index, sans toucher au modèle." },
+    { "front_md": "Pourquoi autoriser le modèle à répondre « je ne sais pas » ?", "back_md": "Pour éviter qu’il invente une réponse quand les passages ne contiennent pas l’information." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Ton assistant RAG répond faux. Le bon passage n’apparaît pas dans les 20 premiers résultats. Où agir en priorité ?",
+      "choices": [
+        "Changer de LLM",
+        "Améliorer la récupération : découpage, recherche hybride, réécriture de requête",
+        "Augmenter la température",
+        "Allonger le prompt système"
+      ],
+      "answer": 1,
+      "explanation_md": "Le générateur ne peut pas utiliser une information qu’il ne voit pas : le problème est en amont."
+    },
+    {
+      "question_md": "Quel avantage le RAG a-t-il sur le fine-tuning pour intégrer des documents qui changent chaque semaine ?",
+      "choices": [
+        "Il est toujours plus précis",
+        "Il ne demande pas de GPU",
+        "Il suffit de mettre à jour l’index, sans réentraîner, et les réponses sont citées",
+        "Il ne nécessite aucun découpage"
+      ],
+      "answer": 2,
+      "explanation_md": "L’index se met à jour en minutes, et les citations permettent de vérifier d’où vient l’information."
+    },
+    {
+      "question_md": "Dans RAG-Sequence, comment combine-t-on plusieurs documents récupérés ?",
+      "choices": [
+        "On marginalise : somme sur les documents de $p(z \\mid x)$ fois la probabilité de la réponse sachant ce document",
+        "On garde uniquement le premier document",
+        "On concatène tous les documents dans l’encodeur",
+        "On vote à la majorité"
+      ],
+      "answer": 0,
+      "explanation_md": "Le document est traité comme une variable latente, pondérée par le score du retriever."
+    },
+    {
+      "question_md": "La réponse cite [2] pour une affirmation que le passage [2] ne contient pas. Quel aspect est défaillant ?",
+      "choices": [
+        "Le rappel de la récupération",
+        "La latence",
+        "La taille de l’index",
+        "La fidélité et l’exactitude des citations"
+      ],
+      "answer": 3,
+      "explanation_md": "Le bon passage peut être présent ; c’est la génération qui affirme quelque chose de non soutenu."
+    },
+    {
+      "question_md": "Pourquoi ne pas simplement mettre 100 passages dans le prompt pour être sûr d’avoir le bon ?",
+      "choices": [
+        "Parce que c’est interdit par l’API",
+        "Parce que le modèle ne lit que le premier passage",
+        "Parce que le bruit, le coût et la latence augmentent, et l’information au milieu du contexte est moins bien exploitée",
+        "Parce que les citations deviennent impossibles"
+      ],
+      "answer": 2,
+      "explanation_md": "Plus de contexte n’est pas gratuit : les passages non pertinents distraient le modèle, et les LLM utilisent moins bien le milieu de longs contextes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris un pipeline RAG complet, de l’ingestion des documents à la réponse citée, et les choix importants à chaque étape.",
+      "rubric": [
+        "Ingestion : extraction du texte et découpage en passages (taille, chevauchement, structure)",
+        "Indexation : embeddings dans un index vectoriel, éventuellement index lexical",
+        "Récupération : top-k, éventuellement hybride et reranking",
+        "Génération : prompt avec passages numérotés, consigne de citation et de refus ; évaluation séparée récupération / génération"
+      ],
+      "model_answer_md": "On commence par extraire le texte des documents, en gardant si possible leur structure (titres, sections), puis on les découpe en passages de quelques centaines de tokens, avec un léger chevauchement et en évitant de couper au milieu d’un tableau ou d’une phrase. Chaque passage est encodé par un modèle d’embedding et rangé dans un index vectoriel ; on ajoute souvent un index lexical de type BM25 pour les termes rares. À chaque question, on récupère quelques dizaines de candidats, on fusionne les résultats dense et lexical, puis un reranker sélectionne les cinq à dix meilleurs. On les place dans un prompt, numérotés et accompagnés de leur source, avec la consigne de citer chaque affirmation et de dire quand l’information manque. Enfin, on évalue séparément la récupération (le bon passage est-il récupéré ?) et la génération (la réponse est-elle fidèle aux passages, les citations sont-elles exactes ?)."
+    },
+    {
+      "question_md": "Quand préférer le RAG au fine-tuning, et quand l’inverse ?",
+      "rubric": [
+        "RAG : connaissances qui changent, besoin de citations, données privées avec contrôle d’accès",
+        "Fine-tuning : apprendre un format, un style, une compétence ou un vocabulaire de domaine",
+        "Le fine-tuning apprend mal les faits nouveaux et augmente les hallucinations",
+        "Les deux se combinent (modèle fine-tuné pour mieux utiliser les passages)"
+      ],
+      "model_answer_md": "Le RAG est le bon choix quand il s’agit de connaissances : des faits qui changent souvent, une base documentaire privée, un besoin de citer ses sources ou de restreindre l’accès selon l’utilisateur. Mettre à jour l’index suffit, et chaque affirmation peut être vérifiée. Le fine-tuning convient mieux pour changer un comportement : adopter un format de sortie, un ton, une compétence particulière ou se familiariser avec le vocabulaire d’un domaine. Il est en revanche peu fiable pour apprendre des faits nouveaux, ce qui tend même à augmenter les hallucinations. Les deux se combinent souvent : on fine-tune un modèle pour qu’il utilise mieux les passages fournis, cite correctement et refuse de répondre quand l’information manque, et on lui fournit les connaissances par RAG."
+    }
+  ]
+}

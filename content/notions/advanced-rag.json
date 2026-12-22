@@ -1,0 +1,145 @@
+{
+  "id": "advanced-rag",
+  "domain": "retrieval",
+  "title": "RAG avancé",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Réécriture de requêtes, Self-RAG, GraphRAG — au-delà du pipeline naïf.",
+  "sheet": {
+    "intuition_md": "Le RAG « naïf » récupère une fois, avec la question brute, et génère. Il échoue de façon prévisible :\n- la question est **mal formulée** pour la recherche (trop courte, ambiguë, conversationnelle) ;\n- elle demande **plusieurs informations** qui ne sont pas dans un même passage ;\n- les passages récupérés sont **hors sujet**, et le modèle s’en sert quand même ;\n- la question est **globale** (« quels sont les grands thèmes de ce corpus ? ») : aucun passage isolé n’y répond.\n\nChaque famille de techniques répond à un de ces problèmes.\n\n**Agir sur la requête.** Réécrire la question en requête de recherche, la **décomposer** en sous-questions, générer plusieurs variantes (*multi-query*), ou même rédiger une **réponse hypothétique** et chercher les passages qui lui ressemblent (*HyDE*).\n\n**Décider quand et quoi récupérer.** **Self-RAG** (2023) entraîne le modèle à émettre des **jetons de réflexion** : faut-il récupérer ? Ce passage est-il pertinent ? Ma phrase est-elle soutenue par le passage ? Ma réponse est-elle utile ? Le modèle récupère à la demande et critique ses propres sorties. **CRAG** évalue les passages et relance une recherche si leur qualité est mauvaise.\n\n**Structurer le corpus.** **GraphRAG** (Microsoft, 2024) fait extraire par un LLM les **entités et relations** de tout le corpus, construit un graphe, le découpe en **communautés** et fait résumer chaque communauté. Une question globale est traitée en **map-reduce** sur ces résumés. C’est coûteux à l’indexation, mais nettement meilleur pour les questions de synthèse.\n\n**Boucler.** Le RAG **agentique** laisse un agent chercher, lire, reformuler et chercher à nouveau, jusqu’à disposer de quoi répondre.",
+    "formalism_md": "**HyDE** : au lieu d’encoder la question $x$, on génère un document hypothétique $\\tilde{d} \\sim p_{\\mathrm{LLM}}(\\cdot \\mid x)$ et on cherche avec son embedding :\n$$\\mathrm{top}\\text{-}k\\ \\text{selon}\\ \\mathrm{sim}\\big(E(\\tilde{d}), E(d)\\big)$$\n(en pratique, on moyenne les embeddings de plusieurs $\\tilde{d}$, éventuellement avec celui de $x$). L’idée : une fausse réponse ressemble davantage à un vrai document qu’une question.\n\n**Self-RAG** : le vocabulaire est étendu avec des jetons de réflexion, appris par distillation d’annotations produites par un modèle critique :\n- `Retrieve` ∈ {oui, non, continuer} ;\n- `IsRel` : le passage est-il pertinent ?\n- `IsSup` : la phrase est-elle entièrement, partiellement ou pas soutenue ?\n- `IsUse` : utilité de la réponse, de 1 à 5.\n\nÀ l’inférence, les segments candidats sont classés par une combinaison de leur vraisemblance et des probabilités de ces jetons, avec des poids réglables (par exemple, privilégier la fidélité).\n\n**GraphRAG** :\n1. découper le corpus, extraire entités, relations et affirmations avec un LLM ;\n2. construire le graphe et le partitionner en communautés hiérarchiques (algorithme de Leiden) ;\n3. résumer chaque communauté ;\n4. requête globale : chaque résumé produit une réponse partielle notée (*map*), puis les meilleures sont fusionnées (*reduce*).",
+    "example_md": "**Décomposition** d’une question multi-sauts :\n```text\nQuestion : Le premier auteur de l'article sur DPO a-t-il aussi\n           travaillé sur les modèles de diffusion ?\n\nSous-question 1 : Qui est le premier auteur de l'article DPO ?\n  → recherche → « Rafailov et al., 2023 »\nSous-question 2 : Rafailov a-t-il publié sur la diffusion ?\n  → recherche ciblée sur ce nom\nSynthèse : réponse à partir des deux résultats\n```\nAucune recherche unique avec la question brute n’aurait trouvé les deux informations.\n\n**HyDE** :\n```text\nQuestion       : pourquoi mon modèle oublie-t-il après le fine-tuning ?\nRéponse fictive: « Le fine-tuning sur une tâche étroite provoque l'oubli\n                 catastrophique : les poids s'éloignent de ceux du\n                 pré-entraînement… »\n→ on cherche avec l'embedding de ce texte, plus proche du vocabulaire\n  des articles (« oubli catastrophique ») que la question.\n```\n\n**Question globale** : « Quels sont les grands thèmes des articles de cette semaine ? » Un RAG classique récupère quelques passages au hasard du thème ; GraphRAG agrège les résumés de toutes les communautés.",
+    "pitfalls": [
+      "Empiler les techniques sans mesurer : chaque étape (réécriture, multi-query, critique) ajoute latence et coût, et peut dégrader les résultats.",
+      "Utiliser HyDE sur des sujets que le LLM ignore : la réponse hypothétique fausse oriente la recherche dans la mauvaise direction.",
+      "Lancer GraphRAG sur un corpus qui change tous les jours : l’extraction d’entités et les résumés coûtent cher à recalculer.",
+      "Laisser un agent chercher sans limite : boucles, coûts qui explosent ; il faut un budget d’étapes et un critère d’arrêt.",
+      "Oublier l’historique de conversation : une question de suivi (« et pour les enfants ? ») doit être réécrite en question autonome avant la recherche."
+    ],
+    "connections": [
+      { "id": "rag-basics", "why": "Ces techniques corrigent les échecs typiques du pipeline RAG naïf." },
+      { "id": "reranking", "why": "Le reranking reste une brique centrale des pipelines avancés." },
+      { "id": "react", "why": "Le RAG agentique alterne raisonnement et appels de recherche, comme ReAct." },
+      { "id": "reflection", "why": "Self-RAG apprend au modèle à critiquer ses propres passages et réponses." },
+      { "id": "long-context-vs-rag", "why": "Les questions globales sont aussi un argument pour les longs contextes." },
+      { "id": "hallucination", "why": "Vérifier que chaque phrase est soutenue réduit les hallucinations." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2310.11511",
+        "title": "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection",
+        "year": 2023,
+        "why": "Jetons de réflexion : récupérer à la demande et critiquer pertinence et soutien."
+      },
+      {
+        "arxiv_id": "2404.16130",
+        "title": "From Local to Global: A Graph RAG Approach to Query-Focused Summarization",
+        "year": 2024,
+        "why": "GraphRAG : graphe d’entités, communautés résumées et map-reduce pour les questions globales."
+      },
+      {
+        "arxiv_id": "2212.10496",
+        "title": "Precise Zero-Shot Dense Retrieval without Relevance Labels",
+        "year": 2022,
+        "why": "HyDE : chercher avec l’embedding d’une réponse hypothétique générée par un LLM."
+      },
+      {
+        "arxiv_id": "2401.15884",
+        "title": "Corrective Retrieval Augmented Generation",
+        "year": 2024,
+        "why": "CRAG : évaluer les passages récupérés et corriger la recherche s’ils sont mauvais."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Quatre échecs typiques du RAG naïf ?", "back_md": "Question mal formulée, question multi-sauts, passages hors sujet utilisés quand même, question globale." },
+    { "front_md": "Principe de HyDE ?", "back_md": "Générer une réponse hypothétique et chercher les documents qui lui ressemblent." },
+    { "front_md": "Pourquoi décomposer une question ?", "back_md": "Quand elle demande plusieurs informations qui ne se trouvent pas dans un même passage." },
+    { "front_md": "Les jetons de réflexion de Self-RAG ?", "back_md": "Retrieve, IsRel (pertinence), IsSup (soutien), IsUse (utilité)." },
+    { "front_md": "Ce que fait CRAG ?", "back_md": "Évaluer les passages récupérés et relancer ou corriger la recherche s’ils sont mauvais." },
+    { "front_md": "Les étapes de GraphRAG ?", "back_md": "Extraction d’entités et relations, graphe, communautés (Leiden), résumés, map-reduce à la requête." },
+    { "front_md": "Pour quel type de question GraphRAG est-il surtout utile ?", "back_md": "Les questions globales de synthèse sur tout un corpus." },
+    { "front_md": "Pourquoi réécrire une question de suivi ?", "back_md": "Elle dépend de l’historique (« et pour les enfants ? ») et ne se suffit pas pour la recherche." },
+    { "front_md": "Qu’est-ce que le RAG agentique ?", "back_md": "Un agent qui cherche, lit, reformule et cherche à nouveau jusqu’à pouvoir répondre." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un utilisateur demande « Et en 2024 ? » après une question sur les ventes de 2023. Quel traitement appliquer avant la recherche ?",
+      "choices": [
+        "HyDE",
+        "GraphRAG",
+        "Réécrire la question en requête autonome à partir de l’historique",
+        "Augmenter le nombre de passages"
+      ],
+      "answer": 2,
+      "explanation_md": "« Et en 2024 ? » seul ne permet aucune recherche utile ; il faut la transformer en « ventes de 2024 »."
+    },
+    {
+      "question_md": "« Quels sont les grands thèmes abordés dans ces 10 000 rapports ? » Quelle approche convient le mieux ?",
+      "choices": [
+        "Un RAG classique avec $k = 5$",
+        "Un reranker plus grand",
+        "HyDE",
+        "GraphRAG ou un résumé hiérarchique du corpus"
+      ],
+      "answer": 3,
+      "explanation_md": "Aucun passage isolé ne répond à une question globale ; il faut agréger l’information de tout le corpus."
+    },
+    {
+      "question_md": "Pourquoi HyDE fonctionne-t-il souvent mieux que la question brute ?",
+      "choices": [
+        "La réponse hypothétique emploie un vocabulaire et une forme plus proches des documents recherchés",
+        "La réponse hypothétique est toujours correcte",
+        "Il supprime le besoin d’un index",
+        "Il réduit la latence"
+      ],
+      "answer": 0,
+      "explanation_md": "Une question et un document ont des formes différentes ; une fausse réponse ressemble davantage aux vrais documents, même si ses détails sont faux."
+    },
+    {
+      "question_md": "Dans Self-RAG, que mesure le jeton `IsSup` ?",
+      "choices": [
+        "Si le passage est pertinent pour la question",
+        "Si la phrase générée est soutenue par le passage",
+        "Si la réponse est utile",
+        "S’il faut récupérer des documents"
+      ],
+      "answer": 1,
+      "explanation_md": "`IsSup` évalue le soutien : la phrase est-elle entièrement, partiellement ou pas du tout justifiée par le passage ?"
+    },
+    {
+      "question_md": "Ton pipeline avec réécriture, multi-query, reranking et auto-critique est 6 fois plus lent pour un gain incertain. Que faire ?",
+      "choices": [
+        "Ajouter GraphRAG",
+        "Tout garder, la qualité prime",
+        "Mesurer l’apport de chaque étape sur un jeu d’évaluation et retirer celles qui n’apportent rien",
+        "Supprimer le reranking en premier"
+      ],
+      "answer": 2,
+      "explanation_md": "Chaque technique a un coût ; sans évaluation étape par étape, on ne sait pas lesquelles justifient leur latence."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Présente trois limites du RAG naïf et une technique qui répond à chacune.",
+      "rubric": [
+        "Question mal adaptée à la recherche → réécriture, multi-query, HyDE",
+        "Question multi-sauts → décomposition ou RAG itératif / agentique",
+        "Passages non pertinents utilisés → évaluation des passages (CRAG, Self-RAG `IsRel`), reranking",
+        "Question globale → GraphRAG ou résumés hiérarchiques"
+      ],
+      "model_answer_md": "Premièrement, la question de l’utilisateur est souvent mal adaptée à la recherche : trop courte, conversationnelle ou formulée autrement que les documents. On la réécrit, on génère plusieurs variantes, ou on cherche avec une réponse hypothétique (HyDE), plus proche du vocabulaire des documents. Deuxièmement, certaines questions demandent plusieurs informations réparties dans différents documents ; on les décompose en sous-questions, ou on laisse un agent enchaîner les recherches, chaque résultat orientant la suivante. Troisièmement, les passages récupérés peuvent être hors sujet et pourtant utilisés par le modèle ; on évalue leur pertinence avec un reranker, ou avec des mécanismes comme CRAG et les jetons de Self-RAG, qui relancent la recherche ou ignorent les mauvais passages. Enfin, pour les questions globales sur tout un corpus, GraphRAG agrège des résumés de communautés d’entités plutôt que quelques passages isolés."
+    },
+    {
+      "question_md": "Explique le fonctionnement de GraphRAG et ses compromis par rapport à un RAG vectoriel.",
+      "rubric": [
+        "Indexation : extraction d’entités et relations par LLM, graphe, communautés hiérarchiques, résumés",
+        "Requête globale : map-reduce sur les résumés de communautés",
+        "Avantage : questions de synthèse, vue d’ensemble, relations entre entités",
+        "Inconvénients : coût d’indexation élevé, mise à jour difficile, moins utile pour les questions factuelles ponctuelles"
+      ],
+      "model_answer_md": "GraphRAG fait d’abord lire tout le corpus par un LLM, qui extrait les entités, leurs relations et des affirmations. Ces éléments forment un graphe, que l’on découpe en communautés d’entités fortement liées, à plusieurs niveaux de granularité, et chaque communauté est résumée par le LLM. Pour une question globale, chaque résumé de communauté produit une réponse partielle avec un score d’utilité, puis les meilleures réponses partielles sont fusionnées en une réponse finale. Cette approche excelle pour les questions de synthèse, comme les grands thèmes d’un corpus ou les relations entre acteurs, auxquelles un RAG vectoriel répond mal puisqu’il ne voit que quelques passages. En contrepartie, l’indexation demande énormément d’appels au LLM, la mise à jour d’un corpus qui change souvent est coûteuse, et pour une question factuelle précise, un RAG vectoriel classique est plus simple, plus rapide et souvent aussi bon."
+    }
+  ]
+}

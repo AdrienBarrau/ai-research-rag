@@ -1,0 +1,136 @@
+{
+  "id": "ann-indexes",
+  "domain": "retrieval",
+  "title": "Index ANN (HNSW, quantization)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Chercher parmi des millions de vecteurs en quelques millisecondes.",
+  "sheet": {
+    "intuition_md": "Trouver les $k$ vecteurs les plus proches d’une requête parmi $N$ vecteurs demande, en force brute, $N$ produits scalaires. Pour un million de vecteurs de dimension 1 024, cela fait un milliard de multiplications par requête, et 4 Go de mémoire en float32. Les index **ANN** (*approximate nearest neighbors*) acceptent de rater parfois un voisin pour aller **des centaines de fois plus vite** et réduire la mémoire.\n\nDeux familles d’idées se combinent.\n\n**1. Réduire le nombre de comparaisons.**\n- **HNSW** (*Hierarchical Navigable Small World*, 2016) construit un **graphe** où chaque vecteur est relié à ses voisins proches, organisé en **couches** de plus en plus clairsemées, à la manière d’une carte routière avec autoroutes, nationales et rues. La recherche part de la couche du haut, avance de voisin en voisin vers la requête, puis descend d’une couche pour affiner. Le nombre de comparaisons croît à peu près comme $\\log N$. C’est l’index par défaut de Qdrant, utilisé par ce carnet.\n- **IVF** (*inverted file*) regroupe les vecteurs en milliers de grappes par k-means ; une requête ne parcourt que les quelques grappes les plus proches.\n\n**2. Compresser les vecteurs.**\n- **Quantification scalaire** : chaque composante en int8 au lieu de float32, 4 fois moins de mémoire.\n- **Quantification binaire** : un bit par composante, 32 fois moins, avec une distance de Hamming très rapide.\n- **Quantification produit** (*PQ*) : on coupe le vecteur en $m$ morceaux et on remplace chacun par l’indice du centroïde le plus proche parmi 256 : un octet par morceau.\n\n**FAISS** (2017), la bibliothèque de Meta, implémente ces méthodes et les combine (IVF-PQ), y compris sur GPU, pour chercher parmi des milliards de vecteurs.",
+    "formalism_md": "**Rappel@k** : fraction des $k$ vrais plus proches voisins retrouvés par l’index. Tout réglage ANN est un compromis entre rappel, latence et mémoire.\n\n**HNSW** : chaque point reçoit un niveau maximal $\\ell \\sim \\lfloor -\\ln(U) \\cdot m_L \\rfloor$ avec $U$ uniforme sur $]0, 1]$, de sorte que chaque couche contient une fraction géométriquement décroissante des points. Paramètres :\n- $M$ : nombre de voisins par nœud (16 à 64) ; plus de mémoire, meilleur rappel ;\n- `ef_construction` : largeur de la recherche pendant la construction ;\n- `ef` (à la requête) : taille de la liste de candidats explorés ; on l’augmente pour gagner en rappel au prix de la latence.\n\n**IVF** : $n_{\\mathrm{list}}$ centroïdes par k-means ; à la requête, on visite les $n_{\\mathrm{probe}}$ listes les plus proches, soit environ $N \\cdot n_{\\mathrm{probe}} / n_{\\mathrm{list}}$ comparaisons.\n\n**Quantification produit** : $x \\in \\mathbb{R}^d$ est découpé en $m$ sous-vecteurs $x^{(1)}, \\dots, x^{(m)}$ de dimension $d/m$, chacun remplacé par son centroïde $c_j(x^{(j)})$ parmi 256. La distance à une requête $q$ s’approxime par des tables précalculées :\n$$\\|q - x\\|^2 \\approx \\sum_{j=1}^{m} \\big\\|q^{(j)} - c_j(x^{(j)})\\big\\|^2$$\nsoit $m$ lectures de table par vecteur au lieu de $d$ multiplications.\n\nUne pratique courante : chercher avec les vecteurs compressés, puis **re-scorer** les meilleurs candidats avec les vecteurs originaux (*oversampling* puis *rescoring*).",
+    "example_md": "Un million de vecteurs de dimension 1 024 :\n\n| Représentation | Mémoire | Compression |\n|---|---|---|\n| float32 | ≈ 4,1 Go | ×1 |\n| int8 (scalaire) | ≈ 1 Go | ×4 |\n| PQ, $m = 64$ | 64 Mo | ×64 |\n| binaire | 128 Mo | ×32 |\n\nLa recherche HNSW, en résumé :\n```text\npoint d'entrée ← nœud de la couche la plus haute\npour chaque couche, du haut vers la couche 1 :\n    avancer goulûment vers le voisin le plus proche de q\ncouche 0 : recherche en faisceau de largeur ef\nrenvoyer les k meilleurs candidats\n```\n\n```python\nimport faiss, numpy as np\n\nd = 1024\nxb = np.random.rand(1_000_000, d).astype(\"float32\")\nindex = faiss.IndexHNSWFlat(d, 32)          # M = 32\nindex.add(xb)\nindex.hnsw.efSearch = 64                     # compromis rappel / latence\nD, I = index.search(xb[:5], 10)              # 10 voisins pour 5 requêtes\n```",
+    "pitfalls": [
+      "Ne jamais mesurer le rappel : un index mal réglé peut rater une bonne partie des vrais voisins sans aucun message d’erreur.",
+      "Régler `ef` trop bas pour gagner en latence : le rappel s’effondre, surtout avec des filtres.",
+      "Combiner un filtre très sélectif (par exemple une date) avec HNSW sans précaution : le graphe filtré devient déconnecté ; les moteurs modernes gèrent ce cas, mais il faut le vérifier.",
+      "Quantifier en binaire des embeddings non conçus pour : la perte de qualité peut être forte sans re-scoring.",
+      "Oublier que HNSW garde vecteurs et graphe en mémoire : sur des milliards de vecteurs, il faut compresser ou passer à des index sur disque."
+    ],
+    "connections": [
+      { "id": "embeddings-retrieval", "why": "Les index ANN rendent la recherche dense praticable à grande échelle." },
+      { "id": "quantization", "why": "Les mêmes idées de quantification compressent poids de modèles et vecteurs." },
+      { "id": "rag-basics", "why": "L’index ANN est la base de données vectorielle d’un pipeline RAG." },
+      { "id": "sparse-hybrid", "why": "Les vecteurs creux utilisent un index inversé, les vecteurs denses un index ANN." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1603.09320",
+        "title": "Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs",
+        "year": 2016,
+        "why": "HNSW : un graphe hiérarchique navigable, devenu l’index ANN le plus utilisé."
+      },
+      {
+        "arxiv_id": "1702.08734",
+        "title": "Billion-scale similarity search with GPUs",
+        "year": 2017,
+        "why": "FAISS : IVF et quantification produit sur GPU, pour des milliards de vecteurs."
+      },
+      {
+        "arxiv_id": "1908.10396",
+        "title": "Accelerating Large-Scale Inference with Anisotropic Vector Quantization",
+        "year": 2019,
+        "why": "ScaNN : une quantification qui préserve mieux les produits scalaires élevés."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que veut dire ANN ?", "back_md": "*Approximate nearest neighbors* : recherche approximative des plus proches voisins." },
+    { "front_md": "Comment mesure-t-on la qualité d’un index ANN ?", "back_md": "Par le rappel@k : la fraction des vrais $k$ plus proches voisins retrouvés." },
+    { "front_md": "Principe de HNSW ?", "back_md": "Un graphe de voisinage en couches de plus en plus clairsemées, parcouru goulûment du haut vers le bas." },
+    { "front_md": "Rôle du paramètre `ef` de HNSW à la requête ?", "back_md": "La taille de la liste de candidats explorés : plus grand = meilleur rappel, plus lent." },
+    { "front_md": "Principe de l’index IVF ?", "back_md": "Regrouper les vecteurs par k-means et ne parcourir que les grappes les plus proches de la requête." },
+    { "front_md": "Principe de la quantification produit ?", "back_md": "Découper le vecteur en $m$ morceaux, chacun remplacé par l’indice d’un centroïde parmi 256 (1 octet)." },
+    { "front_md": "Facteur de compression de la quantification binaire ?", "back_md": "32 : un bit au lieu de 32 par composante." },
+    { "front_md": "Qu’est-ce que le re-scoring ?", "back_md": "Chercher avec des vecteurs compressés, puis recalculer les scores des meilleurs candidats avec les vecteurs originaux." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de mémoire occupent 10 millions de vecteurs de dimension 768 en float32 ?",
+      "choices": [
+        "Environ 3 Go",
+        "Environ 30 Go",
+        "Environ 300 Mo",
+        "Environ 7,7 Go"
+      ],
+      "answer": 1,
+      "explanation_md": "$10^7 \\times 768 \\times 4$ octets $\\approx 30{,}7$ Go."
+    },
+    {
+      "question_md": "Ta recherche HNSW est rapide mais rate des documents évidents. Quel réglage essayer d’abord ?",
+      "choices": [
+        "Augmenter `ef` à la requête",
+        "Diminuer $M$",
+        "Passer en quantification binaire",
+        "Réduire la dimension des vecteurs"
+      ],
+      "answer": 0,
+      "explanation_md": "`ef` élargit l’exploration du graphe : le rappel augmente, au prix d’un peu de latence."
+    },
+    {
+      "question_md": "Avec un index IVF de 4 096 listes et `nprobe` = 16, quelle fraction du corpus est parcourue environ ?",
+      "choices": [
+        "16 %",
+        "100 %",
+        "4 %",
+        "Environ 0,4 %"
+      ],
+      "answer": 3,
+      "explanation_md": "$16 / 4096 \\approx 0{,}39\\ \\%$ des vecteurs, si les listes ont des tailles comparables."
+    },
+    {
+      "question_md": "Avec une quantification produit à $m = 32$ sous-vecteurs et 256 centroïdes par sous-espace, combien d’octets par vecteur ?",
+      "choices": [
+        "256",
+        "32",
+        "8",
+        "1 024"
+      ],
+      "answer": 1,
+      "explanation_md": "256 centroïdes se codent sur un octet ; 32 sous-vecteurs donnent 32 octets."
+    },
+    {
+      "question_md": "Pourquoi combine-t-on souvent quantification et re-scoring ?",
+      "choices": [
+        "Pour supprimer l’index",
+        "Pour rendre la recherche exacte sans coût",
+        "Pour profiter de la rapidité des vecteurs compressés tout en récupérant la précision sur les meilleurs candidats",
+        "Pour réduire la taille des requêtes"
+      ],
+      "answer": 2,
+      "explanation_md": "On sur-échantillonne avec les vecteurs compressés, puis on reclasse une petite liste avec les vecteurs originaux."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment HNSW trouve rapidement les plus proches voisins d’une requête.",
+      "rubric": [
+        "Graphe de voisinage : chaque point relié à ses voisins proches",
+        "Hiérarchie de couches de plus en plus clairsemées (niveau tiré au hasard)",
+        "Recherche gloutonne du haut vers le bas, puis recherche en faisceau de largeur `ef`",
+        "Coût environ logarithmique ; compromis rappel / latence / mémoire via $M$ et `ef`"
+      ],
+      "model_answer_md": "HNSW construit un graphe où chaque vecteur est relié à ses voisins proches, et l’organise en couches : la couche du bas contient tous les points, et chaque couche supérieure en contient une fraction de plus en plus petite, car le niveau maximal de chaque point est tiré au hasard avec une loi décroissante. Les couches hautes servent d’autoroutes, avec des liens longs. Pour une requête, on part d’un point d’entrée dans la couche la plus haute et on se déplace de voisin en voisin tant que l’on se rapproche de la requête ; on descend alors d’une couche et on recommence. Sur la couche du bas, on garde une liste de `ef` candidats pour explorer plus largement et renvoyer les $k$ meilleurs. Le nombre de comparaisons croît à peu près comme le logarithme du nombre de points. Le nombre de voisins $M$ et la largeur `ef` règlent le compromis entre rappel, latence et mémoire."
+    },
+    {
+      "question_md": "Comment réduire la mémoire d’un index de vecteurs, et à quel prix ?",
+      "rubric": [
+        "Quantification scalaire int8 (×4), binaire (×32), quantification produit (×16 à ×64 et plus)",
+        "Perte de précision des distances, donc de rappel",
+        "Compensation : sur-échantillonnage et re-scoring avec les vecteurs originaux (sur disque)",
+        "Autres leviers : dimension réduite (embeddings Matryoshka), index sur disque"
+      ],
+      "model_answer_md": "On peut compresser les vecteurs. La quantification scalaire code chaque composante sur un octet au lieu de quatre, soit quatre fois moins de mémoire avec une perte faible. La quantification binaire garde un seul bit par composante, soit 32 fois moins, et permet des distances de Hamming très rapides, mais elle dégrade davantage la précision. La quantification produit découpe chaque vecteur en morceaux remplacés par l’indice d’un centroïde, ce qui donne des facteurs de 16 à 64 ou plus. Le prix est une approximation des distances, donc une baisse du rappel. On la compense en cherchant plus de candidats que nécessaire avec les vecteurs compressés, puis en recalculant les scores des meilleurs avec les vecteurs originaux, qui peuvent rester sur disque. On peut aussi réduire la dimension avec des modèles entraînés pour cela, ou utiliser des index conçus pour le disque."
+    }
+  ]
+}
