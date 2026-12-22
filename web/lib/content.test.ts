@@ -17,7 +17,6 @@ describe("content (lecture statique de ../content)", () => {
   });
 
   it("renvoie null pour une notion sans contenu ou un id dangereux", () => {
-    expect(getNotion("backprop")).toBeNull();
     expect(getNotion("../curriculum")).toBeNull();
     expect(getNotion("inconnue")).toBeNull();
   });
@@ -36,6 +35,6 @@ describe("notionSummaries", () => {
     expect(sums).toHaveLength(domain.notions.length);
     expect(sums.every((s) => s.available && s.status === "reviewed" && s.cards >= 8)).toBe(true);
     const dl = notionSummaries(getDomain("deep-learning")!);
-    expect(dl.find((s) => s.id === "backprop")).toMatchObject({ available: false, status: null, cards: 0 });
+    expect(dl.find((s) => s.id === "backprop")).toMatchObject({ available: true, status: "reviewed" });
   });
 });

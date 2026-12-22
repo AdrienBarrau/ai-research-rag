@@ -1,0 +1,136 @@
+{
+  "id": "activations-init",
+  "domain": "deep-learning",
+  "title": "Activations & initialisation",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 13,
+  "summary": "ReLU, GELU, SwiGLU et pourquoi l’échelle des poids au départ décide si le signal survit.",
+  "sheet": {
+    "intuition_md": "Sans fonction d’activation, empiler des couches linéaires ne sert à rien : $W_2 W_1 x$ reste une seule transformation linéaire. L’**activation** non linéaire, appliquée élément par élément, donne au réseau son pouvoir d’expression.\n\nLe choix de l’activation a une histoire :\n- **sigmoïde / tanh** : douces mais **saturantes** ; leur dérivée tend vers 0 pour les grandes entrées, ce qui étouffe le gradient ;\n- **ReLU** $\\max(0, z)$ : dérivée 1 sur la partie positive, calcul trivial ; elle a rendu possibles les réseaux profonds, au prix de neurones qui peuvent « mourir » (toujours négatifs) ;\n- **GELU** : une version lisse de ReLU, standard dans BERT et GPT ;\n- **SwiGLU** : une activation à **porte** (deux projections, l’une module l’autre), utilisée dans les MLP de LLaMA, Mistral, etc.\n\nL’**initialisation** est l’autre moitié de l’histoire. Si les poids de départ sont trop petits, le signal rétrécit à chaque couche ; trop grands, il explose. L’objectif : que la **variance des activations** (et des gradients) reste à peu près constante d’une couche à l’autre. Xavier/Glorot règle cela pour tanh, **He (Kaiming)** pour ReLU, en tenant compte du fait que ReLU annule la moitié des entrées.",
+    "formalism_md": "Couche $z = W x$ avec $x \\in \\mathbb{R}^{n_{in}}$, poids i.i.d. centrés de variance $\\mathrm{Var}(W)$ et entrées indépendantes :\n$$\\mathrm{Var}(z_i) = n_{in}\\, \\mathrm{Var}(W)\\, \\mathbb{E}[x_j^2]$$\n\n**Xavier/Glorot** (activations quasi linéaires autour de 0) : $\\mathrm{Var}(W) = \\dfrac{2}{n_{in} + n_{out}}$.\n\n**He/Kaiming** (ReLU) : si $x = \\mathrm{ReLU}(z')$ avec $z'$ symétrique, $\\mathbb{E}[x^2] = \\tfrac{1}{2}\\mathrm{Var}(z')$. Pour conserver la variance, il faut\n$$\\mathrm{Var}(W) = \\frac{2}{n_{in}}$$\n\n**Activations :**\n- $\\mathrm{ReLU}(z) = \\max(0, z)$\n- $\\mathrm{GELU}(z) = z\\, \\Phi(z)$, où $\\Phi$ est la fonction de répartition de la loi normale standard\n- $\\mathrm{SiLU}(z) = z\\, \\sigma(z)$ (aussi appelée Swish)\n- $\\mathrm{SwiGLU}(x) = \\mathrm{SiLU}(x W_1) \\odot (x W_3)$, suivie d’une projection $W_2$\n\nAvec SwiGLU, le MLP a trois matrices au lieu de deux ; on réduit la dimension cachée (souvent $\\tfrac{8}{3} d$ au lieu de $4d$) pour garder le même nombre de paramètres.",
+    "example_md": "Effet de l’échelle d’initialisation sur un MLP ReLU de 50 couches de largeur 512 (entrée de variance 1) :\n\n```python\nimport torch\nx = torch.randn(1000, 512)\nfor std in [0.01, (2/512)**0.5, 0.1]:\n    h = x\n    for _ in range(50):\n        W = torch.randn(512, 512) * std\n        h = torch.relu(h @ W)\n    print(f\"std={std:.4f}  écart-type final={h.std():.2e}\")\n```\n\n```text\nstd=0.0100  écart-type final ≈ 1e-40   → signal éteint\nstd=0.0625  écart-type final ≈ 1        → He : variance préservée\nstd=0.1000  écart-type final ≈ 1e+10   → explosion\n```\n\nSeule l’échelle $\\sqrt{2/n_{in}}$ (He) maintient le signal sur 50 couches. Le facteur 2 compense exactement la moitié des valeurs que ReLU met à zéro.",
+    "pitfalls": [
+      "Initialiser tous les poids à la même valeur (par exemple 0) : tous les neurones d’une couche restent identiques, la symétrie n’est jamais brisée.",
+      "Utiliser l’initialisation Xavier avec ReLU : la variance diminue d’un facteur 2 à chaque couche, et le réseau profond s’éteint.",
+      "Ignorer les « ReLU mortes » : un neurone dont l’entrée est toujours négative ne reçoit plus de gradient ; un learning rate trop élevé aggrave le problème.",
+      "Comparer un MLP ReLU et un MLP SwiGLU à dimension cachée égale : SwiGLU a 50 % de paramètres en plus ; la comparaison honnête se fait à paramètres égaux.",
+      "Croire que la normalisation rend l’initialisation inutile : elle la rend moins critique, mais l’échelle des couches de sortie et résiduelles compte toujours."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "La dérivée de l’activation multiplie le gradient à chaque couche." },
+      { "id": "normalization", "why": "Corrige dynamiquement l’échelle des activations que l’initialisation ne fixe qu’au départ." },
+      { "id": "residual", "why": "Les réseaux résiduels profonds demandent souvent de réduire l’échelle initiale des branches." },
+      { "id": "transformer-architecture", "why": "Le MLP d’un bloc Transformer utilise GELU ou SwiGLU." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1502.01852",
+        "title": "Delving Deep into Rectifiers: Surpassing Human-Level Performance on ImageNet Classification",
+        "year": 2015,
+        "why": "Initialisation de He (Kaiming), adaptée aux ReLU, et l’activation PReLU."
+      },
+      {
+        "arxiv_id": "1606.08415",
+        "title": "Gaussian Error Linear Units (GELUs)",
+        "year": 2016,
+        "why": "Introduit GELU, l’activation lisse adoptée par BERT et GPT."
+      },
+      {
+        "arxiv_id": "2002.05202",
+        "title": "GLU Variants Improve Transformer",
+        "year": 2020,
+        "why": "Montre que les activations à porte (SwiGLU, GeGLU) améliorent le MLP du Transformer."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi un réseau a-t-il besoin d’activations non linéaires ?", "back_md": "Sans elles, une pile de couches linéaires équivaut à une seule couche linéaire." },
+    { "front_md": "Quel est le principal défaut de la sigmoïde dans un réseau profond ?", "back_md": "Elle **sature** : sa dérivée tend vers 0 pour les grandes entrées, ce qui fait disparaître le gradient." },
+    { "front_md": "Variance des poids de l’initialisation He ?", "back_md": "$\\mathrm{Var}(W) = 2 / n_{in}$." },
+    { "front_md": "D’où vient le facteur 2 de l’initialisation He ?", "back_md": "ReLU met à zéro environ la moitié des entrées, ce qui divise par 2 le second moment ; on compense." },
+    { "front_md": "Définition de GELU ?", "back_md": "$z\\,\\Phi(z)$, avec $\\Phi$ la fonction de répartition de la loi normale : une ReLU lissée." },
+    { "front_md": "Comment fonctionne SwiGLU ?", "back_md": "Deux projections de l’entrée ; l’une passe par SiLU et **module** l’autre par produit élément par élément." },
+    { "front_md": "Qu’est-ce qu’une « ReLU morte » ?", "back_md": "Un neurone dont l’entrée est toujours négative : sortie et gradient nuls, il n’apprend plus." },
+    { "front_md": "Pourquoi ne pas initialiser tous les poids à zéro ?", "back_md": "Tous les neurones d’une couche reçoivent le même gradient et restent identiques : la symétrie n’est jamais brisée." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un MLP de 50 couches ReLU initialisé avec Xavier ($\\mathrm{Var}(W) \\approx 1/n$) a des activations qui s’éteignent. Quelle correction est la plus directe ?",
+      "choices": [
+        "Remplacer ReLU par une sigmoïde",
+        "Passer à l’initialisation He ($\\mathrm{Var}(W) = 2/n_{in}$)",
+        "Diviser le learning rate par 10",
+        "Initialiser tous les poids à 1"
+      ],
+      "answer": 1,
+      "explanation_md": "ReLU divise le second moment par 2 à chaque couche ; He compense avec un facteur 2. La sigmoïde aggraverait la disparition, et le learning rate ne change pas la propagation à l’initialisation."
+    },
+    {
+      "question_md": "Quelle activation est utilisée dans le MLP de LLaMA ?",
+      "choices": [
+        "Tanh",
+        "ReLU",
+        "Sigmoïde",
+        "SwiGLU"
+      ],
+      "answer": 3,
+      "explanation_md": "LLaMA (comme PaLM et Mistral) utilise SwiGLU, une activation à porte. BERT et GPT-2 utilisaient GELU."
+    },
+    {
+      "question_md": "Pourquoi réduit-on la dimension cachée du MLP quand on passe de GELU à SwiGLU ?",
+      "choices": [
+        "Pour garder le même nombre de paramètres, car SwiGLU utilise trois matrices au lieu de deux",
+        "Parce que SwiGLU ne fonctionne qu’en petite dimension",
+        "Pour réduire la non-linéarité",
+        "Parce que SwiGLU double la dimension de sortie"
+      ],
+      "answer": 0,
+      "explanation_md": "Avec $W_1$, $W_3$ et $W_2$, il faut passer d’environ $4d$ à $\\tfrac{8}{3}d$ pour un budget de paramètres égal. La dimension de sortie reste $d$."
+    },
+    {
+      "question_md": "Que se passe-t-il si tous les poids d’une couche cachée sont initialisés à la même valeur constante ?",
+      "choices": [
+        "Le réseau converge plus vite",
+        "Les gradients explosent forcément",
+        "Les neurones de la couche restent identiques pendant tout l’entraînement",
+        "Rien, l’optimiseur brise la symétrie"
+      ],
+      "answer": 2,
+      "explanation_md": "Des neurones identiques reçoivent des gradients identiques et le restent : la couche se comporte comme un seul neurone. Il faut une initialisation aléatoire pour briser la symétrie."
+    },
+    {
+      "question_md": "Quel énoncé sur GELU est correct ?",
+      "choices": [
+        "C’est une version lisse de ReLU, $z\\,\\Phi(z)$",
+        "Elle est bornée entre 0 et 1 comme la sigmoïde",
+        "Elle n’a pas de dérivée en 0",
+        "Elle est linéaire pour les entrées négatives"
+      ],
+      "answer": 0,
+      "explanation_md": "GELU pondère $z$ par la probabilité gaussienne $\\Phi(z)$ : proche de 0 pour les grandes valeurs négatives, proche de $z$ pour les grandes valeurs positives, et dérivable partout. Elle n’est pas bornée."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Dérive l’initialisation He pour une couche ReLU : quelle condition cherche-t-on à satisfaire, et pourquoi apparaît le facteur 2 ?",
+      "rubric": [
+        "Objectif : variance des activations constante d’une couche à l’autre",
+        "$\\mathrm{Var}(z) = n_{in}\\,\\mathrm{Var}(W)\\,\\mathbb{E}[x^2]$",
+        "Avec ReLU sur une entrée symétrique, $\\mathbb{E}[x^2] = \\tfrac{1}{2}\\mathrm{Var}(z')$",
+        "D’où $\\mathrm{Var}(W) = 2/n_{in}$"
+      ],
+      "model_answer_md": "On veut que la variance des pré-activations reste la même à chaque couche, pour que le signal ne s’éteigne ni n’explose avec la profondeur. Pour $z = Wx$ avec poids centrés et indépendants, $\\mathrm{Var}(z_i) = n_{in}\\,\\mathrm{Var}(W)\\,\\mathbb{E}[x_j^2]$. Avec $x = \\mathrm{ReLU}(z')$ et $z'$ symétrique autour de 0, la moitié des valeurs est mise à zéro, donc $\\mathbb{E}[x^2] = \\tfrac{1}{2}\\mathrm{Var}(z')$. Pour obtenir $\\mathrm{Var}(z) = \\mathrm{Var}(z')$, il faut $n_{in}\\,\\mathrm{Var}(W)\\cdot\\tfrac{1}{2} = 1$, soit $\\mathrm{Var}(W) = 2/n_{in}$. Le facteur 2 compense exactement la moitié du signal supprimée par ReLU."
+    },
+    {
+      "question_md": "Compare sigmoïde, ReLU et SwiGLU du point de vue de l’entraînement de réseaux profonds.",
+      "rubric": [
+        "Sigmoïde : saturante, dérivée ≤ 0,25, gradient qui disparaît",
+        "ReLU : dérivée 1 sur la partie positive, simple, mais neurones morts",
+        "SwiGLU : activation à porte, meilleure qualité empirique dans les Transformers",
+        "SwiGLU coûte une matrice de plus, compensée par une dimension cachée réduite"
+      ],
+      "model_answer_md": "La sigmoïde sature : sa dérivée vaut au plus 0,25 et tend vers 0 aux extrémités, si bien que le gradient décroît rapidement avec la profondeur. ReLU a une dérivée de 1 sur la partie positive, est très bon marché et a permis d’entraîner des réseaux profonds, mais un neurone qui ne reçoit que des entrées négatives meurt. SwiGLU combine deux projections, l’une passée par SiLU servant de porte multiplicative sur l’autre ; elle donne de meilleurs résultats dans les MLP des Transformers et est devenue le standard des LLM. Elle utilise trois matrices au lieu de deux, ce qu’on compense en réduisant la dimension cachée pour garder le même nombre de paramètres."
+    }
+  ]
+}

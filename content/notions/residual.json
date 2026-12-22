@@ -1,0 +1,131 @@
+{
+  "id": "residual",
+  "domain": "deep-learning",
+  "title": "Connexions résiduelles",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 11,
+  "summary": "Le raccourci identité qui a rendu possibles les réseaux de 100+ couches.",
+  "sheet": {
+    "intuition_md": "En 2015, un constat surprenant : un réseau de 56 couches obtient une **erreur d’entraînement** plus élevée qu’un réseau de 20 couches. Ce n’est pas du surapprentissage (c’est l’erreur sur les données d’entraînement qui augmente) : c’est un problème d’**optimisation**. Pourtant, un réseau plus profond pourrait en théorie copier le petit et compléter avec des couches identité. Il ne trouve simplement pas cette solution.\n\nL’idée de **ResNet** : au lieu de demander à un bloc d’apprendre la transformation $H(x)$, on lui demande d’apprendre la **correction** $F(x) = H(x) - x$, et on ajoute l’entrée en sortie :\n$$y = x + F(x)$$\n\nSi la meilleure chose à faire est de ne rien changer, il suffit d’apprendre $F = 0$, ce qui est facile. Le réseau devient une suite de petites retouches d’une représentation qui circule sur une **« autoroute »**.\n\nCette autoroute sert aussi au gradient : la dérivée de $x + F(x)$ contient un terme identité, donc le gradient remonte jusqu’aux premières couches sans être atténué. Résultat : ResNet entraîne 152 couches et gagne ImageNet 2015. Aujourd’hui, **tous** les Transformers reposent sur ce même principe : chaque bloc d’attention et chaque MLP ajoute sa contribution au *flux résiduel* (*residual stream*).",
+    "formalism_md": "Bloc résiduel : $x_{\\ell+1} = x_\\ell + F(x_\\ell; \\theta_\\ell)$. En déroulant sur $L$ blocs :\n$$x_L = x_\\ell + \\sum_{i=\\ell}^{L-1} F(x_i; \\theta_i)$$\nLa sortie est la **somme** de l’entrée et des contributions de chaque bloc.\n\n**Gradient :**\n$$\\frac{\\partial \\mathcal{L}}{\\partial x_\\ell} = \\frac{\\partial \\mathcal{L}}{\\partial x_L}\\left(I + \\frac{\\partial}{\\partial x_\\ell}\\sum_{i=\\ell}^{L-1} F(x_i)\\right)$$\nLe terme $I$ garantit qu’une partie du gradient arrive intacte à chaque couche, quelle que soit la profondeur. Sans raccourci, on aurait un **produit** de jacobiennes, qui peut s’annuler.\n\n**Dimensions différentes.** Si $F$ change la dimension (sous-échantillonnage, plus de canaux), le raccourci devient une projection : $y = W_s x + F(x)$, souvent une convolution $1 \\times 1$.\n\n**Mise à l’échelle.** Dans les réseaux très profonds, on initialise souvent la dernière couche de chaque branche à zéro ou on multiplie $F$ par un petit facteur, pour que le réseau démarre proche de l’identité.",
+    "example_md": "Bloc résiduel d’un ResNet et d’un Transformer pre-norm, en PyTorch :\n\n```python\nclass BasicBlock(nn.Module):        # ResNet\n    def forward(self, x):\n        out = F.relu(self.bn1(self.conv1(x)))\n        out = self.bn2(self.conv2(out))\n        return F.relu(out + x)        # raccourci identité\n\nclass TransformerBlock(nn.Module):  # pre-norm\n    def forward(self, x):\n        x = x + self.attn(self.norm1(x))\n        x = x + self.mlp(self.norm2(x))\n        return x\n```\n\nRésultats rapportés par ResNet sur ImageNet : sans raccourcis, le réseau de 34 couches fait **moins bien** que celui de 18 couches ; avec raccourcis, c’est l’inverse, et la profondeur redevient un gain.",
+    "pitfalls": [
+      "Croire que la dégradation des réseaux profonds sans raccourcis est du surapprentissage : c’est l’erreur d’**entraînement** qui augmente, donc un problème d’optimisation.",
+      "Penser qu’un bloc résiduel apprend une sortie complète : il apprend une **correction** ajoutée à son entrée.",
+      "Oublier la projection quand les dimensions changent : $x + F(x)$ exige des tenseurs de même forme.",
+      "Placer une non-linéarité ou une normalisation **sur** le chemin résiduel principal : cela casse le chemin identité du gradient (c’est le défaut du post-norm).",
+      "Croire que les raccourcis ne servent qu’aux CNN : ils sont au cœur de tous les Transformers."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "Le terme identité dans la jacobienne évite la disparition du gradient." },
+      { "id": "cnn", "why": "ResNet a permis aux CNN de passer de 20 à plus de 100 couches." },
+      { "id": "transformer-architecture", "why": "Chaque sous-bloc du Transformer écrit dans le flux résiduel." },
+      { "id": "normalization", "why": "Pre-norm garde le chemin résiduel intact ; post-norm le traverse." },
+      { "id": "mechanistic", "why": "L’interprétabilité mécaniste lit le Transformer comme des écritures successives dans le flux résiduel." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1512.03385",
+        "title": "Deep Residual Learning for Image Recognition",
+        "year": 2015,
+        "why": "Introduit les connexions résiduelles et ResNet, vainqueur d’ImageNet 2015 avec 152 couches."
+      },
+      {
+        "arxiv_id": "1603.05027",
+        "title": "Identity Mappings in Deep Residual Networks",
+        "year": 2016,
+        "why": "Montre l’importance d’un chemin identité pur (pré-activation), ancêtre du pre-norm."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Formule d’un bloc résiduel ?", "back_md": "$y = x + F(x)$ : le bloc apprend une correction $F$ ajoutée à son entrée." },
+    { "front_md": "Quel problème ResNet a-t-il résolu ?", "back_md": "La **dégradation** : des réseaux plus profonds avaient une erreur d’entraînement plus élevée." },
+    { "front_md": "Pourquoi est-il facile pour un bloc résiduel d’apprendre l’identité ?", "back_md": "Il suffit d’apprendre $F = 0$." },
+    { "front_md": "Effet du raccourci sur le gradient ?", "back_md": "La jacobienne contient un terme $I$ : une partie du gradient atteint chaque couche sans atténuation." },
+    { "front_md": "Que faire si $F(x)$ n’a pas la même dimension que $x$ ?", "back_md": "Utiliser une projection sur le raccourci, $y = W_s x + F(x)$ (souvent une convolution $1 \\times 1$)." },
+    { "front_md": "Qu’est-ce que le *residual stream* d’un Transformer ?", "back_md": "Le vecteur qui traverse le réseau et auquel chaque attention et chaque MLP **ajoute** sa contribution." },
+    { "front_md": "Que vaut $x_L$ en fonction de $x_\\ell$ dans un réseau résiduel ?", "back_md": "$x_\\ell$ plus la somme des corrections des blocs intermédiaires." },
+    { "front_md": "Pourquoi initialise-t-on parfois la fin de chaque branche à zéro ?", "back_md": "Pour que le réseau démarre comme l’identité, ce qui stabilise le début de l’entraînement." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avant ResNet, un réseau « plain » de 56 couches avait une erreur d’**entraînement** plus élevée qu’un réseau de 20 couches. Que montre ce résultat ?",
+      "choices": [
+        "Le réseau profond surapprend",
+        "Le réseau profond manque de paramètres",
+        "Les données sont trop peu nombreuses",
+        "Le réseau profond est plus difficile à **optimiser**"
+      ],
+      "answer": 3,
+      "explanation_md": "Le surapprentissage ferait baisser l’erreur d’entraînement. Ici, elle augmente : l’optimiseur ne trouve pas une solution pourtant atteignable, comme copier le réseau de 20 couches et ajouter des identités."
+    },
+    {
+      "question_md": "Que doit apprendre un bloc résiduel pour se comporter comme l’identité ?",
+      "choices": [
+        "$F(x) = x$",
+        "$F(x) = 0$",
+        "$F(x) = -x$",
+        "Des poids égaux à 1"
+      ],
+      "answer": 1,
+      "explanation_md": "Avec $y = x + F(x)$, l’identité correspond à $F = 0$, facile à atteindre en poussant les poids vers 0."
+    },
+    {
+      "question_md": "Pourquoi les connexions résiduelles aident-elles la rétropropagation ?",
+      "choices": [
+        "Elles ajoutent un terme identité à la jacobienne, donc un chemin où le gradient n’est pas atténué",
+        "Elles normalisent les gradients",
+        "Elles suppriment la non-linéarité",
+        "Elles réduisent le nombre de paramètres"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\partial (x + F(x))/\\partial x = I + \\partial F/\\partial x$ : même si $\\partial F / \\partial x$ est petit, le terme $I$ transmet le gradient."
+    },
+    {
+      "question_md": "Dans un bloc ResNet qui double le nombre de canaux et divise la résolution par deux, que devient le raccourci ?",
+      "choices": [
+        "On le supprime",
+        "On le multiplie par 2",
+        "Une projection (convolution $1 \\times 1$ avec pas de 2) pour ajuster les dimensions",
+        "On ajoute une ReLU dessus"
+      ],
+      "answer": 2,
+      "explanation_md": "L’addition exige des tenseurs de même forme ; une convolution $1 \\times 1$ avec un pas de 2 ajuste à la fois les canaux et la résolution."
+    },
+    {
+      "question_md": "Dans un Transformer, quel énoncé décrit le mieux le rôle de l’attention et du MLP par rapport au flux résiduel ?",
+      "choices": [
+        "Ils remplacent le flux résiduel à chaque couche",
+        "Ils lisent le flux résiduel et y **ajoutent** leur contribution",
+        "Ils ne sont reliés au flux résiduel que dans la dernière couche",
+        "Ils multiplient le flux résiduel par une porte"
+      ],
+      "answer": 1,
+      "explanation_md": "Chaque sous-bloc fait $x \\leftarrow x + \\mathrm{bloc}(\\mathrm{norm}(x))$ : la représentation finale est la somme de toutes les contributions."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le problème de dégradation et comment la reformulation résiduelle le résout.",
+      "rubric": [
+        "Dégradation : erreur d’entraînement plus élevée pour un réseau plus profond",
+        "Ce n’est pas du surapprentissage mais une difficulté d’optimisation",
+        "Reformulation : apprendre $F(x) = H(x) - x$, l’identité correspond à $F = 0$",
+        "Le chemin identité facilite la propagation du gradient"
+      ],
+      "model_answer_md": "Avant ResNet, ajouter des couches à un réseau déjà profond faisait monter son erreur d’entraînement, alors qu’un réseau plus profond peut en théorie reproduire un réseau plus petit en ajoutant des couches identité. Le problème n’est donc pas la capacité ni le surapprentissage, mais l’optimisation : les couches empilées n’arrivent pas à apprendre une identité. La reformulation résiduelle fait apprendre à chaque bloc une correction $F(x)$ ajoutée à l’entrée : l’identité correspond simplement à $F = 0$. En plus, la dérivée de $x + F(x)$ contient un terme identité, si bien que le gradient atteint les premières couches sans être atténué par le produit des jacobiennes."
+    },
+    {
+      "question_md": "En quoi les connexions résiduelles changent-elles la façon de voir un Transformer profond ?",
+      "rubric": [
+        "La sortie est la somme de l’entrée et des contributions de tous les blocs",
+        "Chaque bloc lit le flux résiduel et y écrit une mise à jour",
+        "Cela permet d’analyser les contributions de chaque composant (interprétabilité mécaniste)",
+        "Stabilité de l’entraînement grâce au chemin identité (pre-norm)"
+      ],
+      "model_answer_md": "Avec des connexions résiduelles, un Transformer n’est plus une chaîne de transformations qui remplacent la représentation, mais un flux résiduel auquel chaque attention et chaque MLP ajoute sa contribution : la sortie finale est la somme de l’embedding d’entrée et de toutes ces mises à jour. Cela permet de raisonner composant par composant, par exemple en mesurant ce qu’une tête d’attention écrit dans le flux et ce qu’une couche ultérieure y lit : c’est la base de l’interprétabilité mécaniste. Sur le plan de l’entraînement, le chemin identité, préservé en pre-norm, transporte le gradient jusqu’aux premières couches, ce qui rend stables des réseaux de dizaines de couches."
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "id": "normalization",
+  "domain": "deep-learning",
+  "title": "Normalisation (BatchNorm, LayerNorm, RMSNorm)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 13,
+  "summary": "Stabiliser les activations pour entraîner plus profond, plus vite.",
+  "sheet": {
+    "intuition_md": "Pendant l’entraînement, la distribution des activations d’une couche change à mesure que les couches précédentes apprennent. Leur échelle peut dériver, ce qui rend l’optimisation fragile : il faut de petits learning rates et une initialisation soignée.\n\nLes couches de **normalisation** recentrent et remettent à l’échelle les activations à chaque passage, puis laissent le réseau réapprendre l’échelle qui lui convient grâce à deux paramètres $\\gamma$ et $\\beta$.\n\nLa différence entre les variantes tient à **sur quoi** on calcule les statistiques :\n- **BatchNorm** : pour chaque canal, sur les exemples du **batch** (et les positions spatiales). Excellente pour les CNN, mais dépendante de la taille du batch et différente entre entraînement et inférence.\n- **LayerNorm** : pour chaque exemple, sur ses **features**. Indépendante du batch, identique en entraînement et en inférence : c’est le standard des Transformers.\n- **RMSNorm** : LayerNorm sans le recentrage, on divise seulement par la racine de la moyenne des carrés. Moins coûteuse et aussi efficace ; utilisée par LLaMA et la plupart des LLM récents.\n\nPourquoi ça marche ? L’explication historique (« réduire le *covariate shift* interne ») est contestée. L’explication actuelle : la normalisation **lisse le paysage de perte** et rend le réseau insensible à l’échelle des poids, ce qui autorise des learning rates plus élevés.",
+    "formalism_md": "Pour un vecteur d’activations $x$, chaque méthode calcule une moyenne $\\mu$ et une variance $\\sigma^2$ sur un ensemble d’indices différent, puis :\n$$\\hat{x} = \\frac{x - \\mu}{\\sqrt{\\sigma^2 + \\epsilon}}, \\qquad y = \\gamma \\odot \\hat{x} + \\beta$$\n\n**BatchNorm** (tenseur $B \\times C \\times H \\times W$) : pour chaque canal $c$, statistiques sur $(B, H, W)$. À l’inférence, on utilise des **moyennes mobiles** de $\\mu$ et $\\sigma^2$ accumulées pendant l’entraînement.\n\n**LayerNorm** (vecteur $x \\in \\mathbb{R}^d$ d’un token) :\n$$\\mu = \\frac{1}{d}\\sum_{i=1}^{d} x_i, \\qquad \\sigma^2 = \\frac{1}{d}\\sum_{i=1}^{d} (x_i - \\mu)^2$$\n\n**RMSNorm** :\n$$y = \\gamma \\odot \\frac{x}{\\mathrm{RMS}(x)}, \\qquad \\mathrm{RMS}(x) = \\sqrt{\\frac{1}{d}\\sum_{i=1}^{d} x_i^2 + \\epsilon}$$\nPas de soustraction de la moyenne, et généralement pas de $\\beta$.\n\n**Invariance d’échelle.** Si $x = Wa$, alors $\\mathrm{LN}(\\alpha W a) = \\mathrm{LN}(W a)$ pour tout $\\alpha > 0$ : la sortie ne dépend plus de la norme de $W$, seulement de sa direction.",
+    "example_md": "Un token avec $x = (2, 4, 6, 8)$, $\\gamma = 1$, $\\beta = 0$, $\\epsilon$ négligé :\n\n```text\nLayerNorm :\n  μ = 5,  σ² = (9 + 1 + 1 + 9)/4 = 5,  σ ≈ 2,236\n  y = (−1,34, −0,45, 0,45, 1,34)\n\nRMSNorm :\n  RMS = √((4 + 16 + 36 + 64)/4) = √30 ≈ 5,477\n  y = (0,37, 0,73, 1,10, 1,46)\n```\n\nLayerNorm centre et réduit ; RMSNorm garde le signe et les proportions des valeurs, et ne fait que fixer leur échelle.\n\nBloc Transformer **pre-norm** (standard actuel) :\n\n```python\nh = x + attention(rms_norm(x))\nout = h + mlp(rms_norm(h))\n```",
+    "pitfalls": [
+      "Utiliser BatchNorm avec de très petits batchs (1 à 4 exemples) : les statistiques sont trop bruitées. LayerNorm ou GroupNorm sont alors préférables.",
+      "Oublier `model.eval()` en PyTorch : BatchNorm continue d’utiliser les statistiques du batch au lieu des moyennes mobiles, et les prédictions changent selon le batch.",
+      "Croire que LayerNorm normalise sur le batch : elle normalise chaque exemple (chaque token) indépendamment, sur ses features.",
+      "Appliquer du weight decay sur $\\gamma$ et $\\beta$ : c’est généralement à éviter, ces paramètres d’échelle n’ont pas à être poussés vers 0.",
+      "Penser que la normalisation rend inutile toute précaution : en post-norm, les Transformers profonds restent instables sans warmup ; c’est le passage au pre-norm qui l’a réglé."
+    ],
+    "connections": [
+      { "id": "activations-init", "why": "La normalisation corrige en continu l’échelle que l’initialisation ne fixe qu’au départ." },
+      { "id": "transformer-architecture", "why": "Le placement de LayerNorm (pre-norm ou post-norm) détermine la stabilité du Transformer." },
+      { "id": "cnn", "why": "BatchNorm a rendu possible l’entraînement des CNN très profonds." },
+      { "id": "lr-schedules", "why": "La normalisation autorise des learning rates plus élevés ; le warmup reste utile en post-norm." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1502.03167",
+        "title": "Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift",
+        "year": 2015,
+        "why": "Introduit BatchNorm, qui a accéléré et stabilisé l’entraînement des CNN."
+      },
+      {
+        "arxiv_id": "1607.06450",
+        "title": "Layer Normalization",
+        "year": 2016,
+        "why": "Normalisation par exemple, indépendante du batch, adoptée par les Transformers."
+      },
+      {
+        "arxiv_id": "1910.07467",
+        "title": "Root Mean Square Layer Normalization",
+        "year": 2019,
+        "why": "RMSNorm : supprimer le recentrage suffit, pour un coût moindre."
+      },
+      {
+        "arxiv_id": "1805.11604",
+        "title": "How Does Batch Normalization Help Optimization?",
+        "year": 2018,
+        "why": "Montre que BatchNorm agit surtout en lissant le paysage de perte, pas en réduisant le covariate shift."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Sur quelles dimensions BatchNorm calcule-t-elle ses statistiques (CNN) ?", "back_md": "Pour chaque canal, sur le batch et les positions spatiales $(B, H, W)$." },
+    { "front_md": "Sur quelles dimensions LayerNorm calcule-t-elle ses statistiques ?", "back_md": "Pour chaque exemple (chaque token), sur ses $d$ features." },
+    { "front_md": "Différence entre RMSNorm et LayerNorm ?", "back_md": "RMSNorm ne soustrait pas la moyenne : elle divise seulement par la racine de la moyenne des carrés." },
+    { "front_md": "Rôle de $\\gamma$ et $\\beta$ ?", "back_md": "Permettre au réseau de réapprendre l’échelle et le décalage voulus après normalisation." },
+    { "front_md": "Que fait BatchNorm à l’inférence ?", "back_md": "Elle utilise des moyennes mobiles de $\\mu$ et $\\sigma^2$ calculées pendant l’entraînement." },
+    { "front_md": "Pourquoi LayerNorm est-elle préférée dans les Transformers ?", "back_md": "Elle ne dépend pas du batch ni de la longueur de séquence, et se comporte pareil en entraînement et en inférence." },
+    { "front_md": "Explication actuelle de l’efficacité de BatchNorm ?", "back_md": "Elle lisse le paysage de perte (gradients plus prévisibles), ce qui autorise des learning rates plus élevés." },
+    { "front_md": "Quelle invariance la normalisation apporte-t-elle aux poids ?", "back_md": "Une invariance d’échelle : multiplier $W$ par $\\alpha > 0$ ne change pas la sortie normalisée." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Tu entraînes un modèle avec des batchs de 2 exemples par GPU. Quelle normalisation éviter ?",
+      "choices": [
+        "LayerNorm",
+        "RMSNorm",
+        "BatchNorm",
+        "GroupNorm"
+      ],
+      "answer": 2,
+      "explanation_md": "BatchNorm estime moyenne et variance sur le batch : avec 2 exemples, l’estimation est très bruitée. Les trois autres calculent leurs statistiques à l’intérieur de chaque exemple."
+    },
+    {
+      "question_md": "Que calcule RMSNorm que LayerNorm calcule aussi ?",
+      "choices": [
+        "La moyenne des features",
+        "Une moyenne mobile sur le batch",
+        "La variance sur le batch",
+        "Une statistique d’échelle sur les features de l’exemple"
+      ],
+      "answer": 3,
+      "explanation_md": "Les deux divisent par une mesure d’échelle calculée sur les features de chaque exemple. Seule LayerNorm soustrait la moyenne, et aucune n’utilise le batch."
+    },
+    {
+      "question_md": "Un modèle CNN donne de bonnes prédictions en lot, mais des résultats incohérents image par image. Cause la plus probable ?",
+      "choices": [
+        "Le modèle est resté en mode entraînement : BatchNorm utilise les statistiques du batch courant",
+        "LayerNorm est mal placée",
+        "Le learning rate est trop élevé",
+        "Les poids ont été initialisés à zéro"
+      ],
+      "answer": 0,
+      "explanation_md": "Sans `model.eval()`, BatchNorm normalise avec les statistiques du batch d’inférence, si bien que la prédiction d’une image dépend des autres images du lot. Le learning rate n’intervient pas à l’inférence."
+    },
+    {
+      "question_md": "Pour une couche suivie de LayerNorm, que se passe-t-il si on multiplie ses poids par 10 ?",
+      "choices": [
+        "La sortie est multipliée par 10",
+        "La sortie normalisée ne change pas",
+        "La sortie est divisée par 10",
+        "Le réseau diverge"
+      ],
+      "answer": 1,
+      "explanation_md": "La normalisation divise par l’écart-type, qui est lui aussi multiplié par 10 : la sortie est invariante à l’échelle des poids (au $\\epsilon$ près)."
+    },
+    {
+      "question_md": "Quelle combinaison décrit le mieux un LLM récent comme LLaMA ?",
+      "choices": [
+        "BatchNorm en post-norm",
+        "LayerNorm en post-norm, comme le Transformer de 2017",
+        "RMSNorm en pre-norm",
+        "Aucune normalisation"
+      ],
+      "answer": 2,
+      "explanation_md": "LLaMA applique RMSNorm avant l’attention et avant le MLP (pre-norm). Le Transformer original utilisait LayerNorm après l’addition résiduelle (post-norm)."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare BatchNorm et LayerNorm : sur quoi portent les statistiques, et quelles conséquences pratiques en découlent pour les CNN et les Transformers ?",
+      "rubric": [
+        "BatchNorm : statistiques par canal sur le batch (et l’espace)",
+        "LayerNorm : statistiques par exemple sur les features",
+        "BatchNorm : dépend de la taille du batch, comportement différent entre entraînement et inférence",
+        "LayerNorm : indépendante du batch et de la longueur, adaptée aux séquences et à la génération token par token"
+      ],
+      "model_answer_md": "BatchNorm normalise chaque canal avec la moyenne et la variance calculées sur tous les exemples du batch et toutes les positions spatiales. Cela fonctionne très bien pour les CNN avec de grands batchs, mais les statistiques deviennent bruitées avec de petits batchs, et il faut des moyennes mobiles à l’inférence, d’où un comportement différent dans les deux phases. LayerNorm normalise chaque exemple, ou chaque token, sur ses propres features : elle ne dépend ni de la taille du batch ni des autres séquences, et fait exactement le même calcul en entraînement et en inférence. C’est indispensable pour les Transformers, qui traitent des séquences de longueur variable et génèrent souvent un token à la fois."
+    },
+    {
+      "question_md": "Pourquoi les LLM récents utilisent-ils RMSNorm en pre-norm plutôt que LayerNorm en post-norm ?",
+      "rubric": [
+        "Pre-norm : la normalisation est dans la branche, le chemin résiduel reste une identité pure",
+        "Gradients mieux conditionnés, entraînement stable sans long warmup",
+        "RMSNorm : retirer le recentrage ne coûte rien en qualité",
+        "RMSNorm est moins coûteuse (moins de réductions)"
+      ],
+      "model_answer_md": "En post-norm, la LayerNorm est appliquée après l’addition résiduelle : le gradient doit la traverser à chaque couche, ce qui rend les Transformers profonds instables et dépendants d’un warmup soigné. En pre-norm, la normalisation est placée dans la branche, avant l’attention ou le MLP ; le chemin résiduel reste une identité pure qui transporte le gradient sans altération, et l’entraînement devient stable. RMSNorm, de son côté, supprime le recentrage de LayerNorm : l’expérience montre que c’est la remise à l’échelle qui compte, et on économise un calcul de moyenne à chaque appel, ce qui n’est pas négligeable pour des modèles qui en font des milliards."
+    }
+  ]
+}

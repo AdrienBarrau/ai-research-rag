@@ -1,0 +1,137 @@
+{
+  "id": "regularization",
+  "domain": "deep-learning",
+  "title": "Régularisation & généralisation",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Dropout, weight decay, double descente — pourquoi les gros réseaux généralisent quand même.",
+  "sheet": {
+    "intuition_md": "La théorie classique dit : un modèle avec trop de paramètres **surapprend** ; il mémorise le bruit des données d’entraînement et généralise mal. Il faut donc limiter sa capacité ou le **régulariser**.\n\nLes outils classiques :\n- **weight decay** : pénaliser la norme des poids, pour préférer des fonctions « simples » ;\n- **dropout** : éteindre aléatoirement des neurones à l’entraînement, ce qui empêche les co-adaptations fragiles et revient à moyenner un ensemble de sous-réseaux ;\n- **early stopping** : arrêter quand l’erreur de validation remonte ;\n- **augmentation de données** et **label smoothing**.\n\nMais le deep learning bouscule ce cadre. En 2016, Zhang et al. montrent qu’un CNN standard peut atteindre 0 % d’erreur d’entraînement sur CIFAR-10 avec des **étiquettes aléatoires** : sa capacité suffit à tout mémoriser. Pourtant, sur les vraies étiquettes, le même réseau généralise bien. La capacité brute n’explique donc pas la généralisation.\n\nLa **double descente** (Nakkiran et al., 2019) complète le tableau : quand on augmente la taille du modèle, l’erreur de test baisse, **remonte** autour du seuil d’interpolation (là où le modèle atteint tout juste 0 erreur d’entraînement), puis **redescend**. Les très grands modèles se retrouvent du bon côté de la courbe. Une explication : parmi toutes les solutions qui interpolent les données, la descente de gradient tend à trouver des solutions de faible norme, ce qui agit comme une **régularisation implicite**.",
+    "formalism_md": "**Weight decay (L2).** On minimise $\\mathcal{L}(\\theta) + \\tfrac{\\lambda}{2}\\|\\theta\\|^2$. Avec SGD, la mise à jour devient\n$$\\theta \\leftarrow (1 - \\eta\\lambda)\\,\\theta - \\eta\\, \\nabla \\mathcal{L}(\\theta)$$\nles poids sont rétrécis d’un facteur constant à chaque pas. Avec Adam, pénalité L2 et weight decay **ne sont plus équivalents** : c’est l’objet d’AdamW.\n\n**Dropout** (taux $p$). À l’entraînement, chaque activation est multipliée par un masque $m_i \\sim \\mathrm{Bernoulli}(1-p)$ et divisée par $1-p$ (*inverted dropout*) :\n$$\\tilde{h}_i = \\frac{m_i\\, h_i}{1 - p}, \\qquad \\mathbb{E}[\\tilde{h}_i] = h_i$$\nÀ l’inférence, on n’applique rien : l’espérance est déjà correcte.\n\n**Label smoothing** ($\\varepsilon$, $K$ classes) : la cible devient $y_k = (1 - \\varepsilon)\\,\\mathbb{1}[k = c] + \\varepsilon / K$, ce qui empêche les logits de diverger.\n\n**Double descente.** Avec $P$ paramètres et $N$ exemples, l’erreur de test présente un pic vers $P \\approx N$ (seuil d’interpolation). Le même pic apparaît en fonction du **nombre d’époques** (*epoch-wise double descent*) ou, à taille fixe, du nombre d’exemples.",
+    "example_md": "Les régularisations courantes en PyTorch :\n\n```python\nmodel = nn.Sequential(\n    nn.Linear(784, 512), nn.ReLU(),\n    nn.Dropout(p=0.1),                 # actif seulement en model.train()\n    nn.Linear(512, 10),\n)\nopt = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.05)\nloss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)\n```\n\nL’expérience de Zhang et al. en résumé :\n\n```text\nÉtiquettes           Erreur d’entraînement    Erreur de test\nvraies               ≈ 0 %                     faible\naléatoires           ≈ 0 % (plus lent)         ≈ hasard\n```\n\nMême architecture, même optimiseur : seule la **structure des données** change le résultat. La régularisation explicite (dropout, weight decay) améliore un peu le test, mais n’est ni nécessaire ni suffisante pour généraliser.",
+    "pitfalls": [
+      "Croire que la généralisation se contrôle seulement par le nombre de paramètres : les grands réseaux peuvent tout mémoriser et pourtant bien généraliser.",
+      "Laisser le dropout actif à l’inférence (oublier `model.eval()`) : les prédictions deviennent aléatoires.",
+      "Utiliser une pénalité L2 dans la perte avec Adam en pensant faire du weight decay : avec un optimiseur adaptatif, il faut AdamW.",
+      "Conclure trop vite qu’un modèle plus grand est pire : près du seuil d’interpolation, l’erreur de test peut monter avant de redescendre.",
+      "Utiliser beaucoup de dropout dans les très grands LLM : ils sont entraînés environ une époque sur des données massives et n’en utilisent généralement pas."
+    ],
+    "connections": [
+      { "id": "adam", "why": "AdamW découple le weight decay de la mise à jour adaptative." },
+      { "id": "data-augmentation", "why": "L’augmentation est une régularisation par les données." },
+      { "id": "scaling-laws", "why": "À grande échelle, plus de paramètres et de données font baisser la perte de façon prévisible." },
+      { "id": "sgd-momentum", "why": "La descente de gradient stochastique apporte une régularisation implicite." },
+      { "id": "pruning-sparsity", "why": "L’hypothèse du billet de loterie interroge aussi ce qui, dans un grand réseau, généralise." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1611.03530",
+        "title": "Understanding deep learning requires rethinking generalization",
+        "year": 2016,
+        "why": "Montre que les réseaux standards mémorisent des étiquettes aléatoires : la capacité n’explique pas la généralisation."
+      },
+      {
+        "arxiv_id": "1912.02292",
+        "title": "Deep Double Descent: Where Bigger Models and More Data Hurt",
+        "year": 2019,
+        "why": "Met en évidence la double descente en fonction de la taille du modèle, des époques et des données."
+      },
+      {
+        "arxiv_id": "1711.05101",
+        "title": "Decoupled Weight Decay Regularization",
+        "year": 2017,
+        "why": "Distingue pénalité L2 et weight decay avec Adam, et propose AdamW."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Effet du weight decay sur la mise à jour SGD ?", "back_md": "$\\theta \\leftarrow (1 - \\eta\\lambda)\\theta - \\eta\\nabla\\mathcal{L}$ : les poids sont rétrécis d’un facteur constant à chaque pas." },
+    { "front_md": "Pourquoi divise-t-on par $1 - p$ dans l’*inverted dropout* ?", "back_md": "Pour que l’espérance des activations soit inchangée ; on n’a alors rien à faire à l’inférence." },
+    { "front_md": "Que montre l’expérience des étiquettes aléatoires de Zhang et al. ?", "back_md": "Un réseau standard peut mémoriser des étiquettes aléatoires : sa capacité seule n’explique pas pourquoi il généralise." },
+    { "front_md": "Qu’est-ce que le seuil d’interpolation ?", "back_md": "La taille de modèle à partir de laquelle il atteint tout juste 0 erreur d’entraînement ; l’erreur de test y présente un pic." },
+    { "front_md": "Décris la double descente.", "back_md": "Quand la taille augmente, l’erreur de test baisse, remonte près du seuil d’interpolation, puis redescend." },
+    { "front_md": "Qu’est-ce que la régularisation implicite ?", "back_md": "La tendance de l’optimiseur (SGD) à trouver, parmi les solutions possibles, celles qui généralisent (faible norme, minima plats)." },
+    { "front_md": "Que fait le label smoothing ?", "back_md": "Il remplace la cible one-hot par $(1-\\varepsilon)$ sur la bonne classe et $\\varepsilon/K$ partout, ce qui limite la surconfiance." },
+    { "front_md": "Pourquoi les grands LLM utilisent-ils peu de dropout ?", "back_md": "Ils voient chaque donnée environ une fois : le risque de surapprentissage est faible, et le dropout ralentirait l’apprentissage." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un CNN atteint 0 % d’erreur d’entraînement sur des images aux étiquettes aléatoires. Qu’en conclut-on ?",
+      "choices": [
+        "Le réseau est mal implémenté",
+        "Le réseau a assez de capacité pour mémoriser : la capacité seule n’explique pas la généralisation",
+        "Le réseau généralisera bien sur ces données",
+        "Il faut plus de dropout pour corriger le problème"
+      ],
+      "answer": 1,
+      "explanation_md": "C’est le résultat de Zhang et al. : le même réseau généralise bien avec les vraies étiquettes et pas du tout avec des étiquettes aléatoires. Ce sont les données et l’optimisation, pas la seule capacité, qui expliquent la généralisation."
+    },
+    {
+      "question_md": "Dans la double descente en fonction de la taille du modèle, où se situe le pic d’erreur de test ?",
+      "choices": [
+        "Pour les plus petits modèles",
+        "Pour les plus grands modèles",
+        "Près du seuil d’interpolation, quand le modèle atteint tout juste 0 erreur d’entraînement",
+        "Il n’y a pas de pic"
+      ],
+      "answer": 2,
+      "explanation_md": "Au seuil d’interpolation, il existe à peu près une seule façon d’ajuster toutes les données, y compris le bruit ; au-delà, l’optimiseur peut choisir parmi de nombreuses solutions, dont certaines généralisent bien."
+    },
+    {
+      "question_md": "À l’inférence, un réseau entraîné avec *inverted dropout* ($p = 0{,}2$)…",
+      "choices": [
+        "n’applique aucun masque ni facteur correctif",
+        "multiplie les activations par 0,8",
+        "applique un masque aléatoire de taux 0,2",
+        "divise les activations par 0,8"
+      ],
+      "answer": 0,
+      "explanation_md": "La division par $1 - p$ est faite à l’entraînement : l’espérance des activations est déjà correcte, donc à l’inférence on utilise le réseau tel quel."
+    },
+    {
+      "question_md": "Pourquoi AdamW existe-t-il ?",
+      "choices": [
+        "Pour supprimer les moments d’Adam",
+        "Pour ajouter du dropout dans l’optimiseur",
+        "Pour remplacer la pénalité L2 par du label smoothing",
+        "Parce qu’avec Adam, une pénalité L2 dans la perte n’équivaut plus à un weight decay"
+      ],
+      "answer": 3,
+      "explanation_md": "Adam divise le gradient, y compris celui de la pénalité L2, par sa racine de moment d’ordre 2 : les poids à fort gradient sont moins régularisés. AdamW applique le decay directement sur les poids, séparément."
+    },
+    {
+      "question_md": "Laquelle de ces techniques **n’est pas** une régularisation explicite ?",
+      "choices": [
+        "Le weight decay",
+        "La tendance de SGD à converger vers des solutions de faible norme",
+        "Le dropout",
+        "Le label smoothing"
+      ],
+      "answer": 1,
+      "explanation_md": "C’est une régularisation **implicite** : elle vient de la dynamique de l’optimiseur, sans terme ni opération ajoutés au modèle."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Pourquoi le résultat de Zhang et al. (mémorisation d’étiquettes aléatoires) remet-il en cause la vision classique de la généralisation ?",
+      "rubric": [
+        "Vision classique : la capacité (nombre de paramètres, VC-dimension) borne la généralisation",
+        "Le réseau a assez de capacité pour mémoriser des étiquettes aléatoires",
+        "Pourtant le même réseau généralise sur de vraies étiquettes",
+        "Donc la généralisation dépend aussi des données et de l’optimiseur (régularisation implicite)"
+      ],
+      "model_answer_md": "La vision classique lie la généralisation à la capacité du modèle : un modèle capable d’ajuster n’importe quel étiquetage devrait surapprendre. Zhang et al. montrent qu’un CNN standard atteint 0 % d’erreur d’entraînement même avec des étiquettes tirées au hasard : il a donc la capacité de tout mémoriser. Or le même réseau, avec le même optimiseur, généralise très bien sur les vraies étiquettes. Les bornes fondées sur la seule capacité sont donc inutiles ici. Ce qui fait la différence, c’est la structure des vraies données et le biais de l’optimisation, qui préfère des solutions simples parmi toutes celles qui interpolent : on parle de régularisation implicite. La régularisation explicite aide un peu, mais n’est ni nécessaire ni suffisante."
+    },
+    {
+      "question_md": "Décris la double descente et explique ce qu’elle change dans le choix de la taille d’un modèle.",
+      "rubric": [
+        "Courbe : baisse, pic près du seuil d’interpolation, nouvelle baisse",
+        "Le pic correspond à un modèle juste capable d’interpoler, qui ajuste aussi le bruit",
+        "Au-delà, de nombreuses solutions existent et l’optimiseur choisit des solutions régulières",
+        "Conséquence : augmenter la taille peut améliorer le test même après 0 erreur d’entraînement ; attention aussi à l’epoch-wise double descent"
+      ],
+      "model_answer_md": "Quand on augmente la taille d’un modèle, l’erreur de test commence par baisser comme prévu, puis remonte jusqu’à un pic autour du seuil d’interpolation, où le modèle parvient tout juste à ajuster parfaitement les données d’entraînement, bruit compris. Au-delà, l’erreur redescend, souvent sous le premier minimum. Une explication : au seuil, il n’existe qu’une solution qui interpole et elle est très irrégulière ; avec beaucoup plus de paramètres, il en existe une infinité et l’optimiseur tend vers les plus régulières. En pratique, il ne faut pas s’arrêter à un modèle de taille intermédiaire parce qu’il commence à surapprendre : un modèle beaucoup plus grand peut mieux généraliser. Le même phénomène existe en fonction du nombre d’époques, ce qui peut tromper un early stopping trop précoce."
+    }
+  ]
+}

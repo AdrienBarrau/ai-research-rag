@@ -1,0 +1,124 @@
+{
+  "id": "backprop",
+  "domain": "deep-learning",
+  "title": "Rétropropagation & graphes de calcul",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 12,
+  "summary": "Comment la règle de la chaîne, appliquée en sens inverse sur un graphe, calcule tous les gradients en une passe.",
+  "sheet": {
+    "intuition_md": "Entraîner un réseau, c’est ajuster des millions de paramètres pour faire baisser une perte $\\mathcal{L}$. Il faut donc savoir, pour **chaque** paramètre, dans quel sens le bouger : c’est le gradient $\\partial \\mathcal{L} / \\partial \\theta$.\n\nUn réseau n’est qu’une **composition d’opérations simples** (produits matriciels, additions, ReLU…). On peut l’écrire comme un **graphe de calcul** : chaque nœud est une opération, chaque arête porte un tenseur.\n\nLa **rétropropagation** applique la règle de la chaîne sur ce graphe, **de la sortie vers l’entrée** :\n- une **passe avant** calcule les valeurs et les mémorise ;\n- une **passe arrière** part de $\\partial \\mathcal{L}/\\partial \\mathcal{L} = 1$ et, nœud par nœud, multiplie par la dérivée locale pour obtenir le gradient de chaque entrée.\n\nL’idée clé : chaque nœud n’a besoin de connaître que **sa propre dérivée locale**. Le coût total de la passe arrière est du même ordre que celui de la passe avant (environ 2 à 3 fois), quel que soit le nombre de paramètres. C’est ce qui rend l’apprentissage profond possible.\n\nC’est un cas particulier de la **différentiation automatique en mode inverse** (*reverse-mode autodiff*), qu’implémentent PyTorch (`loss.backward()`) et JAX (`jax.grad`).",
+    "formalism_md": "Soit une composition $\\mathcal{L} = f_L \\circ f_{L-1} \\circ \\dots \\circ f_1(x)$, avec $h_0 = x$ et $h_\\ell = f_\\ell(h_{\\ell-1}; \\theta_\\ell)$.\n\nOn note $\\delta_\\ell = \\dfrac{\\partial \\mathcal{L}}{\\partial h_\\ell}$ (le « signal d’erreur » de la couche $\\ell$). La règle de la chaîne donne la récurrence arrière :\n$$\\delta_{\\ell-1} = \\left(\\frac{\\partial h_\\ell}{\\partial h_{\\ell-1}}\\right)^{\\!\\top} \\delta_\\ell, \\qquad \\frac{\\partial \\mathcal{L}}{\\partial \\theta_\\ell} = \\left(\\frac{\\partial h_\\ell}{\\partial \\theta_\\ell}\\right)^{\\!\\top} \\delta_\\ell$$\n\nOn ne forme **jamais** la jacobienne complète : on calcule directement le produit **vecteur-jacobienne** (VJP). Pour une couche linéaire $h = W a$ :\n$$\\frac{\\partial \\mathcal{L}}{\\partial W} = \\delta\\, a^{\\top}, \\qquad \\frac{\\partial \\mathcal{L}}{\\partial a} = W^{\\top} \\delta$$\nPour une ReLU $h = \\max(0, z)$ : $\\partial \\mathcal{L}/\\partial z = \\delta \\odot \\mathbb{1}[z > 0]$.\n\n**Mode inverse vs mode direct.** Pour $f : \\mathbb{R}^n \\to \\mathbb{R}^m$, le mode direct coûte $O(n)$ passes, le mode inverse $O(m)$ passes. Une perte est scalaire ($m = 1$) : une seule passe arrière donne **tout** le gradient. Quand un nœud est utilisé plusieurs fois (branches), on **additionne** les gradients qui lui reviennent.",
+    "example_md": "Un neurone : $z = w x + b$, $\\hat{y} = \\sigma(z)$, $\\mathcal{L} = (\\hat{y} - y)^2$, avec $x = 2$, $w = 0{,}5$, $b = 0$, $y = 1$.\n\n```text\nPasse avant :\n  z = 0,5·2 + 0 = 1\n  ŷ = σ(1) ≈ 0,731\n  L = (0,731 − 1)² ≈ 0,072\n\nPasse arrière :\n  ∂L/∂ŷ = 2(ŷ − y)          ≈ −0,538\n  ∂ŷ/∂z = σ(z)(1 − σ(z))    ≈ 0,197\n  ∂L/∂z = −0,538 · 0,197    ≈ −0,106\n  ∂L/∂w = ∂L/∂z · x         ≈ −0,212\n  ∂L/∂b = ∂L/∂z · 1         ≈ −0,106\n```\n\nEn PyTorch, la même chose s’écrit :\n\n```python\nw = torch.tensor(0.5, requires_grad=True)\nloss = (torch.sigmoid(w * 2.0) - 1.0) ** 2\nloss.backward()      # w.grad ≈ -0.212\n```\n\nLe gradient est négatif : augmenter $w$ fait baisser la perte, la descente de gradient augmentera donc $w$.",
+    "pitfalls": [
+      "Confondre rétropropagation et descente de gradient : la première **calcule** les gradients, la seconde les **utilise** pour mettre à jour les poids.",
+      "Oublier que la passe avant doit **mémoriser** les activations : c’est la principale source de consommation mémoire à l’entraînement (d’où le *gradient checkpointing*).",
+      "Penser que backprop calcule des jacobiennes complètes : on ne calcule que des produits vecteur-jacobienne, sinon ce serait intraitable.",
+      "Oublier d’**additionner** les gradients d’une variable utilisée plusieurs fois (et, en PyTorch, oublier `zero_grad()`, car les gradients s’accumulent entre itérations).",
+      "Croire que les gradients sont toujours bien conditionnés : en multipliant des jacobiennes sur de nombreuses couches, ils peuvent **exploser ou disparaître**."
+    ],
+    "connections": [
+      { "id": "activations-init", "why": "La dérivée des activations et l’échelle des poids décident si le gradient survit à la passe arrière." },
+      { "id": "residual", "why": "Le raccourci identité ajoute un chemin où le gradient passe sans être multiplié." },
+      { "id": "sgd-momentum", "why": "Utilise les gradients calculés par backprop pour mettre à jour les paramètres." },
+      { "id": "rnn-lstm", "why": "La rétropropagation à travers le temps déroule le RNN en un graphe profond." },
+      { "id": "mixed-precision", "why": "La passe arrière en basse précision exige le loss scaling pour éviter les gradients nuls." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1502.05767",
+        "title": "Automatic differentiation in machine learning: a survey",
+        "year": 2015,
+        "why": "Référence sur la différentiation automatique : modes direct et inverse, et lien avec la rétropropagation."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que calcule la rétropropagation ?", "back_md": "Le gradient de la perte par rapport à **tous** les paramètres, en une passe arrière sur le graphe de calcul." },
+    { "front_md": "Pourquoi le mode inverse est-il adapté à l’entraînement ?", "back_md": "La perte est scalaire ($m = 1$) : une seule passe arrière suffit, alors que le mode direct demanderait une passe par paramètre." },
+    { "front_md": "Gradient d’une couche linéaire $h = Wa$ par rapport à $W$ ?", "back_md": "$\\partial \\mathcal{L}/\\partial W = \\delta\\, a^{\\top}$, où $\\delta = \\partial \\mathcal{L}/\\partial h$." },
+    { "front_md": "Gradient d’une couche linéaire $h = Wa$ par rapport à son entrée $a$ ?", "back_md": "$W^{\\top} \\delta$ : le signal d’erreur repart vers la couche précédente." },
+    { "front_md": "Que fait la ReLU au gradient ?", "back_md": "Elle le laisse passer là où $z > 0$ et le met à zéro ailleurs." },
+    { "front_md": "Pourquoi l’entraînement consomme-t-il plus de mémoire que l’inférence ?", "back_md": "La passe avant doit stocker les activations intermédiaires pour calculer les gradients de la passe arrière." },
+    { "front_md": "Que se passe-t-il quand une variable est utilisée par deux branches ?", "back_md": "Les gradients venant des deux branches s’**additionnent**." },
+    { "front_md": "Coût de la passe arrière par rapport à la passe avant ?", "back_md": "Du même ordre de grandeur (environ 2 à 3 fois), indépendamment du nombre de paramètres." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi utilise-t-on la différentiation automatique en mode **inverse** pour entraîner un réseau ?",
+      "choices": [
+        "Parce qu’elle est plus précise numériquement",
+        "Parce que la perte est scalaire : une passe arrière donne le gradient de tous les paramètres",
+        "Parce que le mode direct ne fonctionne pas sur GPU",
+        "Parce qu’elle évite de stocker les activations"
+      ],
+      "answer": 1,
+      "explanation_md": "Le coût du mode inverse est proportionnel au nombre de **sorties** (ici 1). La précision est la même dans les deux modes, et c’est justement le mode inverse qui oblige à stocker les activations."
+    },
+    {
+      "question_md": "Pour $h = Wa$ avec $\\delta = \\partial \\mathcal{L}/\\partial h$, que vaut $\\partial \\mathcal{L}/\\partial W$ ?",
+      "choices": [
+        "$W^{\\top} \\delta$",
+        "$a\\, \\delta^{\\top} W$",
+        "$\\delta\\, a^{\\top}$",
+        "$\\delta \\odot a$"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\delta\\, a^{\\top}$ est un produit extérieur, de la même forme que $W$. $W^{\\top}\\delta$ est le gradient par rapport à l’entrée $a$, pas aux poids."
+    },
+    {
+      "question_md": "Qu’est-ce qui consomme le plus de mémoire lors de l’entraînement d’un grand réseau, à cause de la rétropropagation ?",
+      "choices": [
+        "Les activations mémorisées pendant la passe avant",
+        "Le code du graphe de calcul",
+        "Les jacobiennes complètes de chaque couche",
+        "Les étiquettes du batch"
+      ],
+      "answer": 0,
+      "explanation_md": "Backprop a besoin des activations intermédiaires. Les jacobiennes complètes ne sont jamais formées (on calcule des produits vecteur-jacobienne), et les étiquettes sont négligeables."
+    },
+    {
+      "question_md": "En PyTorch, pourquoi appelle-t-on `optimizer.zero_grad()` à chaque itération ?",
+      "choices": [
+        "Pour réinitialiser les poids",
+        "Pour libérer les activations de la passe avant",
+        "Pour désactiver le calcul des gradients en inférence",
+        "Parce que `backward()` **additionne** les gradients aux valeurs existantes"
+      ],
+      "answer": 3,
+      "explanation_md": "Les gradients s’accumulent par défaut, ce qui permet l’accumulation volontaire sur plusieurs mini-batchs. Il faut donc les remettre à zéro, sinon on mélange les itérations. Désactiver les gradients en inférence, c’est `torch.no_grad()`."
+    },
+    {
+      "question_md": "Un réseau très profond sans précaution particulière souffre souvent de gradients qui disparaissent. Pourquoi ?",
+      "choices": [
+        "Parce que la perte devient nulle",
+        "Parce que le gradient est un **produit** de nombreuses jacobiennes dont la norme est souvent inférieure à 1",
+        "Parce que backprop ignore les premières couches",
+        "Parce que le mode inverse perd de la précision avec la profondeur"
+      ],
+      "answer": 1,
+      "explanation_md": "La règle de la chaîne multiplie les dérivées locales couche après couche. Si leurs normes sont < 1 (sigmoïdes saturées, poids trop petits), le produit tend vers 0. L’initialisation, la normalisation et les connexions résiduelles corrigent ce problème."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment la rétropropagation calcule le gradient d’un réseau à plusieurs couches, et pourquoi son coût ne dépend pas du nombre de paramètres de façon multiplicative.",
+      "rubric": [
+        "Passe avant qui calcule et mémorise les activations",
+        "Passe arrière qui part de la perte et applique la règle de la chaîne couche par couche",
+        "Chaque nœud n’utilise que sa dérivée locale (produit vecteur-jacobienne)",
+        "Coût du même ordre qu’une passe avant, car la perte est scalaire (mode inverse)"
+      ],
+      "model_answer_md": "On effectue d’abord une passe avant qui calcule chaque activation et la garde en mémoire. Puis on part de la perte, de gradient 1 par rapport à elle-même, et on remonte le graphe : à chaque nœud, on multiplie le signal d’erreur reçu par la dérivée locale de l’opération, ce qui donne à la fois le gradient de ses paramètres et le signal à transmettre à ses entrées. On ne forme jamais de jacobienne complète, seulement des produits vecteur-jacobienne. Comme la perte est un scalaire, une seule passe arrière suffit pour obtenir le gradient de tous les paramètres. Son coût est donc du même ordre que celui de la passe avant, au lieu d’une passe par paramètre en mode direct."
+    },
+    {
+      "question_md": "Pourquoi les gradients peuvent-ils exploser ou disparaître dans un réseau profond, et quelles solutions architecturales y répondent ?",
+      "rubric": [
+        "Le gradient est un produit de jacobiennes, une par couche",
+        "Normes systématiquement < 1 : disparition ; > 1 : explosion",
+        "Au moins deux solutions : bonne initialisation, normalisation, connexions résiduelles, activations non saturantes, clipping"
+      ],
+      "model_answer_md": "Par la règle de la chaîne, le gradient par rapport aux premières couches est le produit des jacobiennes de toutes les couches suivantes. Si ces jacobiennes ont typiquement une norme inférieure à 1, par exemple avec des sigmoïdes saturées ou des poids trop petits, le produit décroît exponentiellement avec la profondeur et les premières couches n’apprennent plus. Avec des normes supérieures à 1, il explose. On y répond par une initialisation qui préserve la variance (He, Xavier), des activations non saturantes comme la ReLU, des couches de normalisation, et surtout des connexions résiduelles, qui offrent un chemin identité où le gradient passe sans être atténué. Le gradient clipping limite les explosions."
+    }
+  ]
+}

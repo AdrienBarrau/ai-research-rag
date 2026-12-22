@@ -1,0 +1,138 @@
+{
+  "id": "cnn",
+  "domain": "deep-learning",
+  "title": "Réseaux convolutifs",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 14,
+  "summary": "Partage de poids, invariance par translation, et l’évolution de VGG à ConvNeXt.",
+  "sheet": {
+    "intuition_md": "Une image de $224 \\times 224$ pixels en couleur, c’est 150 000 valeurs. Une couche dense vers 1 000 neurones demanderait 150 millions de poids, et ne saurait pas qu’un chat en haut à gauche est le même chat qu’en bas à droite.\n\nLa **convolution** exploite deux propriétés des images :\n- la **localité** : un pixel est surtout lié à ses voisins, donc chaque neurone ne regarde qu’une petite fenêtre (par exemple $3 \\times 3$) ;\n- la **stationnarité** : un motif (un bord, un œil) a le même sens partout, donc on **partage** les mêmes poids à toutes les positions.\n\nUn filtre glisse sur l’image et produit une **carte de caractéristiques** qui indique où son motif apparaît. Cette opération est **équivariante par translation** : décaler l’image décale la carte d’autant. En empilant les couches et en réduisant la résolution (pooling, pas > 1), le **champ réceptif** grandit : les premières couches détectent des bords, les suivantes des textures, puis des parties d’objets, puis des objets.\n\nL’histoire des architectures :\n- **AlexNet** (2012) lance le deep learning en vision ;\n- **VGG** (2014) montre qu’empiler des petits filtres $3 \\times 3$ suffit ;\n- **ResNet** (2015) rend possibles plus de 100 couches ;\n- **ConvNeXt** (2022) modernise le CNN avec les recettes des Vision Transformers et les égale.",
+    "formalism_md": "Convolution 2D (en réalité une corrélation croisée) d’une entrée $X$ à $C_{in}$ canaux par un noyau $K$ de taille $k \\times k$, pour le canal de sortie $o$ :\n$$Y_{o}(i, j) = b_o + \\sum_{c=1}^{C_{in}} \\sum_{u=0}^{k-1} \\sum_{v=0}^{k-1} K_{o,c}(u, v)\\, X_c(i\\, s + u,\\; j\\, s + v)$$\noù $s$ est le pas (*stride*).\n\n**Paramètres :** $C_{out} \\times C_{in} \\times k^2 + C_{out}$, indépendamment de la taille de l’image.\n\n**Taille de sortie** pour une entrée $n$, un padding $p$ et un pas $s$ :\n$$n_{out} = \\left\\lfloor \\frac{n + 2p - k}{s} \\right\\rfloor + 1$$\n\n**Champ réceptif.** Deux convolutions $3 \\times 3$ empilées voient une zone $5 \\times 5$ ; trois voient $7 \\times 7$, avec $3 \\cdot 9 C^2 = 27 C^2$ paramètres au lieu de $49 C^2$ pour un seul filtre $7 \\times 7$ (l’argument de VGG).\n\n**Convolution en profondeur** (*depthwise*, ConvNeXt, MobileNet) : un filtre par canal, sans mélange entre canaux ($C \\times k^2$ paramètres), suivie de convolutions $1 \\times 1$ qui mélangent les canaux.",
+    "example_md": "Détection de bords verticaux avec un filtre de Sobel sur une image $4 \\times 4$ (bord entre les colonnes 2 et 3) :\n\n```text\nImage X :          Filtre K :\n0 0 9 9            -1 0 1\n0 0 9 9            -2 0 2\n0 0 9 9            -1 0 1\n0 0 9 9\n\nSortie (sans padding, pas 1) : 2 × 2\n36 36\n36 36\n```\n\nChaque valeur vaut $(9 - 0) \\times (1 + 2 + 1) = 36$ : le filtre répond fortement là où l’intensité augmente de gauche à droite. Un CNN **apprend** de tels filtres au lieu de les recevoir à la main.\n\nCompter les paramètres d’une couche `nn.Conv2d(64, 128, kernel_size=3)` : $128 \\times 64 \\times 9 + 128 = 73\\,856$, que l’image fasse $32 \\times 32$ ou $1024 \\times 1024$.",
+    "pitfalls": [
+      "Dire que la convolution est **invariante** par translation : elle est **équivariante** (la sortie se décale avec l’entrée) ; l’invariance vient du pooling global final.",
+      "Oublier que le nombre de paramètres ne dépend pas de la taille de l’image, mais que le **coût de calcul** et la mémoire des activations, si.",
+      "Confondre champ réceptif théorique et effectif : en pratique, les pixels centraux du champ pèsent bien plus que ceux du bord.",
+      "Croire que les Transformers ont rendu les CNN obsolètes : ConvNeXt montre qu’un CNN modernisé égale un ViT à budget comparable, et les CNN restent dominants sur l’embarqué.",
+      "Négliger les biais inductifs : avec peu de données, un CNN généralise mieux qu’un ViT, qui doit apprendre la localité lui-même."
+    ],
+    "connections": [
+      { "id": "residual", "why": "ResNet a permis d’empiler plus de 100 couches de convolution." },
+      { "id": "normalization", "why": "BatchNorm est la normalisation historique des CNN." },
+      { "id": "vit", "why": "Le ViT abandonne le biais de localité ; ConvNeXt répond en modernisant le CNN." },
+      { "id": "data-augmentation", "why": "Les augmentations complètent les invariances que la convolution ne garantit pas (rotation, échelle)." },
+      { "id": "detection", "why": "Les détecteurs classiques reposent sur un backbone convolutif." },
+      { "id": "segmentation", "why": "U-Net combine un encodeur et un décodeur convolutifs." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1409.1556",
+        "title": "Very Deep Convolutional Networks for Large-Scale Image Recognition",
+        "year": 2014,
+        "why": "VGG : la profondeur avec des filtres $3 \\times 3$ uniformes."
+      },
+      {
+        "arxiv_id": "1512.03385",
+        "title": "Deep Residual Learning for Image Recognition",
+        "year": 2015,
+        "why": "ResNet : les raccourcis qui ont débloqué les CNN très profonds."
+      },
+      {
+        "arxiv_id": "2201.03545",
+        "title": "A ConvNet for the 2020s",
+        "year": 2022,
+        "why": "ConvNeXt : un CNN modernisé qui rivalise avec les Vision Transformers."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Quelles sont les deux hypothèses exploitées par la convolution ?", "back_md": "La **localité** (fenêtres réduites) et la **stationnarité** (mêmes poids partout)." },
+    { "front_md": "Nombre de paramètres d’une convolution $k \\times k$ de $C_{in}$ vers $C_{out}$ canaux ?", "back_md": "$C_{out} C_{in} k^2 + C_{out}$, indépendant de la taille de l’image." },
+    { "front_md": "Taille de sortie d’une convolution ?", "back_md": "$\\lfloor (n + 2p - k)/s \\rfloor + 1$." },
+    { "front_md": "Équivariance ou invariance par translation ?", "back_md": "La convolution est **équivariante** ; l’invariance s’obtient avec du pooling (surtout le pooling global)." },
+    { "front_md": "Champ réceptif de trois convolutions $3 \\times 3$ empilées ?", "back_md": "$7 \\times 7$, avec moins de paramètres et plus de non-linéarités qu’un filtre $7 \\times 7$." },
+    { "front_md": "Qu’est-ce qu’une convolution depthwise ?", "back_md": "Un filtre par canal, sans mélange entre canaux ; le mélange est fait ensuite par des convolutions $1 \\times 1$." },
+    { "front_md": "Que montre ConvNeXt ?", "back_md": "Qu’un CNN modernisé (grands noyaux, LayerNorm, GELU, recette d’entraînement des ViT) égale les Vision Transformers." },
+    { "front_md": "Que détectent typiquement les premières couches d’un CNN ?", "back_md": "Des bords et des couleurs ; les couches suivantes des textures, des parties d’objets, puis des objets." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de paramètres compte `nn.Conv2d(3, 16, kernel_size=5)` ?",
+      "choices": [
+        "$3 \\times 16 \\times 5 = 240$",
+        "Cela dépend de la taille de l’image",
+        "$16 \\times 25 + 16 = 416$",
+        "$3 \\times 16 \\times 25 + 16 = 1\\,216$"
+      ],
+      "answer": 3,
+      "explanation_md": "Chaque filtre de sortie a $C_{in} \\times k^2 = 75$ poids, plus un biais : $16 \\times 75 + 16 = 1\\,216$. La taille de l’image n’intervient pas."
+    },
+    {
+      "question_md": "Une entrée $32 \\times 32$ passe par une convolution $3 \\times 3$, padding 1, pas 2. Quelle est la taille de sortie ?",
+      "choices": [
+        "$16 \\times 16$",
+        "$15 \\times 15$",
+        "$32 \\times 32$",
+        "$30 \\times 30$"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\lfloor (32 + 2 - 3)/2 \\rfloor + 1 = \\lfloor 15{,}5 \\rfloor + 1 = 16$."
+    },
+    {
+      "question_md": "Pourquoi VGG préfère-t-il trois convolutions $3 \\times 3$ à une convolution $7 \\times 7$ ?",
+      "choices": [
+        "Le champ réceptif est plus grand",
+        "Même champ réceptif avec moins de paramètres et plus de non-linéarités",
+        "Les GPU ne savent pas calculer de noyaux $7 \\times 7$",
+        "Cela supprime le besoin de padding"
+      ],
+      "answer": 1,
+      "explanation_md": "Les deux voient une zone $7 \\times 7$, mais $27 C^2 < 49 C^2$ paramètres, et trois ReLU au lieu d’une rendent la fonction plus expressive."
+    },
+    {
+      "question_md": "On décale de 10 pixels l’image d’entrée d’une couche de convolution (sans pas). Qu’arrive-t-il à la carte de caractéristiques ?",
+      "choices": [
+        "Elle reste identique",
+        "Elle change de façon imprévisible",
+        "Elle est décalée d’autant (équivariance)",
+        "Elle est retournée"
+      ],
+      "answer": 2,
+      "explanation_md": "Les mêmes poids sont appliqués partout : la réponse suit le motif. L’invariance (sortie identique) demande un pooling global."
+    },
+    {
+      "question_md": "Dans quel cas un CNN est-il généralement préférable à un ViT ?",
+      "choices": [
+        "Avec des centaines de millions d’images de pré-entraînement",
+        "Pour la génération de texte",
+        "Quand on veut une attention globale dès la première couche",
+        "Avec un petit jeu de données et sans pré-entraînement"
+      ],
+      "answer": 3,
+      "explanation_md": "Les biais inductifs du CNN (localité, partage de poids) compensent le manque de données. Le ViT doit apprendre ces régularités et a besoin de beaucoup de données ou d’une forte régularisation."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi une couche de convolution est bien plus économe en paramètres qu’une couche dense sur une image, et quels biais inductifs cela introduit.",
+      "rubric": [
+        "Connexions locales : chaque sortie ne dépend que d’une fenêtre $k \\times k$",
+        "Partage des poids entre toutes les positions",
+        "Nombre de paramètres indépendant de la taille de l’image",
+        "Biais inductifs : localité et équivariance par translation"
+      ],
+      "model_answer_md": "Une couche dense relie chaque pixel à chaque neurone, ce qui donne un nombre de poids proportionnel à la taille de l’image fois le nombre de sorties. La convolution fait deux hypothèses : chaque sortie ne dépend que d’une petite fenêtre locale, et le même détecteur est utile à toutes les positions. On utilise donc un petit noyau $k \\times k$ partagé, et le nombre de paramètres $C_{out} C_{in} k^2$ ne dépend plus de la taille de l’image. Ces hypothèses sont des biais inductifs : la localité, et l’équivariance par translation, qui fait qu’un motif est reconnu de la même façon où qu’il se trouve. Ils aident à généraliser avec peu de données, mais limitent la capacité à relier directement des régions éloignées dans les premières couches."
+    },
+    {
+      "question_md": "Que retenir de ConvNeXt dans le débat CNN contre Vision Transformers ?",
+      "rubric": [
+        "ConvNeXt part d’un ResNet et applique progressivement les choix de conception des ViT",
+        "Exemples : grands noyaux depthwise, LayerNorm, GELU, moins de couches de normalisation et d’activation, recette d’entraînement moderne",
+        "Il égale les ViT (Swin) à budget comparable",
+        "Conclusion : une part de l’avantage des ViT venait de la recette et des choix de conception, pas de l’attention seule"
+      ],
+      "model_answer_md": "ConvNeXt part d’un ResNet-50 et le modernise pas à pas avec les choix des Vision Transformers : recette d’entraînement longue avec augmentations fortes, découpage initial en patchs, convolutions depthwise à grands noyaux $7 \\times 7$, blocs en goulot inversé, LayerNorm au lieu de BatchNorm, GELU, moins de couches de normalisation et d’activation. Le résultat, purement convolutif, égale ou dépasse Swin Transformer à coût comparable sur la classification, la détection et la segmentation. La leçon : une bonne partie de l’avance des ViT venait de la recette d’entraînement et de choix de conception, pas uniquement de l’attention. Les ViT gardent l’avantage d’une architecture uniforme qui passe bien à l’échelle et se combine facilement avec le texte."
+    }
+  ]
+}
