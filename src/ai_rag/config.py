@@ -25,10 +25,18 @@ class Settings(BaseSettings):
     # Une notion complète (fiche + cartes + QCM + questions) dépasse 4 000 tokens de JSON.
     generate_max_tokens: int = 8000
 
-    # Qdrant : cloud si qdrant_url, sinon local (qdrant_path) ou mémoire
+    # Qdrant : serveur si qdrant_url, sinon dossier local (qdrant_path) ou mémoire
     qdrant_url: str = ""
     qdrant_api_key: str = ""
     qdrant_path: str = ""
+
+    # Index hébergé gratuitement : un serveur Qdrant lancé par l'application, dont le dossier de
+    # stockage est archivé dans un dataset Hugging Face (hf_dataset = "pseudo/nom").
+    hf_dataset: str = ""
+    hf_token: str = ""
+    hf_space: str = ""  # Space à redémarrer après chaque ingestion (recharge l'index)
+    qdrant_bin: str = "qdrant"
+    qdrant_storage: str = "data/qdrant-storage"
 
     # Modèles locaux
     dense_model: str = "BAAI/bge-m3"

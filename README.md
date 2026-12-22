@@ -11,7 +11,8 @@ Deux modes dans une même app :
   ouvertes corrigées par IA et un tuteur (mode socratique possible). La répétition espacée (FSRS) fait
   revenir chaque carte au bon moment.
 
-100 % gratuit en production : Qdrant Cloud, Groq, Hugging Face Spaces, Vercel, GitHub Actions.
+100 % gratuit en production, sans carte bancaire : Groq, Hugging Face (Space + dataset), Vercel, GitHub
+Actions. L'index Qdrant tourne dans le Space ; son stockage est archivé dans un dataset Hugging Face.
 
 ## Comment ça marche
 
@@ -30,6 +31,9 @@ papiers clés des notions┘  ↳ repli PDF             chunks par section   ┘
 - **Recherche hybride** dense + BM25 fusionnée (RRF), puis reranking par cross-encoder. Filtres par période
   et par domaine. Deux modes : *Rapide* (sans LLM pour la recherche) et *Approfondi* (reformulation,
   reranking, complément en direct sur arXiv si la base ne couvre pas la question).
+- **Index sans service payant** : un serveur Qdrant (binaire officiel) est lancé par l'API et par le job
+  d'ingestion. Le job récupère l'index depuis un dataset Hugging Face privé, l'enrichit, le republie, puis
+  redémarre le Space qui recharge la nouvelle version.
 - **Embeddings toujours locaux** (sentence-transformers) : une erreur lève une exception, jamais de
   vecteur nul indexé.
 
@@ -49,7 +53,7 @@ git clone https://github.com/AdrienBarrau/ai-research-rag.git
 cd ai-research-rag
 python -m venv .venv && source .venv/bin/activate   # Windows : .\.venv\Scripts\Activate.ps1
 make install                                          # pip install -e ".[dev]" + npm install
-cp .env.example .env                                  # clés Groq / Qdrant (optionnelles en local)
+cp .env.example .env                                  # clés (optionnelles en local)
 ```
 
 Sans aucune clé, avec le backend factice (réponses de démonstration) :
@@ -76,7 +80,7 @@ Tests et lint : `make test`, `make lint`.
 src/ai_rag/
   sources/      OpenAlex, HF Daily Papers, API arXiv
   extraction/   HTML arXiv → sections, repli PDF, découpage en chunks
-  index/        embeddings (dense + BM25) et store Qdrant
+  index/        embeddings (dense + BM25), store Qdrant, serveur local et archive HF
   ingest/       jobs : foundations, notion-papers, daily, backfill, digest, prune
   rag/          planification, reranking, recherche live, prompt et citations
   learn/        schéma des notions, correction, tuteur, générateur
@@ -87,5 +91,5 @@ web/            frontend Next.js
 
 ## Déploiement
 
-Voir [docs/DEPLOY.md](docs/DEPLOY.md) : Qdrant Cloud, remplissage initial, secrets GitHub, Space Hugging
-Face, Vercel.
+Voir [docs/DEPLOY.md](docs/DEPLOY.md) : dataset et Space Hugging Face, remplissage initial, secrets
+GitHub, Vercel.

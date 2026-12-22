@@ -252,7 +252,9 @@ class Store:
 
 def _make_client() -> QdrantClient:
     if settings.qdrant_url:
-        return QdrantClient(url=settings.qdrant_url, api_key=settings.qdrant_api_key, timeout=60)
+        return QdrantClient(
+            url=settings.qdrant_url, api_key=settings.qdrant_api_key or None, timeout=60
+        )
     if settings.qdrant_path:
         return QdrantClient(path=settings.qdrant_path)
     return QdrantClient(":memory:")

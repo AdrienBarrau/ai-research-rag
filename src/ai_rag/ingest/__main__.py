@@ -9,7 +9,11 @@ import sys
 from datetime import date
 
 from ai_rag.config import settings
+from ai_rag.index import hub
+from ai_rag.index.hosted import hosted_index
 from ai_rag.ingest import jobs
+
+log = logging.getLogger(__name__)
 
 JOBS = ["foundations", "notion-papers", "daily", "backfill", "digest", "prune"]
 
@@ -24,7 +28,14 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
 
-    report = jobs.run(args.job, day=args.date, days=args.days)
+    # Avec HF_DATASET : index téléchargé, servi par Qdrant pendant le job, puis republié.
+    with hosted_index(write=True):
+        report = jobs.run(args.job, day=args.date, days=args.days)
+    if settings.hf_dataset and settings.hf_space:
+        try:
+            hub.restart_space(settings.hf_space)  # le Space recharge l'index au démarrage
+        except Exception as e:  # noqa: BLE001 — l'index est publié, le job a réussi
+            log.warning("Redémarrage du Space %s impossible : %s", settings.hf_space, e)
     md = report.to_markdown()
     print(md)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):

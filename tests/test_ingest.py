@@ -185,3 +185,54 @@ def test_fulltext_replaces_abstract_chunk(store: Store) -> None:
         [FakeDense().embed_query("body")], [FakeSparse().embed_query("body")], limit=50
     )
     assert hits and all(h.chunk.section != "Abstract" for h in hits)
+
+
+# ---------------------------------------------------------------- index hébergé
+@pytest.fixture()
+def hosted_calls(monkeypatch):
+    from contextlib import contextmanager
+
+    import ai_rag.ingest.__main__ as cli
+    from ai_rag.config import settings
+    from ai_rag.index import hub
+
+    calls: list[tuple] = []
+
+    @contextmanager
+    def fake_hosted(write):
+        calls.append(("hosted", write))
+        yield
+
+    monkeypatch.setattr(cli, "hosted_index", fake_hosted)
+    monkeypatch.setattr(hub, "restart_space", lambda space, **k: calls.append(("restart", space)))
+    monkeypatch.setattr(settings, "hf_dataset", "me/index")
+    monkeypatch.setattr(settings, "hf_space", "me/space")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    return calls
+
+
+def test_cli_runs_inside_hosted_index_then_restarts_space(hosted_calls, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "run", lambda name, **kw: IngestReport(job=name))
+    assert cli_main(["daily"]) == 0
+    assert hosted_calls == [("hosted", True), ("restart", "me/space")]
+
+
+def test_cli_does_not_restart_space_when_job_crashes(hosted_calls, monkeypatch) -> None:
+    def boom(name, **kw):
+        raise RuntimeError("qdrant down")
+
+    monkeypatch.setattr(jobs, "run", boom)
+    with pytest.raises(RuntimeError):
+        cli_main(["daily"])
+    assert ("restart", "me/space") not in hosted_calls
+
+
+def test_cli_survives_a_failed_space_restart(hosted_calls, monkeypatch) -> None:
+    from ai_rag.index import hub
+
+    def refuse(space, **k):
+        raise RuntimeError("403")
+
+    monkeypatch.setattr(hub, "restart_space", refuse)
+    monkeypatch.setattr(jobs, "run", lambda name, **kw: IngestReport(job=name))
+    assert cli_main(["daily"]) == 0

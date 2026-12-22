@@ -1,4 +1,4 @@
-.PHONY: install test lint api api-fake web ingest-daily bootstrap docker-build
+.PHONY: install test lint api api-hosted api-fake web ingest-daily bootstrap docker-build
 
 install:
 	pip install -e ".[dev]"
@@ -14,6 +14,10 @@ lint:
 
 api:
 	uvicorn ai_rag.api.main:app --reload --port 8000
+
+# Comme en production : index téléchargé depuis HF_DATASET et servi par QDRANT_BIN.
+api-hosted:
+	PORT=8000 python -m ai_rag.api
 
 api-fake:
 	AI_RAG_FAKE=1 uvicorn ai_rag.api.main:app --reload --port 8000

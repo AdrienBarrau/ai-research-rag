@@ -33,8 +33,11 @@ jobs:
     timeout-minutes: 300
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      QDRANT_URL: ${{ secrets.QDRANT_URL }}
-      QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+      # Index : stockage Qdrant archivé dans un dataset HF, servi par un Qdrant local pendant le job
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_DATASET: ${{ vars.HF_DATASET }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+      QDRANT_VERSION: v1.21.0
       HF_CACHE_DIR: ${{ github.workspace }}/.hf_cache
       TOKENIZERS_PARALLELISM: "false"
       JOB: ${{ github.event_name == 'schedule' && (github.event.schedule == '0 7 1 * *' && 'prune' || 'daily') || inputs.job }}
@@ -61,11 +64,22 @@ jobs:
           key: hf-models-${{ hashFiles('src/ai_rag/config.py') }}
           restore-keys: hf-models-
 
+      - name: Qdrant ${{ env.QDRANT_VERSION }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/qdrant/qdrant/releases/download/${QDRANT_VERSION}/qdrant-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/bin" qdrant
+          echo "QDRANT_BIN=$RUNNER_TEMP/bin/qdrant" >> "$GITHUB_ENV"
+          echo "QDRANT_STORAGE=$RUNNER_TEMP/qdrant-storage" >> "$GITHUB_ENV"
+
       - name: Vérifier les secrets
         run: |
-          if [ -z "$QDRANT_URL" ] || [ -z "$QDRANT_API_KEY" ]; then
-            echo "::error::Secrets QDRANT_URL / QDRANT_API_KEY manquants (voir docs/DEPLOY.md)."
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_DATASET" ]; then
+            echo "::error::Secret HF_TOKEN ou variable HF_DATASET manquant (voir docs/DEPLOY.md)."
             exit 1
+          fi
+          if [ -z "$HF_SPACE" ]; then
+            echo "::warning::Variable HF_SPACE absente : le Space ne sera pas redémarré après l'ingestion."
           fi
           if [ -z "$GROQ_API_KEY" ]; then
             echo "::warning::GROQ_API_KEY absent : pas de TL;DR ni de lettre hebdomadaire."

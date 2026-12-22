@@ -13,3 +13,13 @@ def test_daily_ingest_keeps_itself_enabled() -> None:
     assert "schedule" in job["if"]
     script = "\n".join(s.get("run", "") for s in job["steps"])
     assert "actions/workflows/daily-ingest.yml/enable" in script
+
+
+def test_daily_ingest_uses_the_hosted_index() -> None:
+    wf = yaml.safe_load(WF.read_text(encoding="utf-8"))
+    env = wf["jobs"]["ingest"]["env"]
+    assert env["HF_DATASET"] == "${{ vars.HF_DATASET }}"
+    assert env["HF_TOKEN"] == "${{ secrets.HF_TOKEN }}"
+    assert "QDRANT_URL" not in env and "QDRANT_API_KEY" not in env
+    # le contexte `runner` n'existe pas au niveau du job (seulement dans les steps)
+    assert not any("runner." in str(v) for v in env.values())

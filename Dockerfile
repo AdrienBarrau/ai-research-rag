@@ -1,7 +1,15 @@
 # API FastAPI pour Hugging Face Spaces (SDK Docker, CPU gratuit).
 # Port 7860, utilisateur non-root uid 1000, modèles pré-téléchargés dans l'image
-# (aucun téléchargement au réveil du Space).
+# (aucun téléchargement au réveil du Space). L'index vectoriel est servi par un Qdrant local
+# (binaire statique officiel), dont le stockage est récupéré au démarrage depuis le dataset
+# Hugging Face HF_DATASET (voir docs/DEPLOY.md).
 FROM python:3.11-slim
+
+ARG QDRANT_VERSION=v1.21.0
+ADD https://github.com/qdrant/qdrant/releases/download/${QDRANT_VERSION}/qdrant-x86_64-unknown-linux-musl.tar.gz /tmp/qdrant.tar.gz
+RUN tar -xzf /tmp/qdrant.tar.gz -C /usr/local/bin qdrant \
+    && rm /tmp/qdrant.tar.gz \
+    && qdrant --version
 
 RUN useradd -m -u 1000 user
 USER user
@@ -13,6 +21,7 @@ ENV HOME=/home/user \
     TOKENIZERS_PARALLELISM=false \
     HF_HUB_DISABLE_TELEMETRY=1 \
     HF_CACHE_DIR=/home/user/app/data/hf_cache \
+    QDRANT_STORAGE=/home/user/app/data/qdrant-storage \
     RERANK_CANDIDATES=24
 
 WORKDIR /home/user/app
@@ -30,4 +39,4 @@ RUN python -c "from ai_rag.index.embedding import get_dense, get_sparse; from ai
 COPY --chown=user content ./content
 
 EXPOSE 7860
-CMD ["uvicorn", "ai_rag.api.main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["python", "-m", "ai_rag.api"]
