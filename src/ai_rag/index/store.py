@@ -146,6 +146,9 @@ class Store:
         for i in range(0, len(points), 128):
             self.client.upsert(CHUNKS, points[i : i + 128])
 
+    def delete_chunks(self, ids: list[str]) -> None:
+        self.client.delete(CHUNKS, points_selector=qm.PointIdsList(points=ids))
+
     def hybrid_search(
         self,
         dense_q: list[list[float]],
@@ -161,7 +164,15 @@ class Store:
                 qm.FieldCondition(key="paper.published_ord", range=qm.Range(gte=since.toordinal()))
             )
         if domains:
-            must.append(qm.FieldCondition(key="paper.domains", match=qm.MatchAny(any=domains)))
+            # Les papiers du jour n'ont pas de domaine : on les garde (le reranking trie).
+            must.append(
+                qm.Filter(
+                    should=[
+                        qm.FieldCondition(key="paper.domains", match=qm.MatchAny(any=domains)),
+                        qm.IsEmptyCondition(is_empty=qm.PayloadField(key="paper.domains")),
+                    ]
+                )
+            )
         if arxiv_ids:
             must.append(qm.FieldCondition(key="arxiv_id", match=qm.MatchAny(any=arxiv_ids)))
         flt = qm.Filter(must=must) if must else None

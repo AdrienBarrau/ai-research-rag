@@ -112,7 +112,9 @@ class FakePipeline:
 
 
 class FakeLLM:
-    def complete_json(self, messages: list[dict], model: str | None = None) -> dict:
+    def complete_json(
+        self, messages: list[dict], model: str | None = None, max_tokens: int = 4000
+    ) -> dict:
         answer = messages[-1]["content"]
         score = min(4, len(answer.split()) // 15)
         return {

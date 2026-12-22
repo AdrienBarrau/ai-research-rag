@@ -10,6 +10,9 @@ from ai_rag.sources import arxiv_api, hf_daily
 
 log = logging.getLogger(__name__)
 
+# La recherche live se fait pendant que l'utilisateur attend : un essai, court, sans retry.
+LIVE_TIMEOUT = 8.0
+
 
 def to_scored(p: PaperMeta) -> ScoredChunk:
     chunk = Chunk(
@@ -27,12 +30,12 @@ def to_scored(p: PaperMeta) -> ScoredChunk:
 def live_search(query: str, k: int = 4) -> list[ScoredChunk]:
     papers: list[PaperMeta] = []
     try:
-        papers = hf_daily.search(query, limit=k)
+        papers = hf_daily.search(query, limit=k, timeout=LIVE_TIMEOUT, retries=0)
     except Exception as e:  # noqa: BLE001
         log.warning("Recherche HF Papers impossible : %s", e)
     if not papers:
         try:
-            papers = arxiv_api.search(query, max_results=k)
+            papers = arxiv_api.search(query, max_results=k, timeout=LIVE_TIMEOUT, retries=0)
         except Exception as e:  # noqa: BLE001
             log.warning("Recherche arXiv impossible : %s", e)
     return [to_scored(p) for p in papers if p.abstract]

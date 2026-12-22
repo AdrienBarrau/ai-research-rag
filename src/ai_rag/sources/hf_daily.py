@@ -43,7 +43,12 @@ def fetch_day(day: date, limit: int = 100) -> list[PaperMeta]:
     return papers
 
 
-def search(query: str, limit: int = 5) -> list[PaperMeta]:
-    r = http.get(f"{BASE}/papers/search", params={"q": query, "limit": limit})
+def search(query: str, limit: int = 5, timeout: float = 30.0, retries: int = 3) -> list[PaperMeta]:
+    r = http.get(
+        f"{BASE}/papers/search",
+        params={"q": query, "limit": limit},
+        timeout=timeout,
+        retries=retries,
+    )
     r.raise_for_status()
     return [m for it in r.json()[:limit] if (m := _to_meta(it, "live"))]

@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ai_rag.config import settings
 from ai_rag.curriculum import load_curriculum, notion_index
 from ai_rag.learn.content import list_notions, load_notion, notion_path, notions_dir
 from ai_rag.learn.schema import NotionContent
@@ -89,7 +90,7 @@ def generate_notion(
 
     last: Exception | None = None
     for _ in range(2):
-        data = llm.complete_json(messages)
+        data = llm.complete_json(messages, max_tokens=settings.generate_max_tokens)
         data |= {"id": notion_id, "domain": domain.id, "status": "draft", "title": ref.title}
         try:
             notion = NotionContent.model_validate(data)

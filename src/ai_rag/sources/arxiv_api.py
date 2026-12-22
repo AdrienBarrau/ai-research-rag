@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
@@ -10,7 +9,6 @@ from ai_rag.models import PaperMeta, PaperSource
 from ai_rag.sources import http
 
 BASE = "https://export.arxiv.org/api/query"
-_PAUSE = 3.0  # arXiv demande ≤ 1 requête / 3 s
 _NS = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 
 
@@ -40,8 +38,6 @@ def fetch_by_ids(ids: list[str], source: PaperSource = "foundation") -> list[Pap
     out: list[PaperMeta] = []
     for i in range(0, len(ids), 100):
         batch = ids[i : i + 100]
-        if i:
-            time.sleep(_PAUSE)
         r = http.get(
             BASE, params={"id_list": ",".join(batch), "max_results": len(batch)}, timeout=60
         )
@@ -50,11 +46,14 @@ def fetch_by_ids(ids: list[str], source: PaperSource = "foundation") -> list[Pap
     return out
 
 
-def search(query: str, max_results: int = 5) -> list[PaperMeta]:
+def search(
+    query: str, max_results: int = 5, timeout: float = 60.0, retries: int = 3
+) -> list[PaperMeta]:
     r = http.get(
         BASE,
         params={"search_query": f"all:{query}", "sortBy": "relevance", "max_results": max_results},
-        timeout=60,
+        timeout=timeout,
+        retries=retries,
     )
     r.raise_for_status()
     return _parse(r.text, "live")

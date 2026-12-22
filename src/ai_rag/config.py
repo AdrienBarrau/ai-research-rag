@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     llm_model: str = "qwen/qwen3.8-27b"
     llm_fast_model: str = "llama-3.1-8b-instant"
+    # Une notion complète (fiche + cartes + QCM + questions) dépasse 4 000 tokens de JSON.
+    generate_max_tokens: int = 8000
 
     # Qdrant : cloud si qdrant_url, sinon local (qdrant_path) ou mémoire
     qdrant_url: str = ""

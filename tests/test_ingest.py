@@ -162,3 +162,26 @@ def test_strip_think_stream() -> None:
 
 def test_strip_think_passthrough() -> None:
     assert "".join(llm_mod.strip_think(iter(["a < b", " ok"]))) == "a < b ok"
+
+
+def test_abstract_only_paper_is_searchable(store: Store) -> None:
+    meta = _papers(1)[0].model_copy(
+        update={"abstract": "We introduce the zorblax objective for contrastive learning."}
+    )
+    _ingest(store, [meta], set())
+    hits = store.hybrid_search(
+        [FakeDense().embed_query("zorblax")], [FakeSparse().embed_query("zorblax")], limit=5
+    )
+    assert [h.chunk.arxiv_id for h in hits] == [meta.arxiv_id]
+    assert hits[0].chunk.section == "Abstract"
+    assert store.paper_status(meta.arxiv_id) == "abstract"
+
+
+def test_fulltext_replaces_abstract_chunk(store: Store) -> None:
+    meta = _papers(1)[0]
+    _ingest(store, [meta], set())
+    _ingest(store, [meta], {meta.arxiv_id})
+    hits = store.hybrid_search(
+        [FakeDense().embed_query("body")], [FakeSparse().embed_query("body")], limit=50
+    )
+    assert hits and all(h.chunk.section != "Abstract" for h in hits)

@@ -58,15 +58,33 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function isValid(v: unknown): v is ProgressV1 {
+function isDate(v: unknown): v is string {
+  return typeof v === "string" && !Number.isNaN(Date.parse(v));
+}
+
+function isNum(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
+}
+
+/** Une carte FSRS complète et cohérente : sinon ts-fsrs produirait des NaN ou lèverait. */
+function isValidCard(c: unknown): c is StoredCard {
   return (
-    isRecord(v) &&
-    v.version === 1 &&
-    isRecord(v.notions) &&
-    isRecord(v.cards) &&
-    Array.isArray(v.log) &&
-    Object.values(v.cards).every((c) => isRecord(c) && typeof c.due === "string" && !Number.isNaN(Date.parse(c.due)))
+    isRecord(c) &&
+    isDate(c.due) &&
+    [c.stability, c.difficulty, c.scheduled_days, c.learning_steps, c.reps, c.lapses].every(isNum) &&
+    (c.state === 0 || c.state === 1 || c.state === 2 || c.state === 3) &&
+    (c.last_review === undefined || isDate(c.last_review))
   );
+}
+
+function isValid(v: unknown): v is ProgressV1 {
+  return isRecord(v) && v.version === 1 && isRecord(v.notions) && isRecord(v.cards) && Array.isArray(v.log);
+}
+
+/** Écarte une à une les cartes abîmées plutôt que de perdre toute la progression. */
+function sanitize(p: ProgressV1): ProgressV1 {
+  const cards = Object.fromEntries(Object.entries(p.cards).filter(([, c]) => isValidCard(c)));
+  return { ...p, cards };
 }
 
 function browserStorage(): StorageLike | null {
@@ -88,7 +106,7 @@ export function loadProgress(storage: StorageLike | null = browserStorage()): Pr
   if (raw === null) return emptyProgress();
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isValid(parsed)) return parsed;
+    if (isValid(parsed)) return sanitize(parsed);
   } catch {
     /* JSON corrompu */
   }
@@ -132,7 +150,7 @@ export function importProgress(json: string): ProgressV1 {
     throw new Error("Fichier de progression illisible (JSON invalide).");
   }
   if (!isValid(parsed)) throw new Error("Ce fichier n'est pas une progression valide (version 1).");
-  return parsed;
+  return sanitize(parsed);
 }
 
 export function countDue(p: ProgressV1, now: Date = new Date()): number {

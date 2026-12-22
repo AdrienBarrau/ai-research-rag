@@ -59,6 +59,19 @@ def _split(text: str, size: int, overlap: int) -> list[str]:
     return chunks
 
 
+def abstract_chunk(meta: PaperMeta) -> Chunk:
+    """Chunk unique « Abstract » pour un papier non lu en entier : le rend cherchable."""
+    return Chunk(
+        id=chunk_id(meta.arxiv_id, -1, 0),
+        arxiv_id=meta.arxiv_id,
+        section_idx=-1,
+        chunk_idx=0,
+        section="Abstract",
+        text=meta.abstract,
+        embed_text=f"{meta.title} — Abstract\n{meta.abstract}",
+    )
+
+
 def chunk_paper(meta: PaperMeta, sections: list[Section]) -> list[Chunk]:
     out: list[Chunk] = []
     for s_idx, sec in enumerate(sections):

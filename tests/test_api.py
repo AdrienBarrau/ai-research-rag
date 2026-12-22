@@ -66,3 +66,52 @@ def test_cors_header(client: TestClient) -> None:
         headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
     )
     assert r.headers.get("access-control-allow-origin") == origin
+
+
+class _RaisingLLM:
+    def __init__(self, err) -> None:
+        self.err = err
+
+    def complete_json(self, messages, **kw):
+        raise self.err
+
+
+@pytest.mark.parametrize(
+    ("err", "status"),
+    [
+        (lambda: _llm_error(Exception("429 Too Many Requests")), 429),
+        (lambda: _llm_error(Exception("boom secret-internals")), 500),
+    ],
+)
+def test_grade_llm_errors_are_not_waking_codes(err, status) -> None:
+    services = fake_services()
+    services.llm = _RaisingLLM(err())
+    with TestClient(create_app(services_factory=lambda: services)) as c:
+        r = c.post(
+            "/learn/grade", json={"notion_id": "agent-loop", "question_idx": 0, "answer": "x"}
+        )
+    assert r.status_code == status
+    assert "secret-internals" not in r.json()["detail"]
+
+
+def _llm_error(e: Exception):
+    from ai_rag.llm import _translate
+
+    return _translate(e)
+
+
+def test_sse_hides_internal_error_details() -> None:
+    from ai_rag.api.main import _sse
+
+    def events():
+        yield {"type": "token", "text": "a"}
+        raise RuntimeError("secret-internals")
+
+    async def collect(resp):
+        return [chunk async for chunk in resp.body_iterator]
+
+    import asyncio
+
+    chunks = asyncio.run(collect(_sse(events())))
+    body = "".join(c if isinstance(c, str) else c.decode() for c in chunks)
+    assert '"type": "error"' in body and "secret-internals" not in body

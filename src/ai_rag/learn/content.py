@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ai_rag.config import settings
 from ai_rag.learn.schema import NotionContent
+
+# Un identifiant de notion ne peut désigner qu'un fichier de content/notions (pas de « .. », de « / »…).
+SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 
 
 def notions_dir() -> Path:
@@ -18,6 +22,8 @@ def notion_path(notion_id: str) -> Path:
 
 
 def load_notion(notion_id: str) -> NotionContent | None:
+    if not SAFE_ID.match(notion_id):
+        return None
     path = notion_path(notion_id)
     if not path.is_file():
         return None

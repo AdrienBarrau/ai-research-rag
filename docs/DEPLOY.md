@@ -60,6 +60,9 @@ sautés). Chaque job affiche un rapport et échoue si plus de 20 % des papiers �
 - `daily-ingest.yml` tourne chaque jour à 06:00 UTC (papiers de la veille, lettre hebdomadaire le
   premier run de la semaine) et le 1er du mois (purge). Lancement manuel : *Actions → Ingestion
   quotidienne → Run workflow* (choix du job, `--days`, `--date`).
+- GitHub désactive les tâches planifiées d'un dépôt sans commit depuis 60 jours. Le job `keepalive` du
+  même workflow réactive le cron à chaque exécution planifiée, ce qui remet ce compteur à zéro. S'il a
+  quand même été désactivé (bandeau jaune dans *Actions*), clique sur *Enable workflow*.
 - L'ancien secret `HF_TOKEN` servait aux embeddings via l'API d'inférence ; ils sont désormais locaux.
   Le même nom sert maintenant au déploiement du Space : remplace sa valeur par un token avec droit *write*.
 

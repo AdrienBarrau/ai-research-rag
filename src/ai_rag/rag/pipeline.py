@@ -58,14 +58,16 @@ class ResearchPipeline:
         since: date | None = None,
         domains: list[str] | None = None,
         arxiv_ids: list[str] | None = None,
+        history: list[dict] | None = None,
     ) -> list[ScoredChunk]:
         if mode == "fast":
+            q = planner.standalone_fallback(question, history)
             res = _cap_per_paper(
-                self._search([question], 20, since=since, domains=domains, arxiv_ids=arxiv_ids), 6
+                self._search([q], 20, since=since, domains=domains, arxiv_ids=arxiv_ids), 6
             )
-            return res or ([] if arxiv_ids else self.live_fn(question, k=4))
+            return res or ([] if arxiv_ids else self.live_fn(q, k=4))
 
-        plan = planner.plan(question, self.llm)
+        plan = planner.plan(question, self.llm, history=history)
         since = since or plan.since
         domains = domains or plan.domains or None
         queries = list(dict.fromkeys([*plan.queries, question]))[:4]
@@ -95,10 +97,12 @@ class ResearchPipeline:
         domains: list[str] | None = None,
     ) -> Iterator[dict]:
         try:
-            sources = self.retrieve(question, mode=mode, since=since, domains=domains)
-        except Exception as e:  # noqa: BLE001
+            sources = self.retrieve(
+                question, mode=mode, since=since, domains=domains, history=history
+            )
+        except Exception:  # noqa: BLE001
             log.exception("Recherche impossible")
-            yield {"type": "error", "message": f"La recherche a échoué : {e}"}
+            yield {"type": "error", "message": "La recherche a échoué. Réessaie dans un instant."}
             return
         yield {
             "type": "sources",

@@ -55,7 +55,9 @@ def _sse(events: Iterator[dict]) -> StreamingResponse:
                 yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
         except Exception as e:  # noqa: BLE001 — on termine toujours le flux proprement
             log.exception("Flux interrompu")
-            yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
+            # Un LLMError est déjà rédigé pour l'utilisateur ; le reste ne doit pas fuiter.
+            msg = str(e) if isinstance(e, LLMError) else "Le flux a été interrompu. Réessaie."
+            yield f"data: {json.dumps({'type': 'error', 'message': msg}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         gen(),
@@ -122,7 +124,8 @@ def create_app(services_factory: Callable[[], Services] = default_services) -> F
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'")) from e
         except LLMError as e:
-            raise HTTPException(503, str(e)) from e
+            # Pas de 502/503/504 : le front les prend pour un réveil du Space et réessaie.
+            raise HTTPException(429 if e.rate_limited else 500, str(e)) from e
         return g.model_dump()
 
     @app.post("/learn/tutor/stream")

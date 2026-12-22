@@ -19,7 +19,9 @@ Date du jour : {today}. Domaines disponibles : {domains}.
 Réponds UNIQUEMENT avec un objet JSON :
 {{"queries": [...], "since": ..., "domains": [...]}}
 - queries : 1 à 3 requêtes de recherche EN ANGLAIS, riches en termes techniques (noms de méthodes,
-  de modèles, de benchmarks), qui couvrent les facettes de la question.
+  de modèles, de benchmarks), qui couvrent les facettes de la question. Chaque requête doit se
+  comprendre seule : si la question renvoie à l'échange précédent (« et BYOL ? », « compare »),
+  reprends-en le sujet explicitement.
 - since : "week", "month" ou "year" si la question porte sur l'actualité récente, une année
   ("2024") si elle demande depuis une date, sinon null.
 - domains : 0 à 2 ids de domaines parmi la liste, seulement si la question est clairement ciblée."""
@@ -44,7 +46,30 @@ def _since(value: Any, today: date) -> date | None:
     return None
 
 
-def plan(question: str, llm: Any) -> QueryPlan:
+def previous_question(history: list[dict] | None) -> str:
+    """Dernière question de l'utilisateur dans l'historique (vide s'il n'y en a pas)."""
+    for m in reversed(history or []):
+        if m.get("role") == "user" and str(m.get("content", "")).strip():
+            return str(m["content"]).strip()[:500]
+    return ""
+
+
+def standalone_fallback(question: str, history: list[dict] | None) -> str:
+    """Sans LLM : préfixe la question précédente pour garder le sujet d'une question de suivi."""
+    prev = previous_question(history)
+    return f"{prev}\n{question}" if prev else question
+
+
+def _user_message(question: str, history: list[dict] | None) -> str:
+    turns = [m for m in (history or []) if m.get("role") in {"user", "assistant"}][-4:]
+    if not turns:
+        return question
+    who = {"user": "Utilisateur", "assistant": "Assistant"}
+    ctx = "\n".join(f"{who[m['role']]} : {str(m.get('content', ''))[:400]}" for m in turns)
+    return f"Échange précédent (contexte) :\n{ctx}\n\nQuestion à préparer : {question}"
+
+
+def plan(question: str, llm: Any, history: list[dict] | None = None) -> QueryPlan:
     today = date.today()
     domain_ids = [d.id for d in load_curriculum()]
     try:
@@ -54,7 +79,7 @@ def plan(question: str, llm: Any) -> QueryPlan:
                     "role": "system",
                     "content": PROMPT.format(today=today, domains=", ".join(domain_ids)),
                 },
-                {"role": "user", "content": question},
+                {"role": "user", "content": _user_message(question, history)},
             ],
             model=settings.llm_fast_model,
         )
@@ -67,4 +92,4 @@ def plan(question: str, llm: Any) -> QueryPlan:
         return QueryPlan(queries=queries, since=_since(data.get("since"), today), domains=domains)
     except Exception as e:  # noqa: BLE001 — la recherche doit marcher même sans planner
         log.warning("Planner indisponible (%s) : requête brute", e)
-        return QueryPlan(queries=[question])
+        return QueryPlan(queries=[standalone_fallback(question, history)])

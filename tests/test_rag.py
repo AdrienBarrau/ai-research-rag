@@ -204,3 +204,41 @@ def test_deep_reranks_at_most_rerank_candidates(store: Store, monkeypatch) -> No
     llm = FakeLLM(json_reply={"queries": ["contrastive infonce loss"]})
     _pipe(store, llm, reranker=CountingReranker()).retrieve("contrastive infonce loss", mode="deep")
     assert seen and seen[0] <= 12
+
+
+def test_stream_hides_internal_error_details(store: Store) -> None:
+    pipe = _pipe(store)
+
+    def boom(*a, **k):
+        raise RuntimeError("qdrant at 10.0.0.3:6333 secret-internals")
+
+    pipe.retrieve = boom
+    events = list(pipe.stream("contrastive", mode="fast"))
+    assert events[-1]["type"] == "error"
+    assert "secret-internals" not in events[-1]["message"]
+
+
+HISTORY = [
+    {"role": "user", "content": "Qu'est-ce que SimCLR ?"},
+    {"role": "assistant", "content": "SimCLR est une méthode contrastive [1]."},
+]
+
+
+def test_planner_sees_previous_turns() -> None:
+    llm = FakeLLM(json_reply={"queries": ["BYOL vs SimCLR"]})
+    planner.plan("Et par rapport à BYOL ?", llm, history=HISTORY)
+    prompt = llm.calls[0][-1]["content"]
+    assert "SimCLR" in prompt and "BYOL" in prompt
+
+
+def test_planner_fallback_keeps_previous_question() -> None:
+    plan = planner.plan("Et BYOL ?", FakeLLM(fail=LLMError("x")), history=HISTORY)
+    assert "SimCLR" in plan.queries[0] and "BYOL" in plan.queries[0]
+
+
+def test_fast_followup_searches_with_previous_question(store: Store) -> None:
+    pipe = _pipe(store)
+    seen: list[list[str]] = []
+    pipe._search = lambda queries, limit, **f: seen.append(queries) or []
+    list(pipe.stream("Et BYOL ?", mode="fast", history=HISTORY))
+    assert "SimCLR" in seen[0][0] and "BYOL" in seen[0][0]

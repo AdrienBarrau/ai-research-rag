@@ -168,3 +168,12 @@ def test_chunks_collection_fits_qdrant_free_tier() -> None:
     pts, _ = client.scroll(CHUNKS, limit=1, with_payload=True)
     assert "embed_text" not in pts[0].payload
     assert _search(store, "chunk")[0].chunk.text == "some chunk text"
+
+
+def test_domain_filter_keeps_untagged_news(store: Store) -> None:
+    """Les papiers du jour n'ont pas de domaine : un filtre de domaine ne doit pas les exclure."""
+    _index(store, _paper("2401.00001", domains=["agents"]), ["tool use"])
+    _index(store, _paper("2401.00002", domains=["vision"]), ["tool use"])
+    _index(store, _paper("2412.00003", domains=[]), ["tool use"])
+    got = {r.chunk.arxiv_id for r in _search(store, "tool use", domains=["agents"])}
+    assert got == {"2401.00001", "2412.00003"}

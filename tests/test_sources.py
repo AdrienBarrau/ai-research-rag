@@ -63,8 +63,7 @@ def test_openalex_skips_works_without_arxiv() -> None:
 
 
 @respx.mock
-def test_arxiv_fetch_by_ids_parses_atom(monkeypatch) -> None:
-    monkeypatch.setattr(arxiv_api, "_PAUSE", 0)
+def test_arxiv_fetch_by_ids_parses_atom() -> None:
     respx.get("https://export.arxiv.org/api/query").mock(
         return_value=httpx.Response(200, text=(FIXTURES / "arxiv_atom.xml").read_text("utf-8"))
     )
@@ -88,3 +87,56 @@ def test_http_retries_on_429(monkeypatch) -> None:
     )
     assert openalex.top_cited("q", n=5) == []
     assert route.call_count == 2
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now, self.sleeps = 1000.0, []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, s: float) -> None:
+        self.sleeps.append(s)
+        self.now += s
+
+
+@respx.mock
+def test_arxiv_hosts_share_a_3s_throttle(monkeypatch) -> None:
+    from ai_rag.sources import http
+
+    clock = _Clock()
+    monkeypatch.setattr(http, "time", clock)
+    monkeypatch.setattr(http, "_last_call", {})
+    monkeypatch.setattr(http, "_MIN_INTERVAL", {"arxiv.org": 3.0})
+    respx.get(url__regex=r"https://(export\.)?arxiv\.org/.*").mock(
+        return_value=httpx.Response(200, text="ok")
+    )
+    respx.get("https://huggingface.co/api/x").mock(return_value=httpx.Response(200))
+    http.get("https://arxiv.org/html/1")
+    clock.now += 1.0
+    http.get("https://export.arxiv.org/api/query")
+    http.get("https://huggingface.co/api/x")
+    assert clock.sleeps == [2.0]
+
+
+@respx.mock
+def test_live_search_fails_fast(monkeypatch) -> None:
+    from ai_rag.rag import live
+    from ai_rag.sources import http
+
+    seen: list[dict] = []
+    real_get = http.get
+
+    def spy(url, params=None, **kw):
+        seen.append(kw)
+        return real_get(url, params, **kw)
+
+    monkeypatch.setattr(http, "get", spy)
+    hf = respx.get("https://huggingface.co/api/papers/search").mock(
+        return_value=httpx.Response(503)
+    )
+    ax = respx.get("https://export.arxiv.org/api/query").mock(return_value=httpx.Response(503))
+    assert live.live_search("q") == []
+    assert hf.call_count == 1 and ax.call_count == 1
+    assert seen and all(kw.get("timeout", 30) <= 10 for kw in seen)

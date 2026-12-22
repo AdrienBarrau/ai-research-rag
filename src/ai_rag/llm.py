@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Iterator
 from functools import lru_cache
@@ -11,10 +12,15 @@ from typing import Any
 from ai_rag.config import settings
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+log = logging.getLogger(__name__)
 
 
 class LLMError(RuntimeError):
-    pass
+    """Erreur du modèle, au message lisible par l'utilisateur (aucun détail interne)."""
+
+    def __init__(self, message: str, rate_limited: bool = False) -> None:
+        super().__init__(message)
+        self.rate_limited = rate_limited
 
 
 def strip_think(parts: Iterator[str]) -> Iterator[str]:
@@ -53,10 +59,14 @@ def strip_think(parts: Iterator[str]) -> Iterator[str]:
 def _translate(e: Exception) -> LLMError:
     name = type(e).__name__
     if name == "RateLimitError" or "429" in str(e):
-        return LLMError("Le modèle est très sollicité (limite de débit). Réessaie dans une minute.")
+        return LLMError(
+            "Le modèle est très sollicité (limite de débit). Réessaie dans une minute.",
+            rate_limited=True,
+        )
     if name in {"AuthenticationError", "PermissionDeniedError"}:
         return LLMError("Clé API Groq invalide ou manquante.")
-    return LLMError(f"Erreur du modèle de langage : {e}")
+    log.warning("Erreur du modèle de langage : %r", e)
+    return LLMError("Le modèle de langage n'a pas pu répondre. Réessaie dans un instant.")
 
 
 class LLM:
@@ -83,14 +93,16 @@ class LLM:
             raise _translate(e) from e
         return _THINK_RE.sub("", r.choices[0].message.content or "").strip()
 
-    def complete_json(self, messages: list[dict], model: str | None = None) -> dict:
+    def complete_json(
+        self, messages: list[dict], model: str | None = None, max_tokens: int = 4000
+    ) -> dict:
         last: Exception | None = None
         for _ in range(2):
             try:
                 r = self.client.chat.completions.create(
                     model=model or settings.llm_model,
                     messages=messages,
-                    max_tokens=4000,
+                    max_tokens=max_tokens,
                     temperature=0.1,
                     response_format={"type": "json_object"},
                 )
@@ -100,7 +112,8 @@ class LLM:
                 last = e
             except Exception as e:
                 raise _translate(e) from e
-        raise LLMError(f"Réponse JSON invalide : {last}")
+        log.warning("Réponse JSON invalide : %s", last)
+        raise LLMError("Le modèle a renvoyé une réponse illisible. Réessaie.")
 
     def stream(
         self, messages: list[dict], model: str | None = None, max_tokens: int = 1500

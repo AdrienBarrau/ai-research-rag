@@ -157,3 +157,39 @@ def test_generator_invalid_output_writes_nothing(content_dir) -> None:
         generate.generate_notion("tool-use", llm)
     assert len(llm.calls) == 2  # un essai + un retry
     assert not (content_dir / "notions" / "tool-use.json").exists()
+
+
+@pytest.mark.parametrize("bad", ["../curriculum", "..\\secret", "a/b", "React", "x.json", ""])
+def test_load_notion_rejects_unsafe_ids(content_dir, bad) -> None:
+    (content_dir / "secret.json").write_text(json.dumps(EXAMPLE), encoding="utf-8")
+    assert content.load_notion(bad) is None
+
+
+def test_generator_asks_for_a_large_token_budget(content_dir) -> None:
+    _write(content_dir, EXAMPLE)
+    seen: dict = {}
+
+    class Spy(FakeLLM):
+        def complete_json(self, messages, model=None, max_tokens=4000):
+            seen["max_tokens"] = max_tokens
+            return super().complete_json(messages, model)
+
+    generate.generate_notion("tool-use", Spy(json_reply=copy.deepcopy(EXAMPLE)))
+    assert seen["max_tokens"] >= 8000
+
+
+def test_complete_json_forwards_max_tokens() -> None:
+    from types import SimpleNamespace
+
+    from ai_rag.llm import LLM
+
+    kw_seen: dict = {}
+
+    def create(**kw):
+        kw_seen.update(kw)
+        msg = SimpleNamespace(content='{"ok": 1}')
+        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    assert LLM(client).complete_json([], max_tokens=9000) == {"ok": 1}
+    assert kw_seen["max_tokens"] == 9000

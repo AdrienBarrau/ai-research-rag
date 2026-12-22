@@ -169,7 +169,7 @@ export function Chat({ domains }: { domains: DomainOption[] }) {
               </h1>
               <p className="mt-4 leading-relaxed text-muted">
                 Les réponses s&apos;appuient sur les papiers fondateurs les plus cités et sur l&apos;actualité
-                quotidienne d&apos;arXiv, lus en texte intégral. Chaque affirmation renvoie à son passage source.
+                quotidienne d&apos;arXiv, la plupart lus en texte intégral. Chaque affirmation renvoie à son passage source.
               </p>
               <div className="mt-8 grid gap-2.5 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (

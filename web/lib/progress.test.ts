@@ -44,6 +44,35 @@ describe("loadProgress", () => {
     expect(loadProgress(s)).toEqual(emptyProgress());
   });
 
+  it("écarte une à une les cartes abîmées et garde les autres", () => {
+    const good = {
+      due: "2026-12-01T00:00:00.000Z",
+      stability: 2,
+      difficulty: 5,
+      scheduled_days: 1,
+      learning_steps: 0,
+      reps: 1,
+      lapses: 0,
+      state: 2,
+      last_review: "2026-11-30T00:00:00.000Z",
+    };
+    const stored = {
+      version: 1,
+      notions: {},
+      cards: {
+        "a#0": good,
+        "x#0": { due: "2026-12-01T00:00:00.000Z" },
+        "y#0": { ...good, state: 7 },
+        "z#0": { ...good, stability: "2" },
+        "w#0": { ...good, last_review: "hier" },
+      },
+      log: [],
+    };
+    const s = memoryStorage({ [PROGRESS_KEY]: JSON.stringify(stored) });
+    expect(Object.keys(loadProgress(s).cards)).toEqual(["a#0"]);
+    expect(Object.keys(importProgress(JSON.stringify(stored)).cards)).toEqual(["a#0"]);
+  });
+
   it("ne plante pas si le stockage est indisponible", () => {
     const broken: StorageLike = {
       getItem: () => {

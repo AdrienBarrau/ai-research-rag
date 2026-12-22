@@ -50,7 +50,7 @@ export default function Home() {
           <span className="italic text-accent">et la retenir.</span>
         </h1>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-          Pose tes questions à des milliers d&apos;articles lus en texte intégral, avec des réponses sourcées. Ou
+          Pose tes questions à des milliers d&apos;articles de recherche, la plupart lus en texte intégral, avec des réponses sourcées. Ou
           apprends les notions clés, des fondamentaux aux agents, et révise-les jusqu&apos;à ce qu&apos;elles tiennent.
         </p>
       </section>

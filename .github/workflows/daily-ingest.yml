@@ -77,3 +77,18 @@ jobs:
           if [ -n "$DAYS" ]; then args+=(--days "$DAYS"); fi
           if [ -n "$DAY" ]; then args+=(--date "$DAY"); fi
           python -m ai_rag.ingest "${args[@]}"
+
+  # GitHub désactive les tâches planifiées d'un dépôt sans activité depuis 60 jours.
+  # Réactiver le workflow (même s'il l'est déjà) remet ce compteur à zéro.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Garder le cron actif
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh api -X PUT "repos/$REPO/actions/workflows/daily-ingest.yml/enable"

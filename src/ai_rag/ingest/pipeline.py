@@ -94,6 +94,17 @@ def ingest_papers(
                 log.warning("Texte intégral impossible pour %s : %s", meta.arxiv_id, e)
                 rep.failed.append((meta.arxiv_id, str(e)))
                 chunks = []
+        abstract = chunker.abstract_chunk(meta)
+        try:
+            if full_ok:
+                store.delete_chunks([abstract.id])
+            elif meta.abstract.strip():
+                # Sans texte intégral, le résumé seul reste trouvable par la recherche.
+                text = [abstract.embed_text]
+                store.upsert_chunks([abstract], meta, dense.embed(text), sparse.embed(text))
+        except Exception as e:  # noqa: BLE001
+            rep.failed.append((meta.arxiv_id, f"résumé : {e}"))
+            continue
         store.upsert_paper(meta, paper_vec, fulltext=full_ok)
         rep.indexed += 1
         rep.chunks += len(chunks)

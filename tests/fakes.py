@@ -63,7 +63,7 @@ class FakeLLM:
             raise self.fail
         return self.text
 
-    def complete_json(self, messages, model=None) -> dict:
+    def complete_json(self, messages, model=None, max_tokens=4000) -> dict:
         self.calls.append(messages)
         if self.fail:
             raise self.fail

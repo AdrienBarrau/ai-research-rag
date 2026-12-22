@@ -4,7 +4,8 @@ Deux modes dans une même app :
 
 - **Explorer la recherche** : pose une question, obtiens une réponse en français dont chaque affirmation
   renvoie au passage d'article qui la justifie `[1]`. Le corpus réunit les papiers fondateurs les plus cités
-  de 15 domaines et l'actualité quotidienne (Hugging Face Daily Papers), lus en **texte intégral**.
+  de 15 domaines et l'actualité quotidienne (Hugging Face Daily Papers) : les plus suivis sont lus en **texte intégral**, les autres restent
+  cherchables par leur résumé.
 - **Apprendre & réviser** : 15 domaines, 96 notions reliées par leurs prérequis. Chaque fiche
   propose l'intuition, le formalisme, un exemple et les pièges, puis des flashcards, un QCM, des questions
   ouvertes corrigées par IA et un tuteur (mode socratique possible). La répétition espacée (FSRS) fait
