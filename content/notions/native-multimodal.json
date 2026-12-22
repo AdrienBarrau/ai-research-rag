@@ -1,0 +1,138 @@
+{
+  "id": "native-multimodal",
+  "domain": "multimodal",
+  "title": "Modèles multimodaux natifs",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "Tokeniser toutes les modalités dans une même séquence.",
+  "sheet": {
+    "intuition_md": "Les VLM comme LLaVA sont des assemblages : un encodeur visuel pré-entraîné à part, un LLM pré-entraîné à part, et une projection entre les deux. On parle de **fusion tardive**. Ils **comprennent** les images mais n’en **génèrent** pas, et le LLM n’a découvert les images qu’à la fin de son entraînement.\n\nLes **modèles multimodaux natifs** visent une **fusion précoce** : un **seul** Transformer, entraîné **dès le départ** sur des séquences où texte, images (et parfois audio) s’entremêlent. **Chameleon** (Meta, 2024) en est un exemple ouvert :\n- un **tokenizer d’images** (de type VQ) transforme chaque image de 512 × 512 en **1 024 tokens discrets** tirés d’un dictionnaire de 8 192 codes ;\n- ces tokens rejoignent le vocabulaire du texte ;\n- un Transformer unique prédit le **token suivant**, qu’il soit un mot ou un morceau d’image.\n\nLe modèle peut alors **lire et écrire** les deux modalités dans n’importe quel ordre : répondre à une question sur une image, générer une image au milieu d’un texte, produire un document illustré.\n\nCette unification a un prix :\n- l’**entraînement est instable** : les modalités se disputent la capacité du réseau, et les normes des logits divergent ; Chameleon ajoute une normalisation des requêtes et clés (*QK-norm*), réordonne les normalisations et une perte *z-loss* ;\n- le **tokenizer** perd des détails fins (texte dans les images, petits objets) ;\n- une image coûte **1 024 tokens**, à générer un par un.\n\nD’autres variantes gardent un seul Transformer mais **diffusent** les images au lieu de les tokeniser en codes discrets (**Transfusion**), ou montrent que la prédiction du token suivant suffit aussi pour la vidéo (**Emu3**). Les assistants récents qui conversent par la voix en temps réel suivent la même logique de modèle unique, qui évite la latence et la perte d’information d’une chaîne de modèles séparés.",
+    "formalism_md": "**Tokenisation** d’une image par quantification vectorielle : un encodeur produit une grille de vecteurs $e_{ij}$, chacun remplacé par le code le plus proche d’un dictionnaire $\\{c_k\\}_{k=1}^{K}$ :\n$$k_{ij} = \\arg\\min_k \\|e_{ij} - c_k\\|$$\nUne image de $512 \\times 512$ avec une réduction de 16 par côté donne une grille de $32 \\times 32 = 1\\,024$ tokens.\n\n**Séquence unifiée** :\n$$[\\text{texte}_1, \\dots,\\ \\langle\\mathrm{boi}\\rangle,\\ k_1, \\dots, k_{1024},\\ \\langle\\mathrm{eoi}\\rangle,\\ \\text{texte}, \\dots]$$\net une seule perte de prédiction du token suivant, sur le vocabulaire $V_{\\mathrm{texte}} \\cup V_{\\mathrm{image}}$ :\n$$\\mathcal{L} = -\\sum_t \\log p_\\theta(x_t \\mid x_{<t})$$\n\n**Stabilisation** :\n- **QK-norm** : normaliser $Q$ et $K$ avant le produit scalaire de l’attention, pour borner les logits ;\n- **z-loss** : pénaliser $\\log^2 Z$ où $Z = \\sum_v e^{\\ell_v}$ est la normalisation de la softmax de sortie, pour éviter la dérive des logits.\n\n**Transfusion** (variante hybride) : un même Transformer, avec la perte de langage sur les tokens de texte et une perte de **diffusion** sur des patchs d’image continus,\n$$\\mathcal{L} = \\mathcal{L}_{\\mathrm{LM}} + \\lambda\\, \\mathcal{L}_{\\mathrm{diffusion}}$$\navec une attention causale entre éléments et bidirectionnelle à l’intérieur de chaque image.",
+    "example_md": "**Fusion tardive ou précoce** :\n\n| | VLM (LLaVA) | Natif (Chameleon) |\n|---|---|---|\n| Modèles | encodeur visuel + projection + LLM | un seul Transformer |\n| Entraînement | assemblé après coup | images et texte dès le pré-entraînement |\n| Représentation des images | vecteurs continus | tokens discrets (1 024 par image) |\n| Génération d’images | non | oui, token par token |\n| Difficultés | alignement, hallucinations | stabilité, qualité du tokenizer, coût |\n\n**Une séquence de pré-entraînement** :\n```text\nVoici la tour Eiffel au coucher du soleil :\n<boi> 5821 233 7702 … (1 024 tokens d'image) … 4410 <eoi>\nElle mesure environ 330 mètres.\n```\n\n**Coût de génération** : produire une image de 1 024 tokens demande 1 024 étapes de décodage autorégressif, autant que pour écrire un texte de 700 à 800 mots, d’où l’intérêt des approches hybrides avec diffusion.",
+    "pitfalls": [
+      "Sous-estimer l’instabilité : sans QK-norm ni z-loss, l’entraînement d’un modèle à fusion précoce diverge souvent à grande échelle.",
+      "Négliger le tokenizer d’images : sa qualité de reconstruction fixe une limite sur les détails que le modèle peut lire ou générer.",
+      "Oublier le coût en contexte : 1 024 tokens par image limitent vite le nombre d’images par séquence.",
+      "Supposer que la fusion précoce domine partout : à budget égal, les VLM assemblés restent très compétitifs en compréhension.",
+      "Mélanger les modalités sans équilibrer les données : une modalité dominante peut écraser l’autre pendant l’entraînement."
+    ],
+    "connections": [
+      { "id": "vlm", "why": "Les VLM à fusion tardive sont l’alternative assemblée aux modèles natifs." },
+      { "id": "vae", "why": "Les tokenizers d’images reposent sur des autoencodeurs à quantification vectorielle (VQ-VAE)." },
+      { "id": "language-modeling", "why": "Une seule perte de prédiction du token suivant pour toutes les modalités." },
+      { "id": "text-to-image", "why": "Les modèles natifs génèrent aussi des images à partir de texte." },
+      { "id": "speech", "why": "L’audio peut lui aussi être tokenisé dans la même séquence." },
+      { "id": "normalization", "why": "QK-norm et réordonnancement des normalisations stabilisent l’entraînement." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2405.09818",
+        "title": "Chameleon: Mixed-Modal Early-Fusion Foundation Models",
+        "year": 2024,
+        "why": "Un seul Transformer sur des tokens de texte et d’image, et les techniques pour le stabiliser."
+      },
+      {
+        "arxiv_id": "2408.11039",
+        "title": "Transfusion: Predict the Next Token and Diffuse Images with One Multi-Modal Model",
+        "year": 2024,
+        "why": "Un même Transformer avec perte de langage pour le texte et diffusion pour les images."
+      },
+      {
+        "arxiv_id": "2409.18869",
+        "title": "Emu3: Next-Token Prediction is All You Need",
+        "year": 2024,
+        "why": "La prédiction du token suivant seule, pour comprendre et générer images et vidéos."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Fusion tardive contre fusion précoce ?", "back_md": "Tardive : modèles pré-entraînés séparément puis assemblés ; précoce : un seul modèle entraîné dès le départ sur toutes les modalités." },
+    { "front_md": "Comment Chameleon représente-t-il une image ?", "back_md": "Par 1 024 tokens discrets issus d’un tokenizer VQ (dictionnaire de 8 192 codes)." },
+    { "front_md": "Quelle perte utilise un modèle natif comme Chameleon ?", "back_md": "Une seule perte de prédiction du token suivant, sur texte et images." },
+    { "front_md": "Qu’est-ce que la QK-norm ?", "back_md": "Normaliser requêtes et clés avant l’attention pour borner les logits et stabiliser l’entraînement." },
+    { "front_md": "Qu’est-ce que la z-loss ?", "back_md": "Une pénalité sur $\\log^2 Z$ de la softmax de sortie, qui empêche les logits de dériver." },
+    { "front_md": "Avantage principal des modèles natifs ?", "back_md": "Lire et générer toutes les modalités, dans n’importe quel ordre, avec un seul modèle." },
+    { "front_md": "Idée de Transfusion ?", "back_md": "Un même Transformer avec une perte de langage pour le texte et une perte de diffusion pour les images." },
+    { "front_md": "Limite liée au tokenizer d’images ?", "back_md": "Il perd des détails fins (texte, petits objets), qui deviennent inaccessibles au modèle." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de tokens pour une image de $256 \\times 256$ avec un tokenizer qui réduit de 16 par côté ?",
+      "choices": [
+        "1 024",
+        "65 536",
+        "256",
+        "16"
+      ],
+      "answer": 2,
+      "explanation_md": "$256 / 16 = 16$ par côté, soit $16^2 = 256$ tokens."
+    },
+    {
+      "question_md": "Qu’est-ce qu’un modèle natif comme Chameleon peut faire qu’un VLM de type LLaVA ne peut pas ?",
+      "choices": [
+        "Générer des images au milieu d’un texte, avec le même modèle",
+        "Répondre à des questions sur une image",
+        "Utiliser un Transformer",
+        "Lire du texte"
+      ],
+      "answer": 0,
+      "explanation_md": "Les tokens d’image font partie du vocabulaire de sortie : le modèle peut en générer comme il génère des mots."
+    },
+    {
+      "question_md": "L’entraînement de ton modèle à fusion précoce diverge après quelques jours, avec des logits de plus en plus grands. Que tester ?",
+      "choices": [
+        "Supprimer les images",
+        "Augmenter le learning rate",
+        "Retirer la normalisation",
+        "Ajouter une QK-norm et une z-loss"
+      ],
+      "answer": 3,
+      "explanation_md": "Ce sont les remèdes utilisés par Chameleon contre la dérive des normes dans les modèles multimodaux."
+    },
+    {
+      "question_md": "Pourquoi un modèle natif a-t-il du mal à lire un petit texte dans une image ?",
+      "choices": [
+        "Parce qu’il ne connaît pas l’alphabet",
+        "Parce que le tokenizer d’images, en compressant l’image en codes discrets, perd ces détails fins",
+        "Parce que le texte est en majuscules",
+        "Parce que l’attention est causale"
+      ],
+      "answer": 1,
+      "explanation_md": "Ce que le tokenizer ne reconstruit pas n’existe plus pour le modèle."
+    },
+    {
+      "question_md": "Quel est l’intérêt d’un modèle unique pour un assistant vocal temps réel, plutôt qu’une chaîne reconnaissance vocale → LLM → synthèse ?",
+      "choices": [
+        "Il n’a pas besoin de données",
+        "Il est toujours plus petit",
+        "Moins de latence et pas de perte d’information (ton, émotion) entre les étapes",
+        "Il ne fait jamais d’erreurs"
+      ],
+      "answer": 2,
+      "explanation_md": "Une chaîne perd l’intonation à la transcription et additionne les latences ; un modèle unique traite directement l’audio."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare fusion tardive (VLM assemblés) et fusion précoce (modèles natifs).",
+      "rubric": [
+        "Tardive : encodeur et LLM pré-entraînés séparément, projection, compréhension seulement",
+        "Précoce : un seul Transformer, tokens de toutes les modalités dès le pré-entraînement",
+        "Atouts natifs : génération multimodale entrelacée, représentation partagée",
+        "Coûts natifs : instabilité, dépendance au tokenizer, nombre de tokens ; tardive moins chère et réutilise l’existant"
+      ],
+      "model_answer_md": "Dans la fusion tardive, on réutilise un encodeur visuel et un LLM entraînés séparément, reliés par une projection et un fine-tuning ; c’est économique et très efficace pour comprendre des images, mais le modèle ne peut pas en générer, et le LLM n’a vu des images qu’en fin de parcours. Dans la fusion précoce, un seul Transformer est entraîné dès le départ sur des séquences mêlant tokens de texte et tokens d’image, avec une perte unique de prédiction du token suivant. Il peut lire et produire les deux modalités dans n’importe quel ordre, par exemple générer un document illustré, et partage une représentation commune. En contrepartie, l’entraînement est plus instable et demande des techniques comme la QK-norm et la z-loss, la qualité dépend du tokenizer d’images, qui perd des détails, et chaque image coûte un millier de tokens à générer un par un. Les approches hybrides comme Transfusion cherchent à combiner les avantages, en diffusant les images dans le même Transformer."
+    },
+    {
+      "question_md": "Pourquoi l’entraînement d’un modèle multimodal natif est-il instable, et comment Chameleon y remédie-t-il ?",
+      "rubric": [
+        "Modalités aux statistiques très différentes qui se disputent la capacité",
+        "Croissance des normes et des logits, divergences tardives à grande échelle",
+        "QK-norm pour borner les logits d’attention, réordonnancement des normalisations",
+        "z-loss sur la softmax de sortie ; équilibrage des données"
+      ],
+      "model_answer_md": "Les tokens de texte et d’image ont des statistiques très différentes : les tokens d’image sont nombreux, très corrélés entre voisins et d’entropie différente de celle des mots. Dans un seul Transformer, les deux modalités se disputent la capacité, et l’on observe une croissance progressive des normes des activations et des logits, qui finit par provoquer des divergences tardives, souvent après des jours d’entraînement à grande échelle. Chameleon normalise les requêtes et les clés avant le produit scalaire de l’attention, ce qui borne les logits d’attention, et réorganise la position des normalisations dans les blocs pour mieux contrôler les normes. Il ajoute une z-loss, qui pénalise le logarithme de la constante de normalisation de la softmax de sortie et empêche les logits de dériver. L’équilibre entre les modalités dans les données compte aussi, pour qu’aucune n’écrase l’autre."
+    }
+  ]
+}

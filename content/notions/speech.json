@@ -1,0 +1,138 @@
+{
+  "id": "speech",
+  "domain": "multimodal",
+  "title": "Parole (wav2vec 2.0, Whisper)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Auto-supervision sur l'audio et reconnaissance faiblement supervisée à grande échelle.",
+  "sheet": {
+    "intuition_md": "La **reconnaissance de la parole** transforme un signal audio en texte. Le signal est long (16 000 échantillons par seconde), continu, et la même phrase varie énormément selon la voix, l’accent, le micro ou le bruit de fond. Les systèmes classiques demandaient des milliers d’heures d’audio **transcrit**, très coûteuses à produire, surtout pour les langues peu dotées.\n\nDeux stratégies ont transformé le domaine.\n\n**wav2vec 2.0** (Meta, 2020) apprend de l’**audio non transcrit**, par auto-supervision. Un CNN découpe le signal brut en représentations toutes les 20 ms ; on **masque** des segments, et un Transformer doit retrouver, parmi des distracteurs, la bonne représentation **quantifiée** de chaque segment masqué. C’est l’équivalent audio de BERT, avec une tâche contrastive. Ensuite, un fine-tuning sur très peu de données transcrites suffit : avec **10 minutes** d’audio étiqueté (et un modèle de langage), le système obtient des taux d’erreur encore très corrects sur LibriSpeech.\n\n**Whisper** (OpenAI, 2022) prend le chemin inverse : une supervision **faible mais massive**. 680 000 heures d’audio du web avec leurs transcriptions existantes, imparfaites, dans de nombreuses langues. Un Transformer **encodeur-décodeur** standard, entraîné en **multitâche** : transcrire, traduire vers l’anglais, détecter la langue, horodater, tout cela contrôlé par des **tokens spéciaux** dans le décodeur. Résultat : un modèle **robuste** qui fonctionne en zero-shot sur des jeux de données variés, là où les modèles entraînés sur un seul corpus s’effondrent dès que les conditions changent.\n\nLes deux idées se complètent : représentations auto-supervisées pour les langues et domaines sans données, supervision faible à grande échelle pour la robustesse. Aujourd’hui, des encodeurs audio de ce type sont branchés sur des LLM pour les assistants vocaux.",
+    "formalism_md": "**wav2vec 2.0** :\n- encodeur convolutif $f : \\mathcal{X} \\to \\mathcal{Z}$, une représentation $z_t$ toutes les 20 ms ;\n- module de quantification : $q_t$ obtenu par quantification produit (2 dictionnaires de 320 entrées, sélection par Gumbel-softmax) ;\n- environ la moitié des pas de temps sont masqués (segments de 10 pas commençant avec une probabilité 0,065) ;\n- un Transformer $g$ produit des représentations contextuelles $c_t$.\n\nPerte contrastive pour un pas masqué $t$, avec $K = 100$ distracteurs $\\tilde{q}$ tirés d’autres pas masqués :\n$$\\mathcal{L}_m = -\\log \\frac{\\exp(\\mathrm{sim}(c_t, q_t) / \\kappa)}{\\sum_{\\tilde{q} \\in \\{q_t\\} \\cup Q_t} \\exp(\\mathrm{sim}(c_t, \\tilde{q}) / \\kappa)}$$\nplus une perte de **diversité** qui encourage l’usage de toutes les entrées des dictionnaires. Fine-tuning avec la perte **CTC**, qui aligne automatiquement les trames audio et les caractères.\n\n**Whisper** : entrée = log-spectrogramme Mel à 80 canaux, fenêtres de 30 s (pas de 10 ms, soit 3 000 trames), deux convolutions dont une de pas 2 (1 500 positions), encodeur Transformer ; le décodeur génère le texte de façon autorégressive après un préfixe de tokens de tâche :\n```text\n<|startoftranscript|> <|fr|> <|transcribe|> <|notimestamps|> texte…\n```\n\n**Taux d’erreur sur les mots** (WER) :\n$$\\mathrm{WER} = \\frac{S + D + I}{N}$$\navec $S$ substitutions, $D$ suppressions, $I$ insertions et $N$ mots de la référence (alignement par distance d’édition).",
+    "example_md": "**Calcul du WER** :\n- référence : « le chat dort sur le canapé » ($N = 6$) ;\n- hypothèse : « le chat dort sur canapé rouge ».\n\nAlignement : le second « le » est supprimé ($D = 1$), « rouge » est inséré ($I = 1$), aucune substitution :\n$$\\mathrm{WER} = \\frac{0 + 1 + 1}{6} \\approx 33\\ \\%$$\nLe WER peut dépasser 100 % si le système insère beaucoup de mots (par exemple en hallucinant sur un silence).\n\n**Dimensions dans Whisper** pour 30 s d’audio :\n\n| Étape | Taille |\n|---|---|\n| Échantillons à 16 kHz | 480 000 |\n| Trames Mel (pas de 10 ms) | 3 000 × 80 |\n| Positions de l’encodeur (après le pas de 2) | 1 500 |\n\n```python\nimport whisper\n\nmodel = whisper.load_model(\"small\")\nresult = model.transcribe(\"reunion.mp3\", language=\"fr\")\nprint(result[\"text\"])\nfor seg in result[\"segments\"]:\n    print(f\"{seg['start']:.1f}s → {seg['end']:.1f}s : {seg['text']}\")\n```",
+    "pitfalls": [
+      "Laisser Whisper transcrire de longs silences ou de la musique : il peut halluciner des phrases entières ; on filtre avec une détection d’activité vocale.",
+      "Comparer des WER sans normaliser le texte (casse, ponctuation, chiffres en lettres) : les écarts peuvent être artificiels.",
+      "Évaluer un modèle uniquement sur le corpus sur lequel il a été entraîné : la robustesse hors distribution est souvent bien plus faible.",
+      "Négliger la fréquence d’échantillonnage : les modèles attendent généralement 16 kHz ; un audio à 44,1 kHz non rééchantillonné donne n’importe quoi.",
+      "Croire que wav2vec 2.0 transcrit tout seul : il apprend des représentations ; il faut un fine-tuning (CTC) sur un peu de données transcrites."
+    ],
+    "connections": [
+      { "id": "transformer-architecture", "why": "wav2vec 2.0 et Whisper reposent sur des Transformers." },
+      { "id": "masked-modeling", "why": "wav2vec 2.0 masque des segments audio comme BERT masque des mots." },
+      { "id": "contrastive-infonce", "why": "Sa tâche de pré-entraînement est contrastive." },
+      { "id": "native-multimodal", "why": "Les modèles natifs traitent aussi l’audio comme des tokens." },
+      { "id": "hallucination", "why": "Whisper peut halluciner du texte sur des silences ou du bruit." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2006.11477",
+        "title": "wav2vec 2.0: A Framework for Self-Supervised Learning of Speech Representations",
+        "year": 2020,
+        "why": "Masquage et tâche contrastive sur des représentations quantifiées : 10 minutes d’étiquettes suffisent."
+      },
+      {
+        "arxiv_id": "2212.04356",
+        "title": "Robust Speech Recognition via Large-Scale Weak Supervision",
+        "year": 2022,
+        "why": "Whisper : 680 000 heures faiblement supervisées, multitâche et multilingue, robuste en zero-shot."
+      },
+      {
+        "arxiv_id": "2106.07447",
+        "title": "HuBERT: Self-Supervised Speech Representation Learning by Masked Prediction of Hidden Units",
+        "year": 2021,
+        "why": "Prédire des unités cachées obtenues par clustering, au lieu d’une tâche contrastive."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Tâche de pré-entraînement de wav2vec 2.0 ?", "back_md": "Retrouver, parmi des distracteurs, la représentation quantifiée de segments audio masqués." },
+    { "front_md": "Combien de données transcrites wav2vec 2.0 demande-t-il au fine-tuning ?", "back_md": "Très peu : des résultats corrects avec 10 minutes d’audio étiqueté." },
+    { "front_md": "Quelle perte sert au fine-tuning de wav2vec 2.0 ?", "back_md": "La CTC, qui aligne automatiquement trames audio et caractères." },
+    { "front_md": "Sur quelles données Whisper est-il entraîné ?", "back_md": "680 000 heures d’audio du web avec leurs transcriptions existantes, multilingues." },
+    { "front_md": "Architecture de Whisper ?", "back_md": "Un Transformer encodeur-décodeur sur des log-spectrogrammes Mel de 30 secondes." },
+    { "front_md": "Comment Whisper sait-il quelle tâche faire ?", "back_md": "Par des tokens spéciaux en début de décodage : langue, transcription ou traduction, horodatage." },
+    { "front_md": "Formule du WER ?", "back_md": "$(S + D + I) / N$ : substitutions, suppressions, insertions sur le nombre de mots de référence." },
+    { "front_md": "Principal atout de Whisper ?", "back_md": "Sa robustesse en zero-shot sur des conditions et jeux de données variés." },
+    { "front_md": "Défaut connu de Whisper ?", "back_md": "Il peut halluciner du texte sur des silences, de la musique ou du bruit." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Référence de 10 mots ; l’hypothèse contient 2 substitutions, 1 suppression et 1 insertion. Quel est le WER ?",
+      "choices": [
+        "30 %",
+        "40 %",
+        "20 %",
+        "10 %"
+      ],
+      "answer": 1,
+      "explanation_md": "$(2 + 1 + 1) / 10 = 40\\ \\%$."
+    },
+    {
+      "question_md": "Tu veux une reconnaissance vocale pour une langue régionale avec 1 000 heures d’audio non transcrit et 1 heure transcrite. Quelle approche ?",
+      "choices": [
+        "Pré-entraînement auto-supervisé (type wav2vec 2.0) puis fine-tuning sur l’heure transcrite",
+        "Entraîner un modèle supervisé sur l’heure transcrite seule",
+        "Utiliser un modèle de texte",
+        "Attendre d’avoir 680 000 heures transcrites"
+      ],
+      "answer": 0,
+      "explanation_md": "L’auto-supervision exploite l’audio non transcrit ; quelques données étiquetées suffisent ensuite."
+    },
+    {
+      "question_md": "Whisper transcrit « Merci d’avoir regardé ! » sur un passage de silence. Que faire ?",
+      "choices": [
+        "Augmenter la taille du modèle",
+        "Changer de langue",
+        "Augmenter la température",
+        "Filtrer les segments sans parole avec une détection d’activité vocale"
+      ],
+      "answer": 3,
+      "explanation_md": "Sur du silence, le décodeur génère des phrases fréquentes dans ses données d’entraînement ; mieux vaut ne pas lui donner ces segments."
+    },
+    {
+      "question_md": "Pourquoi Whisper est-il plus robuste que des modèles entraînés sur LibriSpeech seul ?",
+      "choices": [
+        "Il utilise des convolutions",
+        "Il n’utilise pas de spectrogramme",
+        "Ses données couvrent une énorme variété de voix, d’accents, de micros et de conditions",
+        "Il est plus petit"
+      ],
+      "answer": 2,
+      "explanation_md": "Un modèle entraîné sur un corpus homogène apprend ses particularités ; la diversité massive du web donne de la robustesse."
+    },
+    {
+      "question_md": "À quoi sert la quantification dans wav2vec 2.0 ?",
+      "choices": [
+        "À compresser le modèle pour le téléphone",
+        "À produire des cibles discrètes pour la tâche contrastive, que le modèle ne peut pas trivialement copier",
+        "À accélérer l’inférence",
+        "À convertir l’audio en texte"
+      ],
+      "answer": 1,
+      "explanation_md": "Des cibles discrètes, issues d’un petit dictionnaire appris, forcent le modèle à apprendre des unités proches des sons de la langue."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare les stratégies de wav2vec 2.0 et de Whisper pour réduire la dépendance aux transcriptions coûteuses.",
+      "rubric": [
+        "wav2vec 2.0 : auto-supervision sur audio non transcrit, masquage, tâche contrastive, cibles quantifiées",
+        "Puis fine-tuning CTC sur très peu de données transcrites",
+        "Whisper : supervision faible massive (transcriptions du web), encodeur-décodeur multitâche",
+        "Complémentarité : langues peu dotées contre robustesse et simplicité d’usage"
+      ],
+      "model_answer_md": "wav2vec 2.0 apprend d’abord à partir d’audio sans transcription. Un encodeur convolutif découpe le signal en représentations toutes les 20 ms, on masque environ la moitié des pas de temps, et un Transformer doit retrouver, parmi des distracteurs, la version quantifiée de chaque segment masqué. Le modèle apprend ainsi des unités proches des sons de la langue ; un fine-tuning avec la perte CTC sur très peu d’audio transcrit, parfois dix minutes, suffit ensuite à obtenir un système utilisable. Whisper fait le pari inverse : utiliser des transcriptions imparfaites mais en quantité énorme, 680 000 heures récupérées sur le web, avec un Transformer encodeur-décodeur entraîné à transcrire, traduire et horodater, la tâche étant indiquée par des tokens spéciaux. Il en résulte un modèle prêt à l’emploi et très robuste en zero-shot. wav2vec 2.0 brille quand les transcriptions manquent, comme pour les langues peu dotées ; Whisper quand on veut un modèle général et robuste sans fine-tuning."
+    },
+    {
+      "question_md": "Comment évalue-t-on un système de reconnaissance vocale, et quels pièges faut-il éviter ?",
+      "rubric": [
+        "WER = (S + D + I) / N, alignement par distance d’édition",
+        "Normalisation du texte avant comparaison",
+        "Évaluation hors distribution (accents, bruit, domaines) et pas seulement sur le corpus d’entraînement",
+        "Hallucinations sur silences, WER pouvant dépasser 100 %, autres métriques (CER pour certaines langues)"
+      ],
+      "model_answer_md": "La métrique principale est le taux d’erreur sur les mots : on aligne l’hypothèse et la référence par distance d’édition, on compte substitutions, suppressions et insertions, et on divise par le nombre de mots de la référence. Il faut d’abord normaliser les deux textes, en traitant de la même façon la casse, la ponctuation, les nombres et les abréviations, sinon on mesure des différences de mise en forme plutôt que des erreurs. Il faut aussi évaluer sur des données variées, avec des accents, du bruit, différents micros et domaines, car un modèle excellent sur son corpus d’entraînement peut s’effondrer ailleurs : c’est précisément ce que Whisper a mis en évidence. Les insertions massives, par exemple quand un modèle hallucine du texte sur un silence, peuvent faire dépasser 100 % au WER et doivent être examinées. Pour des langues sans séparation claire des mots, on préfère le taux d’erreur sur les caractères."
+    }
+  ]
+}

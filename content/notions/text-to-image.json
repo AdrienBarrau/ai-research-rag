@@ -1,0 +1,138 @@
+{
+  "id": "text-to-image",
+  "domain": "multimodal",
+  "title": "Génération texte → image",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "DALL·E 2, Imagen — conditionner la diffusion sur du texte.",
+  "sheet": {
+    "intuition_md": "Générer une image à partir d’une phrase demande deux compétences : **comprendre** le texte (objets, attributs, relations, style) et **produire** des pixels réalistes. Les modèles de diffusion savent produire ; toute la question est de savoir comment leur faire **comprendre**.\n\nEn 2022, deux approches ont marqué un saut de qualité.\n\n**DALL·E 2** (OpenAI) passe par l’**espace de CLIP**, appelé *unCLIP* :\n1. le texte est encodé par CLIP ;\n2. un **prior** (un modèle de diffusion) transforme l’embedding de texte en un **embedding d’image** CLIP plausible ;\n3. un **décodeur** de diffusion génère l’image à partir de cet embedding, puis des modèles de super-résolution montent de 64 à 1 024 pixels.\n\nPasser par l’embedding d’image permet aussi de générer des **variations** d’une image et d’**interpoler** entre deux images.\n\n**Imagen** (Google) fait un constat surprenant : un **gros encodeur de texte gelé**, entraîné sur du texte seul (T5-XXL), est plus important qu’un gros modèle de diffusion. Agrandir l’encodeur de texte améliore davantage la fidélité au prompt et la qualité que d’agrandir le U-Net. Imagen utilise une **cascade** de diffusion en pixels (64 → 256 → 1 024) et un **seuillage dynamique** qui permet des échelles de guidance élevées sans saturer les couleurs.\n\nStable Diffusion a ensuite démocratisé la génération en diffusant dans un espace latent avec l’encodeur de texte de CLIP. Les générations suivantes ont surtout progressé par les **données** : réécrire les légendes d’entraînement avec un modèle de description détaillée (*recaptioning*) améliore fortement le respect des prompts longs. Les modèles récents combinent plusieurs encodeurs de texte (CLIP et T5), des Transformers de diffusion et le flow matching.",
+    "formalism_md": "**unCLIP (DALL·E 2)** : avec $y$ le texte, $z_t$ son embedding CLIP et $z_i$ un embedding d’image CLIP,\n$$p(x \\mid y) = p(x \\mid z_i, y)\\, p(z_i \\mid y)$$\nCette égalité est exacte car $z_i$ est une fonction déterministe de $x$. Le **prior** $p(z_i \\mid y)$ est un modèle de diffusion (un Transformer qui prédit directement $z_i$), le **décodeur** $p(x \\mid z_i, y)$ un modèle de diffusion conditionné par $z_i$.\n\n**Imagen** : conditionnement par les embeddings de tokens d’un encodeur T5 gelé, via attention croisée et un pooling ajouté à l’embedding de temps. Cascade : un modèle de base $64 \\times 64$, puis deux modèles de super-résolution conditionnés par l’image basse résolution (avec *augmentation par bruit* de cette image pour la robustesse).\n\n**Seuillage dynamique** : à chaque étape, on prédit $\\hat{x}_0$ ; on calcule $s$, un percentile élevé (par exemple 99,5 %) de $|\\hat{x}_0|$ ; si $s > 1$,\n$$\\hat{x}_0 \\leftarrow \\mathrm{clip}(\\hat{x}_0, -s, s) / s$$\nCela ramène les pixels dans $[-1, 1]$ sans écrêtage brutal, alors qu’une guidance forte pousse $\\hat{x}_0$ hors de cet intervalle.\n\n**Évaluation** : FID (réalisme), **CLIPScore** (similarité image-prompt dans l’espace de CLIP), et surtout évaluations humaines sur des prompts difficiles (DrawBench, PartiPrompts) : comptage, relations spatiales, attributs, texte dans l’image.",
+    "example_md": "**Les trois pipelines** :\n\n| | DALL·E 2 | Imagen | Stable Diffusion |\n|---|---|---|---|\n| Encodeur de texte | CLIP | T5-XXL (gelé) | CLIP |\n| Espace de diffusion | pixels (avec prior CLIP) | pixels, cascade | latent ($64 \\times 64 \\times 4$) |\n| Résolution | 64 → 256 → 1 024 | 64 → 256 → 1 024 | 512 (décodeur VAE) |\n| Idée clé | générer un embedding CLIP d’image | gros encodeur de texte | diffusion latente |\n\n**Seuillage dynamique** : $\\hat{x}_0$ a des valeurs jusqu’à 2,5, et son percentile 99,5 % vaut $s = 2$. On écrête à $[-2, 2]$ puis on divise par 2 : un pixel à 1,6 devient 0,8, un pixel à 2,5 devient 1. Avec un écrêtage statique à $[-1, 1]$, tous les pixels au-delà de 1 deviendraient identiques, d’où des zones saturées.\n\n**Prompts révélateurs des faiblesses** :\n- composition : « un cube rouge sur une sphère bleue » (les couleurs s’échangent) ;\n- comptage : « exactement sept pommes » ;\n- texte : « une enseigne où est écrit BOULANGERIE » ;\n- négation : « une rue sans voitures ».",
+    "pitfalls": [
+      "Croire que la négation fonctionne dans le prompt : « sans voitures » fait souvent apparaître des voitures ; on utilise un prompt négatif.",
+      "Se fier au seul CLIPScore : il hérite des faiblesses de CLIP en composition et en comptage ; les évaluations humaines restent nécessaires.",
+      "Attendre un texte lisible des modèles anciens : l’encodeur CLIP voit mal l’orthographe ; les encodeurs de type T5 et les DiT récents s’en sortent bien mieux.",
+      "Ignorer les biais des données : professions, genres et cultures sont représentés de façon stéréotypée par défaut.",
+      "Entraîner sur des légendes du web brutes : courtes et bruitées, elles limitent la fidélité aux prompts détaillés ; le recaptioning y remédie."
+    ],
+    "connections": [
+      { "id": "clip", "why": "DALL·E 2 génère dans l’espace de CLIP ; son encodeur de texte conditionne Stable Diffusion." },
+      { "id": "latent-diffusion", "why": "Stable Diffusion est la version latente et ouverte de la génération texte-image." },
+      { "id": "diffusion-ddpm", "why": "Tous ces modèles reposent sur la diffusion." },
+      { "id": "diffusion-transformers", "why": "Les générateurs récents remplacent le U-Net par un Transformer." },
+      { "id": "flow-matching", "why": "Stable Diffusion 3 et Flux sont entraînés par flow matching." },
+      { "id": "native-multimodal", "why": "Les modèles natifs génèrent aussi des images, comme des tokens dans une séquence." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2204.06125",
+        "title": "Hierarchical Text-Conditional Image Generation with CLIP Latents",
+        "year": 2022,
+        "why": "DALL·E 2 (unCLIP) : un prior vers l’embedding d’image CLIP, puis un décodeur de diffusion."
+      },
+      {
+        "arxiv_id": "2205.11487",
+        "title": "Photorealistic Text-to-Image Diffusion Models with Deep Language Understanding",
+        "year": 2022,
+        "why": "Imagen : un gros encodeur de texte gelé compte plus qu’un gros U-Net ; seuillage dynamique."
+      },
+      {
+        "arxiv_id": "2112.10741",
+        "title": "GLIDE: Towards Photorealistic Image Generation and Editing with Text-Guided Diffusion Models",
+        "year": 2021,
+        "why": "Montre que la guidance sans classifieur bat la guidance CLIP pour la génération texte-image."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les trois étapes de DALL·E 2 ?", "back_md": "Encoder le texte avec CLIP, générer un embedding d’image CLIP avec un prior, décoder l’image par diffusion (puis super-résolution)." },
+    { "front_md": "Découverte clé d’Imagen ?", "back_md": "Agrandir l’encodeur de texte gelé (T5) améliore plus la qualité que d’agrandir le modèle de diffusion." },
+    { "front_md": "Qu’est-ce qu’une cascade de diffusion ?", "back_md": "Un modèle de base basse résolution suivi de modèles de super-résolution conditionnés par l’image précédente." },
+    { "front_md": "À quoi sert le seuillage dynamique ?", "back_md": "Ramener $\\hat{x}_0$ dans $[-1, 1]$ sans saturation quand la guidance est forte." },
+    { "front_md": "Qu’est-ce que le recaptioning ?", "back_md": "Réécrire les légendes d’entraînement avec un modèle de description détaillée pour améliorer le respect des prompts." },
+    { "front_md": "Qu’est-ce que le CLIPScore ?", "back_md": "La similarité entre l’image générée et le prompt dans l’espace de CLIP." },
+    { "front_md": "Trois faiblesses classiques des générateurs texte-image ?", "back_md": "Composition des attributs, comptage, texte écrit dans l’image (et la négation)." },
+    { "front_md": "Qu’apporte le passage par l’embedding d’image dans unCLIP ?", "back_md": "Des variations d’une image et des interpolations entre images." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Selon Imagen, quel investissement améliore le plus la fidélité au prompt ?",
+      "choices": [
+        "Un U-Net plus grand",
+        "Plus d’étapes d’échantillonnage",
+        "Un encodeur de texte plus grand",
+        "Une résolution de base plus élevée"
+      ],
+      "answer": 2,
+      "explanation_md": "La compréhension du texte est le goulot d’étranglement ; un grand modèle de langage gelé l’apporte."
+    },
+    {
+      "question_md": "Avec $s = 1{,}5$ et un pixel prédit à $1{,}2$, que donne le seuillage dynamique ?",
+      "choices": [
+        "0,8",
+        "1",
+        "1,2",
+        "1,5"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\mathrm{clip}(1{,}2;\\ -1{,}5;\\ 1{,}5) / 1{,}5 = 0{,}8$."
+    },
+    {
+      "question_md": "Tu demandes « une plage sans parasols » et l’image en est pleine. Pourquoi ?",
+      "choices": [
+        "Le modèle est trop petit",
+        "La température est trop élevée",
+        "La résolution est trop faible",
+        "Le conditionnement repère le mot « parasols » sans bien traiter la négation ; il vaut mieux utiliser un prompt négatif"
+      ],
+      "answer": 3,
+      "explanation_md": "Les encodeurs de texte et la guidance gèrent mal la négation ; le prompt négatif pousse explicitement à l’écart du concept."
+    },
+    {
+      "question_md": "Que génère le prior de DALL·E 2 ?",
+      "choices": [
+        "Une image en basse résolution",
+        "Un embedding d’image CLIP compatible avec le texte",
+        "Une légende détaillée",
+        "Un masque de segmentation"
+      ],
+      "answer": 1,
+      "explanation_md": "Le prior fait le lien entre l’embedding de texte et l’embedding d’image ; le décodeur génère ensuite les pixels."
+    },
+    {
+      "question_md": "Quelle amélioration des données a fortement aidé les générateurs récents à respecter les prompts longs ?",
+      "choices": [
+        "Supprimer les légendes",
+        "Utiliser des images plus petites",
+        "Réécrire les légendes d’entraînement avec un modèle de description détaillée",
+        "Entraîner seulement sur des images de synthèse"
+      ],
+      "answer": 2,
+      "explanation_md": "Les légendes du web sont courtes et bruitées ; des descriptions riches apprennent au modèle à suivre les détails."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare les approches de DALL·E 2 et d’Imagen pour générer une image à partir d’un texte.",
+      "rubric": [
+        "DALL·E 2 : encodeur CLIP, prior vers l’embedding d’image, décodeur de diffusion, super-résolution",
+        "Imagen : encodeur T5 gelé, cascade de diffusion en pixels, seuillage dynamique",
+        "Enseignement d’Imagen : la taille de l’encodeur de texte compte le plus",
+        "Atouts respectifs : variations et interpolations (unCLIP) ; compréhension du texte et photoréalisme (Imagen)"
+      ],
+      "model_answer_md": "DALL·E 2 s’appuie sur l’espace commun de CLIP : le texte est encodé par CLIP, un prior, lui-même modèle de diffusion, génère un embedding d’image CLIP compatible avec ce texte, puis un décodeur de diffusion produit une image à partir de cet embedding, agrandie ensuite par des modèles de super-résolution. Ce détour permet de générer des variations d’une image ou d’interpoler entre deux images. Imagen conditionne directement une cascade de modèles de diffusion en pixels, de 64 à 1 024 pixels, sur les embeddings de tokens d’un grand modèle de langage gelé, T5-XXL, entraîné sur du texte seul. Son enseignement principal est que la taille de l’encodeur de texte compte davantage que celle du modèle de diffusion pour la fidélité au prompt. Il introduit aussi le seuillage dynamique, qui autorise des échelles de guidance élevées sans couleurs saturées. Imagen comprenait mieux les prompts complexes, DALL·E 2 offrait des possibilités d’édition par l’embedding d’image."
+    },
+    {
+      "question_md": "Quelles difficultés persistent en génération texte-image et comment les évalue-t-on ?",
+      "rubric": [
+        "Composition des attributs et relations spatiales, comptage, négation",
+        "Texte dans l’image ; biais et stéréotypes",
+        "Métriques : FID (réalisme), CLIPScore (alignement), limites de ces métriques",
+        "Évaluations humaines sur des jeux de prompts difficiles (DrawBench, PartiPrompts) ; remèdes : meilleurs encodeurs, recaptioning"
+      ],
+      "model_answer_md": "Les générateurs peinent encore à lier correctement attributs et objets, comme dans « un cube rouge sur une sphère bleue », où couleurs et positions s’échangent. Ils comptent mal, traitent mal la négation, et les modèles plus anciens écrivent mal le texte dans l’image. Ils reproduisent aussi les biais de leurs données, par exemple sur les professions ou les genres. La FID mesure le réalisme global d’un ensemble d’images mais pas le respect du prompt ; le CLIPScore mesure l’alignement image-texte, mais hérite des faiblesses de CLIP en composition et en comptage. On complète donc par des évaluations humaines sur des jeux de prompts conçus pour être difficiles, comme DrawBench ou PartiPrompts, qui testent séparément le comptage, les relations spatiales, les attributs ou le texte. Les progrès viennent surtout de meilleurs encodeurs de texte, de légendes d’entraînement plus détaillées et de Transformers de diffusion plus grands."
+    }
+  ]
+}

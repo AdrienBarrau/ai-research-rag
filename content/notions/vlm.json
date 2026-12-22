@@ -1,0 +1,145 @@
+{
+  "id": "vlm",
+  "domain": "multimodal",
+  "title": "Modèles vision-langage (Flamingo, LLaVA)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Brancher un encodeur visuel sur un LLM.",
+  "sheet": {
+    "intuition_md": "Un LLM sait raisonner, converser et suivre des consignes, mais il ne voit pas. Un encodeur visuel comme CLIP voit, mais ne parle pas. Les **modèles vision-langage** (*VLM*) les **branchent** l’un sur l’autre, en réutilisant deux modèles pré-entraînés plutôt que de tout entraîner de zéro.\n\nDeux architectures ont marqué le domaine.\n\n**Flamingo** (DeepMind, 2022) garde le LLM et l’encodeur visuel **gelés** et insère entre les couches du LLM de nouvelles couches d’**attention croisée** vers l’image. Un **Perceiver Resampler** résume chaque image en un nombre fixe de 64 tokens visuels. Les nouvelles couches commencent avec une **porte fermée** (tanh initialisée à zéro), de sorte que le LLM fonctionne d’abord exactement comme avant. Entraîné sur des pages web où images et textes s’entremêlent, Flamingo apprend en **few-shot** : quelques exemples image-réponse dans le prompt suffisent pour une nouvelle tâche.\n\n**LLaVA** (2023) est d’une simplicité radicale : les embeddings de patchs d’un CLIP ViT passent par une **simple projection** (linéaire, puis un petit MLP) et sont **insérés comme des tokens** au début du prompt du LLM. L’entraînement se fait en deux étapes :\n1. **alignement** : on n’entraîne que la projection, sur des paires image-légende ;\n2. **instruction tuning visuel** : on entraîne aussi le LLM sur des conversations à propos d’images, **générées par GPT-4** à partir de légendes et de boîtes d’objets.\n\nLa recette LLaVA, avec ses améliorations (haute résolution par **découpage en tuiles**, données mieux choisies), est devenue la base de la plupart des VLM ouverts. Leur principal défaut reste l’**hallucination visuelle** : décrire des objets absents de l’image, parce que le LLM complète avec ce qui est plausible.",
+    "formalism_md": "**LLaVA** : l’encodeur visuel $g$ (CLIP ViT-L/14) donne des caractéristiques de patchs $Z_v = g(X_v) \\in \\mathbb{R}^{N \\times d_v}$, projetées dans l’espace des embeddings du LLM :\n$$H_v = W \\cdot Z_v \\quad (\\text{ou } H_v = \\mathrm{MLP}(Z_v)), \\qquad H_v \\in \\mathbb{R}^{N \\times d}$$\nLa séquence d’entrée est $[H_v;\\ \\text{tokens du texte}]$, et l’on minimise la log-vraisemblance des **seules réponses** de l’assistant :\n$$\\mathcal{L} = -\\sum_{i} \\log p_\\theta\\big(x_i \\mid X_v, X_{\\mathrm{instr}}, x_{<i}\\big)$$\n\n**Flamingo** : dans les blocs insérés,\n$$y = x + \\tanh(\\alpha)\\cdot \\mathrm{CrossAttn}\\big(x,\\ \\text{tokens visuels}\\big)$$\navec $\\alpha$ initialisé à 0 (puis la même chose pour un MLP). Le **Perceiver Resampler** utilise 64 requêtes apprises qui font une attention croisée sur les caractéristiques visuelles, quelle que soit la taille de l’image ou le nombre d’images d’une vidéo. Un masque fait que chaque token de texte ne regarde que l’image qui le précède immédiatement.\n\n**Nombre de tokens visuels** pour un ViT à patchs de 14 :\n$$N = (\\text{résolution} / 14)^2$$\nsoit 576 tokens à 336 px. Pour la haute résolution, on découpe l’image en tuiles encodées séparément, plus une vue globale réduite : le nombre de tokens est multiplié d’autant.",
+    "example_md": "**Coût en tokens** d’une image dans un VLM de type LLaVA :\n\n| Configuration | Tokens visuels |\n|---|---|\n| 224 px, patchs de 14 | $16^2 = 256$ |\n| 336 px, patchs de 14 | $24^2 = 576$ |\n| 4 tuiles de 336 px + vue globale | $5 \\times 576 = 2\\,880$ |\n| Flamingo (Perceiver Resampler) | 64, quelle que soit l’image |\n\nUne image en haute résolution peut coûter autant de contexte que plusieurs pages de texte.\n\n**Une donnée d’instruction tuning visuel** (format LLaVA) :\n```text\nUSER: <image>\nQue risque la personne sur cette photo ?\nASSISTANT: Elle fait du vélo sans casque sur une route mouillée :\nen cas de chute, elle risque une blessure à la tête, et le sol\nglissant augmente ce risque.\n```\nLe token `<image>` est remplacé par les 576 embeddings projetés.\n\n**Les deux étapes de LLaVA** :\n\n| Étape | Données | Paramètres entraînés |\n|---|---|---|\n| 1. Alignement | paires image-légende | projection seule |\n| 2. Instruction tuning | conversations sur des images | projection + LLM |",
+    "pitfalls": [
+      "Faire confiance aux descriptions détaillées sans vérification : les VLM hallucinent des objets plausibles mais absents.",
+      "Utiliser une résolution trop faible pour lire du texte, des graphiques ou de petits détails : il faut des tuiles ou un encodeur à haute résolution.",
+      "Sous-estimer le coût en contexte : des milliers de tokens par image limitent le nombre d’images et ralentissent l’inférence.",
+      "Fine-tuner tout le modèle dès le départ : sans étape d’alignement, la projection aléatoire envoie du bruit au LLM et dégrade ses capacités linguistiques.",
+      "Supposer que le VLM « regarde » vraiment l’image : sur certains benchmarks, il répond bien à partir du seul texte de la question ; il faut des évaluations qui exigent l’image."
+    ],
+    "connections": [
+      { "id": "clip", "why": "L’encodeur visuel des VLM est le plus souvent CLIP ou SigLIP." },
+      { "id": "language-modeling", "why": "Le LLM génère la réponse conditionnée par les tokens visuels." },
+      { "id": "sft", "why": "L’instruction tuning visuel est un SFT sur des conversations à propos d’images." },
+      { "id": "attention", "why": "Flamingo injecte l’image par attention croisée." },
+      { "id": "native-multimodal", "why": "Les modèles natifs traitent images et texte dans une seule séquence dès le pré-entraînement." },
+      { "id": "hallucination", "why": "L’hallucination d’objets est le défaut principal des VLM." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2204.14198",
+        "title": "Flamingo: a Visual Language Model for Few-Shot Learning",
+        "year": 2022,
+        "why": "Attention croisée à porte vers un encodeur visuel gelé, apprentissage few-shot sur données entrelacées."
+      },
+      {
+        "arxiv_id": "2304.08485",
+        "title": "Visual Instruction Tuning",
+        "year": 2023,
+        "why": "LLaVA : une projection vers le LLM et des conversations visuelles générées par GPT-4."
+      },
+      {
+        "arxiv_id": "2301.12597",
+        "title": "BLIP-2: Bootstrapping Language-Image Pre-training with Frozen Image Encoders and Large Language Models",
+        "year": 2023,
+        "why": "Le Q-Former : un pont léger entre encodeur visuel gelé et LLM gelé."
+      },
+      {
+        "arxiv_id": "2310.03744",
+        "title": "Improved Baselines with Visual Instruction Tuning",
+        "year": 2023,
+        "why": "LLaVA-1.5 : projection MLP, résolution 336 et données académiques ; une base de référence simple."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Principe général d’un VLM ?", "back_md": "Brancher un encodeur visuel pré-entraîné sur un LLM pré-entraîné." },
+    { "front_md": "Comment LLaVA injecte-t-il l’image dans le LLM ?", "back_md": "Les embeddings de patchs de CLIP sont projetés et insérés comme des tokens dans le prompt." },
+    { "front_md": "Les deux étapes d’entraînement de LLaVA ?", "back_md": "Alignement (projection seule, paires image-légende), puis instruction tuning visuel (projection et LLM)." },
+    { "front_md": "Comment Flamingo injecte-t-il l’image ?", "back_md": "Par des couches d’attention croisée insérées dans un LLM gelé, avec une porte tanh initialisée à zéro." },
+    { "front_md": "Rôle du Perceiver Resampler ?", "back_md": "Résumer chaque image (ou vidéo) en un nombre fixe de tokens visuels (64)." },
+    { "front_md": "Pourquoi initialiser la porte de Flamingo à zéro ?", "back_md": "Pour que le LLM fonctionne exactement comme avant au début de l’entraînement." },
+    { "front_md": "Combien de tokens pour une image 336 px avec des patchs de 14 ?", "back_md": "$24^2 = 576$." },
+    { "front_md": "Comment gère-t-on la haute résolution dans les VLM ?", "back_md": "En découpant l’image en tuiles encodées séparément, plus une vue globale réduite." },
+    { "front_md": "Défaut principal des VLM ?", "back_md": "L’hallucination visuelle : décrire des objets absents de l’image." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi LLaVA n’entraîne-t-il que la projection lors de la première étape ?",
+      "choices": [
+        "Pour aligner d’abord les caractéristiques visuelles sur l’espace du LLM sans perturber ses capacités",
+        "Parce que le LLM ne peut pas être fine-tuné",
+        "Pour économiser des images",
+        "Parce que CLIP doit être réentraîné"
+      ],
+      "answer": 0,
+      "explanation_md": "Une projection aléatoire enverrait du bruit au LLM ; on l’aligne d’abord, puis on fine-tune l’ensemble."
+    },
+    {
+      "question_md": "Ton VLM n’arrive pas à lire les petits chiffres d’un graphique. Que faire en priorité ?",
+      "choices": [
+        "Augmenter la température",
+        "Utiliser un LLM plus grand",
+        "Augmenter la résolution effective (tuiles ou encodeur haute résolution)",
+        "Réduire le nombre de tokens visuels"
+      ],
+      "answer": 2,
+      "explanation_md": "À 336 px, un petit chiffre peut occuper moins d’un patch : l’information n’atteint jamais le LLM."
+    },
+    {
+      "question_md": "Combien de tokens visuels produit le Perceiver Resampler de Flamingo pour une image très haute résolution ?",
+      "choices": [
+        "Proportionnel au nombre de pixels",
+        "576",
+        "Un seul",
+        "Un nombre fixe (64)"
+      ],
+      "answer": 3,
+      "explanation_md": "Ses requêtes apprises résument l’image en un nombre constant de tokens, ce qui borne le coût."
+    },
+    {
+      "question_md": "Un VLM décrit une « tasse sur la table » dans une photo de bureau qui n’en contient pas. Comment l’expliquer ?",
+      "choices": [
+        "L’encodeur visuel est cassé",
+        "Le LLM complète avec ce qui est statistiquement plausible dans ce contexte, au-delà de ce que montre l’image",
+        "La température est nulle",
+        "L’image est trop petite"
+      ],
+      "answer": 1,
+      "explanation_md": "C’est l’hallucination visuelle : les a priori du langage l’emportent sur les preuves visuelles."
+    },
+    {
+      "question_md": "D’où viennent les conversations d’instruction tuning de LLaVA ?",
+      "choices": [
+        "D’annotateurs humains uniquement",
+        "Du web, sans modification",
+        "De GPT-4, à partir de légendes et de boîtes d’objets décrivant les images",
+        "De CLIP"
+      ],
+      "answer": 2,
+      "explanation_md": "GPT-4 (texte seul) recevait une description symbolique de l’image et générait questions et réponses détaillées."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare les architectures de Flamingo et LLaVA pour connecter vision et langage.",
+      "rubric": [
+        "Flamingo : LLM et encodeur gelés, couches d’attention croisée à porte insérées, Perceiver Resampler",
+        "LLaVA : projection des patchs en tokens dans la séquence d’entrée, LLM fine-tuné",
+        "Données : entrelacées du web et few-shot (Flamingo) ; légendes puis instructions générées (LLaVA)",
+        "Compromis : préservation du LLM et coût fixe contre simplicité et performance ; LLaVA devenu standard"
+      ],
+      "model_answer_md": "Flamingo garde un LLM et un encodeur visuel gelés et ajoute entre les couches du LLM de nouvelles couches d’attention croisée qui vont chercher l’information dans l’image. Chaque image est résumée en un nombre fixe de tokens par un Perceiver Resampler, et les nouvelles couches commencent avec une porte fermée, si bien que le LLM conserve intactes ses capacités. Entraîné sur des pages web mêlant images et texte, il apprend en few-shot. LLaVA fait plus simple : les embeddings de patchs d’un CLIP sont projetés dans l’espace des embeddings du LLM et insérés comme des tokens au début du prompt. On entraîne d’abord la projection seule sur des légendes, puis la projection et le LLM sur des conversations à propos d’images générées par GPT-4. Flamingo préserve mieux le LLM et a un coût visuel fixe ; LLaVA est plus simple, se fine-tune facilement et donne de très bons résultats, ce qui en a fait la base de la plupart des VLM ouverts."
+    },
+    {
+      "question_md": "Quelles sont les principales limites des VLM actuels et comment les atténuer ?",
+      "rubric": [
+        "Hallucination d’objets et de détails",
+        "Résolution limitée : texte, graphiques, petits objets",
+        "Coût en tokens des images ; contexte limité pour plusieurs images ou vidéos",
+        "Atténuations : tuiles et encodeurs haute résolution, données d’entraînement plus fiables, préférences visuelles, évaluations qui exigent l’image"
+      ],
+      "model_answer_md": "Les VLM hallucinent : ils décrivent des objets ou des détails plausibles mais absents, parce que les a priori du LLM l’emportent sur l’information visuelle, surtout quand l’encodeur l’a mal transmise. Leur résolution est souvent insuffisante pour lire du texte, des tableaux ou des graphiques, car une image de 336 pixels découpée en patchs efface les petits détails. Chaque image coûte aussi des centaines à des milliers de tokens, ce qui limite le nombre d’images ou la durée des vidéos traitables. On améliore la résolution en découpant l’image en tuiles ou en utilisant des encodeurs adaptés à la haute résolution ; on réduit les hallucinations avec des données d’instructions plus fiables et un apprentissage de préférences qui pénalise les descriptions non fondées ; on compresse les tokens visuels pour les longues séquences. Enfin, il faut évaluer sur des tâches qui exigent réellement l’image, car certains benchmarks peuvent être résolus à partir du texte seul."
+    }
+  ]
+}

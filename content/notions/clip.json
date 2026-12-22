@@ -1,0 +1,137 @@
+{
+  "id": "clip",
+  "domain": "multimodal",
+  "title": "CLIP & alignement image-texte",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Un espace commun pour images et textes, appris par contraste.",
+  "sheet": {
+    "intuition_md": "Les classifieurs d’images classiques apprennent un nombre fixe de catégories (les 1 000 classes d’ImageNet) à partir d’étiquettes coûteuses. Or le web contient des **centaines de millions d’images accompagnées de texte** : légendes, textes alternatifs, titres. **CLIP** (OpenAI, 2021) apprend directement de cette supervision en langage naturel.\n\nDeux encodeurs : un pour les images (ViT ou ResNet), un pour le texte (Transformer). On les entraîne à placer chaque image **près de sa légende** et **loin des légendes des autres images** du batch, dans un **espace commun**. C’est un apprentissage **contrastif** : dans un batch de 32 768 paires, chaque image doit retrouver son texte parmi 32 768 candidats, et inversement.\n\nLe résultat le plus frappant est la **classification zero-shot**. Pour classer une image parmi des catégories **jamais vues comme telles**, on écrit un texte par classe (« une photo de chien », « une photo de chat »…), on les encode, et on choisit celui dont l’embedding est le plus proche de l’image. Sans utiliser aucune des 1,28 million d’images d’entraînement d’ImageNet, CLIP égale un ResNet-50 entraîné dessus (≈ 76 %), et il résiste bien mieux aux changements de distribution (croquis, rendus, photos adverses).\n\nCLIP est devenu une brique universelle : encodeur de texte de Stable Diffusion, encodeur visuel de LLaVA et de nombreux VLM, recherche d’images par texte, filtrage de données.\n\n**SigLIP** (2023) remplace la softmax sur tout le batch par une **perte sigmoïde par paire** : chaque paire image-texte est un petit problème binaire (« vont-ils ensemble ? »). Plus besoin de normaliser sur tout le batch, ce qui simplifie l’entraînement distribué et donne de meilleurs résultats à petits batchs.",
+    "formalism_md": "Pour un batch de $N$ paires, embeddings normalisés $u_i = f(\\text{image}_i)$, $v_j = g(\\text{texte}_j)$, et logits\n$$s_{ij} = \\frac{u_i^\\top v_j}{\\tau}$$\navec une température $\\tau$ apprise.\n\n**Perte de CLIP** (InfoNCE symétrique) : entropie croisée sur les lignes (image → texte) et sur les colonnes (texte → image) de la matrice $N \\times N$, la bonne réponse étant la diagonale :\n$$\\mathcal{L} = -\\frac{1}{2N} \\sum_{i=1}^{N} \\Big[\\log \\frac{e^{s_{ii}}}{\\sum_j e^{s_{ij}}} + \\log \\frac{e^{s_{ii}}}{\\sum_j e^{s_{ji}}}\\Big]$$\n\n**Perte de SigLIP** : avec $z_{ij} = 1$ si $i = j$ et $-1$ sinon, une température $t$ et un biais $b$ appris,\n$$\\mathcal{L} = -\\frac{1}{N} \\sum_{i=1}^{N} \\sum_{j=1}^{N} \\log \\sigma\\big(z_{ij}\\,(t\\, u_i^\\top v_j + b)\\big)$$\nChaque terme ne dépend que d’une paire ; le biais, initialisé très négatif, compense le déséquilibre ($N$ positifs pour $N^2 - N$ négatifs).\n\n**Classification zero-shot** :\n$$\\hat{y} = \\arg\\max_{c}\\ u^\\top g\\big(\\text{« une photo de } c \\text{ »}\\big)$$\nMoyenner les embeddings de plusieurs gabarits de prompt (*prompt ensembling*) améliore la précision de quelques points.",
+    "example_md": "**Matrice de similarités** (cosinus) pour un batch de 3 paires :\n\n| | « un chien sur la plage » | « une tasse de café » | « un vélo rouge » |\n|---|---|---|---|\n| image de chien | **0,31** | 0,05 | 0,08 |\n| image de café | 0,04 | **0,29** | 0,02 |\n| image de vélo | 0,07 | 0,03 | **0,33** |\n\nL’entraînement pousse la diagonale vers le haut et le reste vers le bas. Avec $\\tau = 0{,}01$, un écart de cosinus de 0,25 devient un écart de logits de 25 : la softmax est très tranchée.\n\n**Zero-shot** avec la bibliothèque `open_clip` :\n```python\nimport torch, open_clip\n\nmodel, _, preprocess = open_clip.create_model_and_transforms(\n    \"ViT-B-32\", pretrained=\"laion2b_s34b_b79k\")\ntok = open_clip.get_tokenizer(\"ViT-B-32\")\nlabels = [\"chien\", \"chat\", \"voiture\"]\ntext = tok([f\"une photo de {l}\" for l in labels])\nwith torch.no_grad():\n    img = model.encode_image(preprocess(image).unsqueeze(0))\n    txt = model.encode_text(text)\n    img, txt = img / img.norm(dim=-1, keepdim=True), txt / txt.norm(dim=-1, keepdim=True)\n    probs = (100 * img @ txt.T).softmax(dim=-1)\n```",
+    "pitfalls": [
+      "Croire que CLIP comprend la composition : il se comporte souvent comme un « sac de mots » et confond « un cheval sur un astronaute » et « un astronaute sur un cheval ».",
+      "Négliger la formulation des prompts : « chien » seul marche moins bien que « une photo de chien » ; les gabarits et leur moyenne comptent.",
+      "Utiliser CLIP pour compter ou pour des distinctions très fines (modèles de voitures, espèces proches) : ses performances y sont faibles.",
+      "Ignorer les biais hérités des données du web : stéréotypes et associations problématiques se retrouvent dans l’espace d’embedding.",
+      "Comparer des embeddings non normalisés : la similarité de CLIP est un cosinus."
+    ],
+    "connections": [
+      { "id": "contrastive-infonce", "why": "CLIP est un apprentissage contrastif InfoNCE entre deux modalités." },
+      { "id": "vit", "why": "L’encodeur d’images de CLIP est le plus souvent un ViT." },
+      { "id": "vlm", "why": "Les VLM comme LLaVA utilisent l’encodeur visuel de CLIP ou SigLIP." },
+      { "id": "text-to-image", "why": "DALL·E 2 génère dans l’espace de CLIP ; Stable Diffusion utilise son encodeur de texte." },
+      { "id": "embeddings-retrieval", "why": "Même principe de bi-encodeur, appliqué à la recherche image-texte." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2103.00020",
+        "title": "Learning Transferable Visual Models From Natural Language Supervision",
+        "year": 2021,
+        "why": "CLIP : 400 millions de paires image-texte, perte contrastive, classification zero-shot."
+      },
+      {
+        "arxiv_id": "2303.15343",
+        "title": "Sigmoid Loss for Language Image Pre-Training",
+        "year": 2023,
+        "why": "SigLIP : une perte sigmoïde par paire, plus simple et efficace que la softmax sur le batch."
+      },
+      {
+        "arxiv_id": "2102.05918",
+        "title": "Scaling Up Visual and Vision-Language Representation Learning With Noisy Text Supervision",
+        "year": 2021,
+        "why": "ALIGN : la même idée avec plus d’un milliard de paires bruitées, presque sans filtrage."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Sur quelles données CLIP est-il entraîné ?", "back_md": "Environ 400 millions de paires image-texte collectées sur le web." },
+    { "front_md": "Objectif d’entraînement de CLIP ?", "back_md": "Rapprocher chaque image de son texte et l’éloigner des autres textes du batch (InfoNCE symétrique)." },
+    { "front_md": "Comment CLIP classe-t-il en zero-shot ?", "back_md": "Il encode un prompt par classe et choisit celui dont l’embedding est le plus proche de l’image." },
+    { "front_md": "Performance zero-shot de CLIP sur ImageNet ?", "back_md": "Comparable à un ResNet-50 supervisé (≈ 76 %), sans utiliser les images d’entraînement." },
+    { "front_md": "Différence entre la perte de CLIP et celle de SigLIP ?", "back_md": "CLIP : softmax sur tout le batch ; SigLIP : sigmoïde binaire indépendante pour chaque paire." },
+    { "front_md": "Rôle de la température dans CLIP ?", "back_md": "Mettre à l’échelle les cosinus avant la softmax ; elle est apprise." },
+    { "front_md": "Faiblesse classique de CLIP ?", "back_md": "La composition et les relations (« sac de mots »), le comptage, les distinctions fines." },
+    { "front_md": "Qu’est-ce que le prompt ensembling ?", "back_md": "Moyenner les embeddings de plusieurs gabarits (« une photo de… », « un dessin de… ») pour chaque classe." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans un batch de 1 024 paires, combien de négatifs chaque image a-t-elle dans la perte de CLIP ?",
+      "choices": [
+        "1",
+        "1 024",
+        "1 023",
+        "2 048"
+      ],
+      "answer": 2,
+      "explanation_md": "Les 1 023 autres textes du batch servent de négatifs."
+    },
+    {
+      "question_md": "Comment classer des images de fleurs en 5 espèces avec CLIP, sans entraînement ?",
+      "choices": [
+        "Encoder « une photo de {espèce}, un type de fleur » pour chaque espèce et choisir le texte le plus proche de l’image",
+        "Fine-tuner CLIP sur ImageNet",
+        "Utiliser seulement l’encodeur de texte",
+        "Calculer la distance entre images"
+      ],
+      "answer": 0,
+      "explanation_md": "C’est la classification zero-shot ; préciser le contexte dans le prompt aide."
+    },
+    {
+      "question_md": "CLIP donne presque le même score à « un chien qui mord un homme » et « un homme qui mord un chien ». Pourquoi ?",
+      "choices": [
+        "La température est trop basse",
+        "L’image est trop petite",
+        "L’encodeur de texte est trop grand",
+        "L’objectif contrastif n’oblige pas à encoder finement les relations : CLIP se comporte souvent comme un sac de mots"
+      ],
+      "answer": 3,
+      "explanation_md": "Pour distinguer une image parmi des milliers d’autres, les mots présents suffisent souvent ; l’ordre et les rôles sont mal appris."
+    },
+    {
+      "question_md": "Quel avantage pratique la perte sigmoïde de SigLIP a-t-elle ?",
+      "choices": [
+        "Elle supprime l’encodeur de texte",
+        "Elle ne demande pas de normalisation sur tout le batch, ce qui simplifie le calcul distribué et marche mieux à petits batchs",
+        "Elle n’utilise pas de négatifs",
+        "Elle rend CLIP génératif"
+      ],
+      "answer": 1,
+      "explanation_md": "Chaque paire est un problème binaire indépendant ; pas besoin de rassembler toute la matrice pour une softmax globale."
+    },
+    {
+      "question_md": "Pourquoi CLIP est-il plus robuste aux changements de distribution qu’un ResNet entraîné sur ImageNet ?",
+      "choices": [
+        "Parce qu’il est entraîné sur moins de données",
+        "Parce qu’il utilise des convolutions",
+        "Parce que ses données couvrent une grande variété d’images et de descriptions, au lieu d’une distribution étroite",
+        "Parce qu’il n’a pas de température"
+      ],
+      "answer": 2,
+      "explanation_md": "Croquis, rendus, photos variées : la diversité des données web évite de se spécialiser sur les régularités propres à ImageNet."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment CLIP est entraîné et comment il permet la classification zero-shot.",
+      "rubric": [
+        "Deux encodeurs, image et texte, vers un espace commun normalisé",
+        "Perte contrastive symétrique sur la matrice des similarités d’un grand batch",
+        "Données : centaines de millions de paires image-texte du web",
+        "Zero-shot : un prompt par classe, plus proche voisin ; résultats et robustesse"
+      ],
+      "model_answer_md": "CLIP utilise deux encodeurs, un pour les images et un pour le texte, qui projettent leurs entrées dans un même espace où les vecteurs sont normalisés. Pour un batch de paires image-légende, on calcule la matrice des similarités entre toutes les images et tous les textes, et on applique une entropie croisée sur chaque ligne et chaque colonne : chaque image doit reconnaître sa légende parmi toutes celles du batch, et chaque légende son image. Entraîné sur environ 400 millions de paires collectées sur le web, ce dispositif apprend des représentations très générales. Pour classer une image sans entraînement spécifique, on écrit pour chaque classe une phrase comme « une photo de chien », on l’encode, et on choisit la classe dont l’embedding est le plus proche de celui de l’image. CLIP égale ainsi un ResNet-50 supervisé sur ImageNet sans en utiliser les images d’entraînement, et il est nettement plus robuste aux changements de style ou de distribution."
+    },
+    {
+      "question_md": "Quelles sont les limites de CLIP, et pourquoi reste-t-il pourtant une brique centrale des systèmes multimodaux ?",
+      "rubric": [
+        "Limites : composition et relations, comptage, distinctions fines, biais du web, texte dans l’image",
+        "Cause : l’objectif contrastif récompense ce qui suffit à distinguer les paires",
+        "Usages : encodeur visuel des VLM, encodeur de texte de la diffusion, recherche, filtrage de données",
+        "Atout : représentations générales et alignées avec le langage"
+      ],
+      "model_answer_md": "CLIP comprend mal la composition : il confond souvent des phrases qui contiennent les mêmes mots dans des rôles différents, compte mal les objets, distingue mal des catégories très proches, et reproduit les biais de ses données web. Ces défauts viennent de son objectif : pour retrouver une légende parmi des milliers, il suffit souvent de repérer quelques mots clés, si bien que les relations fines ne sont pas nécessaires. Il reste pourtant central, parce qu’il fournit des représentations visuelles très générales et déjà alignées avec le langage. Son encodeur d’images sert d’œil à de nombreux modèles vision-langage comme LLaVA ; son encodeur de texte conditionne des modèles de diffusion comme Stable Diffusion ; ses embeddings permettent la recherche d’images par texte, et son score sert à filtrer de grands jeux de données image-texte. Les modèles plus récents corrigent certains défauts, mais reprennent le même principe."
+    }
+  ]
+}
