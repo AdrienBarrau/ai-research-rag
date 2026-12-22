@@ -21,10 +21,11 @@ class EmbeddingError(RuntimeError):
 class DenseEmbedder:
     def __init__(self, model_name: str | None = None, model: Any | None = None) -> None:
         if model is None:
-            import torch
             from sentence_transformers import SentenceTransformer
 
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+            from ai_rag.device import resolve_device
+
+            device = resolve_device()
             model = SentenceTransformer(
                 model_name or settings.dense_model,
                 device=device,

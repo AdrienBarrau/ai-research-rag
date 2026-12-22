@@ -11,8 +11,8 @@ Deux modes dans une même app :
   ouvertes corrigées par IA et un tuteur (mode socratique possible). La répétition espacée (FSRS) fait
   revenir chaque carte au bon moment.
 
-100 % gratuit en production, sans carte bancaire : Groq, Hugging Face (Space + dataset), Vercel, GitHub
-Actions. L'index Qdrant tourne dans le Space ; son stockage est archivé dans un dataset Hugging Face.
+100 % gratuit en production, sans carte bancaire : Groq, Hugging Face (Space Gradio ZeroGPU + dataset),
+Vercel, GitHub Actions. L'index Qdrant tourne dans le Space ; son stockage est archivé dans un dataset Hugging Face.
 
 ## Comment ça marche
 

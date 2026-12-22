@@ -5,7 +5,7 @@
 | Base vectorielle | Qdrant (binaire officiel) lancé par l'API et par l'ingestion | collections `papers`, `chunks`, `meta` |
 | Stockage de l'index | dataset Hugging Face privé | une archive du dossier Qdrant, remplacée à chaque ingestion |
 | LLM | Groq (gratuit, limité en débit) | réponses, TL;DR, tuteur, correction |
-| API | Hugging Face Spaces (Docker, CPU gratuit) | FastAPI + Qdrant, embeddings et reranker locaux |
+| API | Hugging Face Spaces (Gradio + ZeroGPU, gratuit) | FastAPI + Qdrant, embeddings et reranker sur CPU |
 | Frontend | Vercel (Hobby) | Next.js, mode Apprendre statique |
 | Ingestion | GitHub Actions | tous les jours à 06:00 UTC |
 
@@ -81,22 +81,30 @@ le cluster Qdrant Cloud.
   même workflow réactive le cron à chaque exécution planifiée, ce qui remet ce compteur à zéro. S'il a
   quand même été désactivé (bandeau jaune dans *Actions*), clique sur *Enable workflow*.
 
-## 4. API sur Hugging Face Spaces
+## 4. API sur Hugging Face Spaces (Gradio + ZeroGPU, gratuit)
 
-1. *New Space* → nom choisi à l'étape 1 → SDK **Docker** → *Blank* → matériel **CPU basic (gratuit)**.
+Les Spaces Docker sont payants depuis juillet 2026 ; un compte gratuit (e-mail vérifié, plus de 30 jours)
+peut héberger 2 Spaces **Gradio** sur matériel **ZeroGPU**. L'API y tourne telle quelle : une page d'état
+Gradio sur `/`, et les routes de l'API (`/health`, `/search/stream`, `/learn/…`) à côté. Les modèles
+tournent sur le CPU du Space (le GPU ZeroGPU n'est réel que dans les fonctions Gradio `@spaces.GPU`).
+
+1. *New Space* → nom choisi à l'étape 1 → SDK **Gradio** (modèle *Blank*) → matériel **ZeroGPU** →
+   visibilité **Public** (le site doit pouvoir appeler l'API ; l'index reste dans le dataset privé).
 2. Dans le Space, *Settings → Variables and secrets* :
    - secrets : `HF_TOKEN` (le même token, pour lire le dataset privé), `GROQ_API_KEY` ;
    - variables : `HF_DATASET` = `pseudo/carnet-ia-index`, `CORS_ORIGINS` = `https://<ton-app>.vercel.app`
      (plusieurs origines séparées par des virgules ; ajoute `http://localhost:3000` pour développer contre
      la prod).
 3. Lance *Actions → Déployer l'API sur Hugging Face Spaces → Run workflow* (ensuite automatique à chaque
-   push sur `main` touchant le backend). Le workflow pousse uniquement `Dockerfile`, `pyproject.toml`,
-   `src/`, `content/` et un README avec l'en-tête du Space.
-4. Premier build : ~15 min (torch CPU, Qdrant et ~4,5 Go de modèles intégrés à l'image). Vérifie
+   push sur `main` touchant le backend). Le workflow génère le dépôt du Space avec
+   `python -m ai_rag.deploy space` (`app.py`, `requirements.txt` avec torch figé pour ZeroGPU, README avec
+   l'en-tête Gradio, `src/`, `content/`) et le pousse en remplaçant le contenu du Space.
+4. Premier démarrage : installation des dépendances (~10 min), puis à chaque démarrage téléchargement de
+   Qdrant, de l'index et des modèles (~4,5 Go, quelques minutes). Vérifie
    `https://<pseudo>-<space>.hf.space/health` → `{"status":"ok","papers":…,"chunks":…}`.
 
-Le Space gratuit s'endort après ~48 h sans visite : le premier appel le réveille (30 à 60 s, plus le
-téléchargement de l'index). Le frontend affiche alors « le serveur se réveille » et réessaie ; le mode
+Le Space s'endort après une période sans visite : le premier appel le réveille (plusieurs minutes, le temps
+de recharger modèles et index). Le frontend affiche alors « le serveur se réveille » et réessaie ; le mode
 Apprendre, statique, reste utilisable.
 
 ## 5. Frontend sur Vercel
@@ -129,9 +137,10 @@ par le schéma ; relis-les, puis passe `status` à `"reviewed"`. Il ne remplace 
 
 | Symptôme | Cause probable |
 |---|---|
-| Le frontend reste sur « le serveur se réveille » puis échoue | Space en erreur : regarde ses logs (*Logs → Container*) |
+| Le frontend reste sur « le serveur se réveille » puis échoue | Space en erreur : regarde ses logs (*Logs → Build* puis *Container*) |
+| Le Space échoue au build sur `torch` | ZeroGPU n'accepte que PyTorch 2.8 → 2.13 : ajuste `TORCH_VERSION` dans `src/ai_rag/deploy.py` |
 | Erreur CORS dans la console du navigateur | URL Vercel absente de `CORS_ORIGINS` |
 | « Le modèle est très sollicité (limite de débit) » | quota Groq gratuit atteint : réessayer dans une minute |
 | Réponses « les sources ne couvrent pas la question » partout | base vide : `/health` indique `chunks: 0`. Si les logs du Space disent « Aucun index dans le dataset », vérifie `HF_DATASET` et `HF_TOKEN` dans le Space, puis l'étape 2 |
-| Le Space ou le job : « Qdrant s'est arrêté au démarrage » | archive illisible par cette version de Qdrant. La version est figée (`v1.21.0`) dans le Dockerfile, `daily-ingest.yml` et l'étape 2 : change-la partout à la fois. En dernier recours, supprime `qdrant-storage.tar.gz` du dataset et refais l'étape 2 |
+| Le Space ou le job : « Qdrant s'est arrêté au démarrage » | archive illisible par cette version de Qdrant. La version est figée (`v1.21.0`) dans `src/ai_rag/index/server.py`, `daily-ingest.yml`, le Dockerfile et l'étape 2 : change-la partout à la fois. En dernier recours, supprime `qdrant-storage.tar.gz` du dataset et refais l'étape 2 |
 | Job quotidien rouge | rapport dans le résumé du run (*Summary*) : souvent arXiv HTML indisponible, relancer |

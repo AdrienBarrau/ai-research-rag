@@ -1,4 +1,5 @@
-# API FastAPI pour Hugging Face Spaces (SDK Docker, CPU gratuit).
+# Image Docker de l'API, pour un hébergeur Docker au choix (non utilisée par défaut : les Spaces Docker
+# sont payants, le déploiement passe par un Space Gradio, voir `python -m ai_rag.deploy`).
 # Port 7860, utilisateur non-root uid 1000, modèles pré-téléchargés dans l'image
 # (aucun téléchargement au réveil du Space). L'index vectoriel est servi par un Qdrant local
 # (binaire statique officiel), dont le stockage est récupéré au démarrage depuis le dataset

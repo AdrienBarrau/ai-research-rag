@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     qdrant_bin: str = "qdrant"
     qdrant_storage: str = "data/qdrant-storage"
 
+    # Modèles locaux ; "auto" = GPU si disponible. Le Space ZeroGPU force "cpu" (le GPU n'y est
+    # réel que dans les fonctions @spaces.GPU appelées par Gradio).
+    torch_device: str = "auto"
     # Modèles locaux
     dense_model: str = "BAAI/bge-m3"
     sparse_model: str = "Qdrant/bm25"

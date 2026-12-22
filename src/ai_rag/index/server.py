@@ -62,3 +62,33 @@ class QdrantServer:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
+
+
+QDRANT_VERSION = "v1.21.0"  # même version partout : Space, GitHub Actions, remplissage local
+_RELEASE = (
+    "https://github.com/qdrant/qdrant/releases/download/{v}/qdrant-x86_64-unknown-linux-musl.tar.gz"
+)
+
+
+def ensure_qdrant(version: str, dest_dir: Path) -> str:
+    """Binaire Linux statique officiel, téléchargé une fois dans `dest_dir`."""
+    import io
+    import tarfile
+
+    dest_dir = Path(dest_dir)
+    path = dest_dir / f"qdrant-{version}"
+    if path.is_file():
+        return str(path)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    r = httpx.get(_RELEASE.format(v=version), follow_redirects=True, timeout=300)
+    r.raise_for_status()
+    with tarfile.open(fileobj=io.BytesIO(r.content), mode="r:gz") as tar:
+        member = tar.extractfile("qdrant")
+        if member is None:
+            raise RuntimeError("Archive Qdrant inattendue : pas de binaire « qdrant »")
+        tmp = path.with_suffix(".part")
+        tmp.write_bytes(member.read())
+    tmp.chmod(0o755)
+    tmp.replace(path)
+    log.info("Qdrant %s téléchargé dans %s", version, path)
+    return str(path)

@@ -5,11 +5,11 @@ import type { StreamEvent } from "./types";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 
-/** ~60 s cumulés : un Space HF met 30 à 60 s à redémarrer. */
-export const DEFAULT_RETRY_DELAYS = [4000, 12000, 25000, 20000];
+/** ~5 min cumulées : au réveil, le Space recharge modèles et index avant de répondre. */
+export const DEFAULT_RETRY_DELAYS = [4000, 10000, 20000, 30000, 45000, 60000, 60000, 60000];
 
 export const WAKING_FAILED_MESSAGE =
-  "Le serveur de recherche ne répond pas (il est peut-être en cours de redémarrage). Réessaie dans une minute.";
+  "Le serveur de recherche ne répond pas (il est peut-être en cours de redémarrage). Réessaie dans quelques minutes.";
 
 export interface RequestOptions {
   signal?: AbortSignal;

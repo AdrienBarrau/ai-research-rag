@@ -23,3 +23,10 @@ def test_daily_ingest_uses_the_hosted_index() -> None:
     assert "QDRANT_URL" not in env and "QDRANT_API_KEY" not in env
     # le contexte `runner` n'existe pas au niveau du job (seulement dans les steps)
     assert not any("runner." in str(v) for v in env.values())
+
+
+def test_space_sync_builds_the_gradio_space() -> None:
+    wf = yaml.safe_load((WF.parent / "sync-hf-space.yml").read_text(encoding="utf-8"))
+    script = "\n".join(s.get("run", "") for s in wf["jobs"]["sync"]["steps"])
+    assert "python -m ai_rag.deploy space" in script
+    assert "sdk: docker" not in script

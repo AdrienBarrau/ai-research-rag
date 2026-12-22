@@ -10,7 +10,7 @@ export function WakingBanner({ attempt }: { attempt: number }) {
       <div>
         <p className="font-medium">Le serveur se réveille…</p>
         <p className="mt-0.5 text-muted">
-          Hébergé gratuitement, il s&apos;endort quand personne ne l&apos;utilise. Ça prend jusqu&apos;à une minute
+          Hébergé gratuitement, il s&apos;endort quand personne ne l&apos;utilise. Ça peut prendre quelques minutes
           {attempt > 1 ? ` (tentative ${attempt + 1})` : ""}. Le mode Apprendre reste disponible pendant ce temps.
         </p>
       </div>

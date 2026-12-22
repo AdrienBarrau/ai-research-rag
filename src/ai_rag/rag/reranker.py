@@ -11,10 +11,11 @@ from ai_rag.models import ScoredChunk
 
 class Reranker:
     def __init__(self, model_name: str | None = None) -> None:
-        import torch
         from sentence_transformers import CrossEncoder
 
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        from ai_rag.device import resolve_device
+
+        device = resolve_device()
         self.model = CrossEncoder(
             model_name or settings.reranker_model,
             max_length=512,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSSEParser, getJSON, streamSSE } from "./api";
+import { DEFAULT_RETRY_DELAYS, createSSEParser, getJSON, streamSSE } from "./api";
 import type { StreamEvent } from "./types";
 
 function sseResponse(chunks: string[], status = 200): Response {
@@ -154,5 +154,13 @@ describe("getJSON", () => {
       { a: 1 },
     ]);
     expect(onWaking).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("DEFAULT_RETRY_DELAYS", () => {
+  it("couvre le réveil d'un Space Gradio (modèles et index rechargés : plusieurs minutes)", () => {
+    const total = DEFAULT_RETRY_DELAYS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(4 * 60_000);
+    expect(Math.max(...DEFAULT_RETRY_DELAYS)).toBeLessThanOrEqual(60_000);
   });
 });
