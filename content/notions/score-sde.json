@@ -1,0 +1,137 @@
+{
+  "id": "score-sde",
+  "domain": "generative",
+  "title": "Score matching & SDE",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 20,
+  "summary": "La vue continue de la diffusion — gradients de log-densité.",
+  "sheet": {
+    "intuition_md": "Imagine la distribution des images naturelles comme un paysage de montagnes : les sommets sont les zones où il y a beaucoup d’images plausibles. Le **score** est la **pente** de ce paysage en log : le vecteur $\\nabla_x \\log p(x)$ qui indique, depuis n’importe quel point, la direction où la densité monte le plus vite. Si l’on connaît le score, on peut générer : partir d’un point au hasard et **grimper** en suivant la pente, avec un peu d’aléa (dynamique de Langevin).\n\nOn ne connaît pas $p(x)$, mais on peut apprendre son score sans jamais calculer $p$ : c’est le **score matching**. La version **débruitante** est simple : on bruite une donnée, et la direction qui ramène vers la donnée propre est exactement le score de la distribution bruitée. Débruiter, c’est estimer le score.\n\nProblème : loin des données, il n’y a aucun exemple, donc le score est mal estimé. **Song et Ermon (2019)** utilisent plusieurs **niveaux de bruit** : les grands bruits « étalent » la distribution partout, les petits la précisent.\n\n**Song et al. (2020)** unifient tout en temps **continu** : la diffusion devient une **équation différentielle stochastique** (EDS) qui transforme peu à peu les données en bruit. Un résultat classique dit que cette EDS a une **EDS inverse** qui ne dépend que du score. Apprendre le score suffit donc à remonter du bruit aux données. DDPM et les modèles à niveaux de bruit multiples sont deux discrétisations de deux EDS différentes.\n\nCerise sur le gâteau : il existe une **EDO de flot de probabilité**, déterministe, qui a les **mêmes marginales**. Elle permet un échantillonnage déterministe avec des solveurs efficaces en peu d’étapes, de calculer des **vraisemblances exactes**, et d’encoder une image en bruit de façon réversible. C’est la base des échantillonneurs rapides modernes et du flow matching.",
+    "formalism_md": "**Score** : $s(x) = \\nabla_x \\log p(x)$. **Denoising score matching** : pour $\\tilde{x} = x + \\sigma \\varepsilon$, on a $\\nabla_{\\tilde{x}} \\log q_\\sigma(\\tilde{x} \\mid x) = -\\varepsilon / \\sigma$, d’où la perte\n$$\\mathbb{E}_{x, \\varepsilon}\\Big[\\big\\|s_\\theta(x + \\sigma \\varepsilon, \\sigma) + \\varepsilon / \\sigma\\big\\|^2\\Big]$$\ndont l’optimum est le score de la densité bruitée $p_\\sigma$. Lien avec DDPM : $s_\\theta(x_t, t) = -\\varepsilon_\\theta(x_t, t) / \\sqrt{1 - \\bar{\\alpha}_t}$.\n\n**Formule de Tweedie** : $\\mathbb{E}[x \\mid \\tilde{x}] = \\tilde{x} + \\sigma^2\\, \\nabla_{\\tilde{x}} \\log p_\\sigma(\\tilde{x})$ : le score donne le meilleur débruitage.\n\n**EDS avant** : $dx = f(x, t)\\, dt + g(t)\\, dw$.\n- *VP-SDE* (DDPM) : $f = -\\tfrac12 \\beta(t)\\, x$, $g = \\sqrt{\\beta(t)}$ ;\n- *VE-SDE* (niveaux de bruit multiples) : $f = 0$, $g = \\sqrt{d[\\sigma^2(t)]/dt}$.\n\n**EDS inverse** (Anderson, 1982), à intégrer du temps $T$ vers 0 :\n$$dx = \\big[f(x, t) - g(t)^2\\, \\nabla_x \\log p_t(x)\\big]\\, dt + g(t)\\, d\\bar{w}$$\n\n**EDO de flot de probabilité**, mêmes marginales $p_t$ :\n$$\\frac{dx}{dt} = f(x, t) - \\frac{1}{2} g(t)^2\\, \\nabla_x \\log p_t(x)$$\n\n**Échantillonneur prédicteur-correcteur** : une étape de solveur de l’EDS inverse (prédicteur), suivie de quelques pas de Langevin $x \\leftarrow x + \\eta\\, s_\\theta(x) + \\sqrt{2\\eta}\\, z$ (correcteur).",
+    "example_md": "**Un cas calculable** : données en 1D distribuées selon $\\mathcal{N}(0, 1)$, bruitées avec un écart-type $\\sigma$. La densité bruitée est $\\mathcal{N}(0, 1 + \\sigma^2)$ et son score vaut\n$$\\nabla_x \\log p_\\sigma(x) = -\\frac{x}{1 + \\sigma^2}$$\n\nEn $x = 2$ :\n\n| $\\sigma$ | score | direction |\n|---|---|---|\n| 0 | $-2$ | forte pente vers 0 |\n| 1 | $-1$ | pente plus douce |\n| 3 | $-0{,}2$ | presque plat |\n\nPlus le bruit est grand, plus le paysage est lisse. **Tweedie** avec $\\sigma = 1$ : $\\mathbb{E}[x \\mid \\tilde{x} = 2] = 2 + 1 \\times (-1) = 1$ : le meilleur débruitage ramène le point à mi-chemin de l’origine.\n\n**Dynamique de Langevin** pour échantillonner à partir d’un score :\n```python\nimport torch\n\ndef langevin(score, x, steps=1000, eta=1e-3):\n    for _ in range(steps):\n        x = x + eta * score(x) + (2 * eta) ** 0.5 * torch.randn_like(x)\n    return x            # approximativement distribué selon p\n```",
+    "pitfalls": [
+      "Croire que le modèle apprend la densité : il apprend son gradient ; la densité elle-même n’est accessible que via l’EDO de flot de probabilité.",
+      "Utiliser un seul niveau de bruit : le score est mal estimé loin des données, et Langevin se perd ou mélange mal les modes.",
+      "Confondre EDS inverse et EDO de flot : elles ont les mêmes marginales, mais l’une est stochastique et l’autre déterministe ; elles n’ont pas les mêmes erreurs de discrétisation.",
+      "Oublier le signe et le facteur d’échelle entre bruit prédit et score : $s = -\\varepsilon / \\sqrt{1 - \\bar{\\alpha}_t}$.",
+      "Penser que l’échantillonnage déterministe est toujours meilleur : avec peu d’étapes oui, mais l’aléa de l’EDS corrige mieux les erreurs accumulées avec beaucoup d’étapes."
+    ],
+    "connections": [
+      { "id": "diffusion-ddpm", "why": "DDPM est une discrétisation de la VP-SDE ; son bruit prédit est un score mis à l’échelle." },
+      { "id": "flow-matching", "why": "L’EDO de flot de probabilité est le point de départ du flow matching." },
+      { "id": "latent-diffusion", "why": "Les échantillonneurs rapides de Stable Diffusion sont des solveurs de l’EDO de flot." },
+      { "id": "backprop", "why": "Le score est appris par régression, rétropropagée dans le réseau." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2011.13456",
+        "title": "Score-Based Generative Modeling through Stochastic Differential Equations",
+        "year": 2020,
+        "why": "Unifie diffusion et score matching en temps continu : EDS inverse et EDO de flot de probabilité."
+      },
+      {
+        "arxiv_id": "1907.05600",
+        "title": "Generative Modeling by Estimating Gradients of the Data Distribution",
+        "year": 2019,
+        "why": "Scores à plusieurs niveaux de bruit et dynamique de Langevin recuite."
+      },
+      {
+        "arxiv_id": "2206.00364",
+        "title": "Elucidating the Design Space of Diffusion-Based Generative Models",
+        "year": 2022,
+        "why": "EDM : sépare clairement les choix de conception et obtient d’excellents résultats en peu d’étapes."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que le score d’une distribution ?", "back_md": "Le gradient de sa log-densité, $\\nabla_x \\log p(x)$." },
+    { "front_md": "Pourquoi le score ne demande-t-il pas la constante de normalisation ?", "back_md": "Le gradient de $\\log Z$ est nul : $\\nabla \\log (\\tilde{p}/Z) = \\nabla \\log \\tilde{p}$." },
+    { "front_md": "Principe du denoising score matching ?", "back_md": "Apprendre à prédire $-\\varepsilon / \\sigma$ à partir de $x + \\sigma \\varepsilon$ : l’optimum est le score de la densité bruitée." },
+    { "front_md": "Lien entre bruit prédit et score dans DDPM ?", "back_md": "$s_\\theta = -\\varepsilon_\\theta / \\sqrt{1 - \\bar{\\alpha}_t}$." },
+    { "front_md": "Formule de Tweedie ?", "back_md": "$\\mathbb{E}[x \\mid \\tilde{x}] = \\tilde{x} + \\sigma^2 \\nabla \\log p_\\sigma(\\tilde{x})$." },
+    { "front_md": "EDS inverse ?", "back_md": "$dx = [f - g^2 \\nabla_x \\log p_t(x)]\\, dt + g\\, d\\bar{w}$, intégrée de $T$ vers 0." },
+    { "front_md": "EDO de flot de probabilité ?", "back_md": "$dx/dt = f - \\tfrac12 g^2 \\nabla_x \\log p_t(x)$ : déterministe, mêmes marginales que l’EDS." },
+    { "front_md": "À quoi sert l’EDO de flot de probabilité ?", "back_md": "Échantillonnage déterministe rapide, vraisemblances exactes, encodage réversible image ↔ bruit." },
+    { "front_md": "Pourquoi plusieurs niveaux de bruit ?", "back_md": "Loin des données, le score est mal estimé ; les grands bruits couvrent tout l’espace, les petits précisent." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quel est le score de $\\mathcal{N}(\\mu, \\sigma^2)$ en $x$ ?",
+      "choices": [
+        "$(x - \\mu) / \\sigma^2$",
+        "$-(x - \\mu)^2 / 2\\sigma^2$",
+        "$-(x - \\mu) / \\sigma^2$",
+        "$1 / \\sigma$"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\log p = -(x - \\mu)^2 / 2\\sigma^2 + \\mathrm{cte}$, dont la dérivée est $-(x - \\mu)/\\sigma^2$ : la pente pointe vers la moyenne."
+    },
+    {
+      "question_md": "Pourquoi l’EDO de flot de probabilité est-elle utile alors que l’EDS inverse existe déjà ?",
+      "choices": [
+        "Elle est déterministe : solveurs efficaces en peu d’étapes, vraisemblance exacte et inversion image ↔ bruit",
+        "Elle donne de meilleures marginales",
+        "Elle ne demande pas de score",
+        "Elle supprime le besoin d’entraîner"
+      ],
+      "answer": 0,
+      "explanation_md": "Mêmes marginales, mais trajectoires déterministes : on peut utiliser des solveurs d’EDO d’ordre élevé et calculer des vraisemblances."
+    },
+    {
+      "question_md": "Un modèle DDPM prédit $\\varepsilon_\\theta = 0{,}5$ (en 1D) à un instant où $\\sqrt{1 - \\bar{\\alpha}_t} = 0{,}5$. Quel score estime-t-il ?",
+      "choices": [
+        "$0{,}25$",
+        "$1$",
+        "$0{,}5$",
+        "$-1$"
+      ],
+      "answer": 3,
+      "explanation_md": "$s = -\\varepsilon_\\theta / \\sqrt{1 - \\bar{\\alpha}_t} = -0{,}5 / 0{,}5 = -1$."
+    },
+    {
+      "question_md": "Pourquoi un seul petit niveau de bruit ne suffit-il pas pour générer avec Langevin ?",
+      "choices": [
+        "Parce que Langevin ne fonctionne qu’en 1D",
+        "Parce que le score est mal estimé dans les zones vides, loin des données, d’où l’on part",
+        "Parce que le réseau devient trop grand",
+        "Parce que le score est toujours nul"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans exemples dans les zones de faible densité, le score y est arbitraire ; les grands bruits remplissent ces zones."
+    },
+    {
+      "question_md": "Selon la formule de Tweedie, à quoi sert le score de la densité bruitée ?",
+      "choices": [
+        "À calculer la constante de normalisation",
+        "À choisir le calendrier de bruit",
+        "À obtenir l’estimation optimale (en moyenne) de la donnée propre",
+        "À mesurer la FID"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\mathbb{E}[x \\mid \\tilde{x}] = \\tilde{x} + \\sigma^2 \\nabla \\log p_\\sigma(\\tilde{x})$ : débruiter et estimer le score sont équivalents."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique ce qu’est le score et comment on peut l’apprendre sans connaître la densité des données.",
+      "rubric": [
+        "Score = gradient de la log-densité, indépendant de la constante de normalisation",
+        "Denoising score matching : bruiter les données, régresser $-\\varepsilon/\\sigma$",
+        "L’optimum est le score de la densité bruitée ; plusieurs niveaux de bruit",
+        "Lien avec DDPM : prédire le bruit, c’est estimer le score"
+      ],
+      "model_answer_md": "Le score est le gradient de la log-densité : en chaque point, il indique la direction dans laquelle la densité augmente le plus vite. Il a l’avantage de ne pas dépendre de la constante de normalisation, souvent incalculable. On ne peut pas le régresser directement puisqu’on ne connaît pas la densité, mais le denoising score matching contourne le problème : on ajoute un bruit gaussien connu aux données et on entraîne un réseau à prédire, à partir de la donnée bruitée, $-\\varepsilon/\\sigma$, c’est-à-dire la direction qui ramène vers la donnée propre. On montre que la solution optimale de cette régression est exactement le score de la distribution bruitée. En utilisant plusieurs niveaux de bruit, on obtient un score fiable partout, des zones vides aux détails fins. C’est précisément ce que fait DDPM : prédire le bruit ajouté revient, à un facteur près, à estimer le score."
+    },
+    {
+      "question_md": "Décris la vue « EDS » de la diffusion et ce qu’elle apporte par rapport à DDPM.",
+      "rubric": [
+        "Diffusion en temps continu : EDS avant qui transforme données en bruit",
+        "EDS inverse qui ne dépend que du score ; DDPM et VE sont des cas particuliers (VP, VE)",
+        "EDO de flot de probabilité : mêmes marginales, déterministe",
+        "Apports : unification, solveurs génériques et peu d’étapes, vraisemblance exacte, encodage réversible, base du flow matching"
+      ],
+      "model_answer_md": "Au lieu d’un nombre fini d’étapes de bruitage, on décrit la diffusion comme une équation différentielle stochastique en temps continu qui transforme progressivement la distribution des données en bruit gaussien. Un résultat classique montre que cette évolution peut être inversée par une autre EDS, qui va du bruit vers les données et ne dépend que du score de la distribution à chaque instant. Il suffit donc d’apprendre ce score, par denoising score matching, pour générer. DDPM correspond à une EDS particulière, dite à variance préservée, et les modèles à niveaux de bruit multiples à une EDS à variance explosive. Cette vue montre aussi qu’il existe une équation différentielle ordinaire, l’EDO de flot de probabilité, qui a les mêmes distributions marginales mais des trajectoires déterministes. On peut alors utiliser des solveurs d’EDO génériques pour échantillonner en peu d’étapes, calculer des vraisemblances exactes et encoder une image en bruit de façon réversible. C’est aussi le point de départ du flow matching."
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "id": "vae",
+  "domain": "generative",
+  "title": "Autoencodeurs variationnels",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "ELBO, astuce de reparamétrisation, espace latent.",
+  "sheet": {
+    "intuition_md": "Un **autoencodeur** classique compresse une image en un petit code puis la reconstruit. Il apprend de bonnes représentations, mais on ne peut pas **générer** avec : si l’on tire un code au hasard, il tombe probablement dans une zone que le décodeur n’a jamais vue, et le résultat ne ressemble à rien.\n\nLe **VAE** (*variational autoencoder*, Kingma et Welling, 2013) corrige cela en deux gestes :\n1. l’encodeur ne produit pas un point mais une **distribution** : une moyenne $\\mu$ et un écart-type $\\sigma$ pour chaque dimension du code ;\n2. on **force** ces distributions à rester proches d’une loi normale standard $\\mathcal{N}(0, I)$, par un terme de **divergence KL**.\n\nLe résultat : l’espace latent est **continu** et **bien rempli**. Tirer $z \\sim \\mathcal{N}(0, I)$ et le décoder donne une image plausible, et interpoler entre deux codes donne une transition progressive.\n\nL’entraînement équilibre deux forces :\n- la **reconstruction** veut des codes précis et bien séparés ;\n- la **KL** veut des codes qui se recouvrent et ressemblent tous à la loi normale.\n\nPour rétropropager à travers un tirage aléatoire, le VAE utilise l’**astuce de reparamétrisation** : $z = \\mu + \\sigma \\odot \\varepsilon$ avec $\\varepsilon \\sim \\mathcal{N}(0, I)$. L’aléa est sorti du chemin du gradient.\n\nLes images générées par un VAE sont souvent **floues**, car la perte de reconstruction (gaussienne) moyenne les possibilités. Mais le VAE est devenu une brique centrale : l’autoencodeur de **Stable Diffusion**, qui compresse les images en latents, est un VAE (avec des pertes perceptuelle et adverse en plus). Sa variante discrète, le **VQ-VAE**, transforme les images en tokens pour les modèles autorégressifs.",
+    "formalism_md": "Modèle génératif : $z \\sim p(z) = \\mathcal{N}(0, I)$, puis $x \\sim p_\\theta(x \\mid z)$. La vraisemblance $p_\\theta(x) = \\int p_\\theta(x \\mid z) p(z)\\, dz$ est incalculable. On introduit un encodeur $q_\\phi(z \\mid x) = \\mathcal{N}(\\mu_\\phi(x), \\mathrm{diag}(\\sigma^2_\\phi(x)))$ et on maximise la **borne inférieure** (ELBO) :\n$$\\log p_\\theta(x) \\geq \\underbrace{\\mathbb{E}_{q_\\phi(z \\mid x)}\\big[\\log p_\\theta(x \\mid z)\\big]}_{\\text{reconstruction}} - \\underbrace{\\mathbb{D}_{\\mathrm{KL}}\\big(q_\\phi(z \\mid x)\\,\\|\\,p(z)\\big)}_{\\text{régularisation}}$$\nL’écart entre les deux côtés vaut $\\mathbb{D}_{\\mathrm{KL}}(q_\\phi(z \\mid x) \\| p_\\theta(z \\mid x))$ : la borne est serrée quand l’encodeur approxime bien le vrai postérieur.\n\n**KL en forme fermée** pour des gaussiennes diagonales (somme sur les dimensions $k$) :\n$$\\mathbb{D}_{\\mathrm{KL}} = \\frac{1}{2} \\sum_{k} \\big(\\mu_k^2 + \\sigma_k^2 - \\log \\sigma_k^2 - 1\\big)$$\n\n**Reparamétrisation** : $z = \\mu_\\phi(x) + \\sigma_\\phi(x) \\odot \\varepsilon$, $\\varepsilon \\sim \\mathcal{N}(0, I)$, ce qui donne un gradient à faible variance par rapport à $\\phi$.\n\nAvec un décodeur gaussien de variance fixe, $-\\log p_\\theta(x \\mid z)$ est une erreur quadratique. Le **β-VAE** pondère la KL par $\\beta$ : $\\beta > 1$ favorise des facteurs latents démêlés, au prix de reconstructions moins fidèles.",
+    "example_md": "**KL par dimension** pour quelques encodages :\n\n| $\\mu$ | $\\sigma$ | KL |\n|---|---|---|\n| 0 | 1 | $0$ (exactement la loi a priori) |\n| 0,5 | 1 | $\\tfrac12(0{,}25 + 1 - 0 - 1) = 0{,}125$ |\n| 0 | 0,5 | $\\tfrac12(0 + 0{,}25 + 1{,}386 - 1) \\approx 0{,}32$ |\n| 3 | 0,1 | $\\tfrac12(9 + 0{,}01 + 4{,}61 - 1) \\approx 6{,}3$ |\n\nUn code très précis et éloigné de l’origine (dernière ligne) coûte cher : la KL pousse les codes à rester larges et centrés.\n\n```python\nimport torch, torch.nn.functional as F\n\ndef vae_loss(x, x_hat, mu, logvar):\n    rec = F.mse_loss(x_hat, x, reduction=\"sum\")\n    kl = 0.5 * torch.sum(mu.pow(2) + logvar.exp() - logvar - 1)\n    return rec + kl\n\ndef reparam(mu, logvar):\n    return mu + torch.exp(0.5 * logvar) * torch.randn_like(mu)\n```",
+    "pitfalls": [
+      "Échantillonner $z$ sans reparamétrisation : le gradient ne traverse pas le tirage et l’encodeur n’apprend pas.",
+      "Ignorer l’effondrement du postérieur : avec un décodeur trop puissant (autorégressif), la KL tombe à zéro et le décodeur ignore $z$ ; on y remédie par un recuit de la KL ou des contraintes.",
+      "Mal équilibrer reconstruction et KL (sommes contre moyennes, nombre de pixels) : on obtient soit des reconstructions floues, soit un espace latent inutilisable pour générer.",
+      "Faire prédire $\\sigma$ directement : on prédit plutôt $\\log \\sigma^2$ pour garantir la positivité et la stabilité numérique.",
+      "Attendre d’un VAE simple des images nettes : la perte gaussienne moyenne les modes ; les VAE de diffusion latente ajoutent pertes perceptuelle et adverse."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "La reparamétrisation permet de rétropropager à travers l’échantillonnage." },
+      { "id": "diffusion-ddpm", "why": "DDPM peut se voir comme un VAE hiérarchique à encodeur fixe, entraîné par une ELBO." },
+      { "id": "latent-diffusion", "why": "Stable Diffusion diffuse dans l’espace latent d’un autoencodeur de type VAE." },
+      { "id": "gan", "why": "GAN et VAE sont les deux grandes familles génératives d’avant la diffusion." },
+      { "id": "masked-modeling", "why": "Les tokenizers VQ-VAE fournissent les cibles discrètes de certaines méthodes masquées." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1312.6114",
+        "title": "Auto-Encoding Variational Bayes",
+        "year": 2013,
+        "why": "Le VAE : ELBO, encodeur amorti et astuce de reparamétrisation."
+      },
+      {
+        "arxiv_id": "1711.00937",
+        "title": "Neural Discrete Representation Learning",
+        "year": 2017,
+        "why": "VQ-VAE : un espace latent discret, base des tokenizers d’images."
+      },
+      {
+        "arxiv_id": "1401.4082",
+        "title": "Stochastic Backpropagation and Approximate Inference in Deep Generative Models",
+        "year": 2014,
+        "why": "Proposition indépendante et simultanée de la même idée (Rezende et al.)."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi un autoencodeur classique ne génère-t-il pas bien ?", "back_md": "Son espace latent a des trous : un code tiré au hasard tombe dans une zone que le décodeur n’a jamais vue." },
+    { "front_md": "Les deux termes de l’ELBO ?", "back_md": "La reconstruction $\\mathbb{E}_q[\\log p(x \\mid z)]$ et la régularisation $-\\mathrm{KL}(q(z \\mid x) \\| p(z))$." },
+    { "front_md": "Astuce de reparamétrisation ?", "back_md": "$z = \\mu + \\sigma \\odot \\varepsilon$, $\\varepsilon \\sim \\mathcal{N}(0, I)$ : l’aléa sort du chemin du gradient." },
+    { "front_md": "KL d’une gaussienne diagonale vers $\\mathcal{N}(0, I)$ ?", "back_md": "$\\frac12 \\sum_k (\\mu_k^2 + \\sigma_k^2 - \\log \\sigma_k^2 - 1)$." },
+    { "front_md": "Comment génère-t-on avec un VAE entraîné ?", "back_md": "On tire $z \\sim \\mathcal{N}(0, I)$ et on le décode." },
+    { "front_md": "Qu’est-ce que l’effondrement du postérieur ?", "back_md": "Le décodeur ignore $z$ et la KL tombe à zéro, souvent avec un décodeur trop puissant." },
+    { "front_md": "Pourquoi les VAE donnent-ils des images floues ?", "back_md": "La perte de reconstruction gaussienne moyenne les différentes possibilités." },
+    { "front_md": "Effet de $\\beta > 1$ dans un β-VAE ?", "back_md": "Des facteurs latents plus démêlés, au prix de reconstructions moins fidèles." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que vaut la KL (par dimension) pour $\\mu = 1$ et $\\sigma = 1$ ?",
+      "choices": [
+        "0",
+        "1",
+        "0,5",
+        "2"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\frac12(1 + 1 - 0 - 1) = 0{,}5$."
+    },
+    {
+      "question_md": "Pourquoi l’astuce de reparamétrisation est-elle nécessaire ?",
+      "choices": [
+        "Pour rétropropager le gradient vers $\\mu$ et $\\sigma$ à travers l’échantillonnage",
+        "Pour accélérer le décodeur",
+        "Pour rendre l’espace latent discret",
+        "Pour supprimer la KL"
+      ],
+      "answer": 0,
+      "explanation_md": "Un tirage $z \\sim \\mathcal{N}(\\mu, \\sigma^2)$ n’est pas différentiable en $\\mu, \\sigma$ ; écrit $\\mu + \\sigma \\varepsilon$, il l’est."
+    },
+    {
+      "question_md": "Ton VAE reconstruit très bien les images, mais les échantillons générés à partir de $\\mathcal{N}(0, I)$ sont absurdes. Cause probable ?",
+      "choices": [
+        "Le décodeur est trop petit",
+        "La dimension latente est trop faible",
+        "Le learning rate est trop faible",
+        "Le terme KL est trop faible : les codes ne ressemblent pas à la loi a priori"
+      ],
+      "answer": 3,
+      "explanation_md": "Sans régularisation suffisante, l’encodeur se comporte comme un autoencodeur classique et l’espace latent a des trous."
+    },
+    {
+      "question_md": "Que représente l’écart entre $\\log p_\\theta(x)$ et l’ELBO ?",
+      "choices": [
+        "L’erreur de reconstruction",
+        "La KL entre l’encodeur et le vrai postérieur $p_\\theta(z \\mid x)$",
+        "La KL entre l’encodeur et la loi a priori",
+        "L’entropie des données"
+      ],
+      "answer": 1,
+      "explanation_md": "La borne est serrée quand $q_\\phi(z \\mid x)$ approxime bien le vrai postérieur."
+    },
+    {
+      "question_md": "Avec un décodeur autorégressif puissant, la KL de ton VAE tombe à zéro et $z$ n’a plus d’effet. Que faire ?",
+      "choices": [
+        "Supprimer l’encodeur",
+        "Augmenter la KL dès le départ",
+        "Augmenter progressivement le poids de la KL (recuit) ou affaiblir le décodeur",
+        "Passer à une perte L1"
+      ],
+      "answer": 2,
+      "explanation_md": "C’est l’effondrement du postérieur ; un recuit de la KL laisse d’abord le modèle utiliser $z$."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique l’objectif d’entraînement d’un VAE et le rôle de chacun de ses termes.",
+      "rubric": [
+        "Vraisemblance incalculable ; encodeur approché $q_\\phi(z \\mid x)$",
+        "ELBO = reconstruction − KL vers la loi a priori",
+        "Reconstruction : fidélité ; KL : espace latent continu, centré, sans trous",
+        "Reparamétrisation pour le gradient ; compromis entre les deux termes"
+      ],
+      "model_answer_md": "Un VAE suppose que chaque donnée est générée en tirant un code latent selon une loi normale standard, puis en le décodant. La vraisemblance des données demande d’intégrer sur tous les codes, ce qui est impossible ; on introduit donc un encodeur qui propose, pour chaque donnée, une distribution gaussienne sur les codes, et on maximise une borne inférieure de la log-vraisemblance, l’ELBO. Son premier terme mesure la qualité de la reconstruction quand on décode un code tiré de l’encodeur : il pousse vers des codes précis et informatifs. Le second est la KL entre la distribution de l’encodeur et la loi normale standard : il force les codes à rester centrés, larges et à se recouvrir, ce qui rend l’espace latent continu et sans trous, et permet de générer en tirant un code au hasard. Pour optimiser cette borne par gradient, on écrit le code $\\mu + \\sigma \\varepsilon$, ce qui permet de rétropropager à travers le tirage. L’entraînement est un compromis entre ces deux forces."
+    },
+    {
+      "question_md": "Pourquoi le VAE reste-t-il important alors que la diffusion génère de bien meilleures images ?",
+      "rubric": [
+        "Encodeur et espace latent compact et régulier, utiles en soi",
+        "Diffusion latente : le VAE compresse les images (par exemple 8× par côté) pour rendre la diffusion abordable",
+        "VQ-VAE : tokens discrets pour les modèles autorégressifs et multimodaux",
+        "Lien théorique : la diffusion est un VAE hiérarchique entraîné par une ELBO"
+      ],
+      "model_answer_md": "Le VAE ne sert plus guère à générer directement des images, car ses échantillons sont flous, mais il apporte quelque chose que la diffusion n’a pas : un encodeur vers un espace latent compact et régulier. Stable Diffusion et ses successeurs s’appuient sur un autoencodeur de type VAE, renforcé par des pertes perceptuelle et adverse, qui compresse l’image par un facteur 8 par côté : la diffusion travaille ensuite dans cet espace bien plus petit, ce qui la rend abordable. Sa variante discrète, le VQ-VAE, transforme les images en suites de tokens que peuvent manipuler des modèles autorégressifs et des modèles multimodaux natifs. Enfin, le VAE est le cadre théorique de la diffusion elle-même : DDPM peut se lire comme un VAE hiérarchique dont l’encodeur, le bruitage, est fixé, et dont la perte dérive d’une ELBO."
+    }
+  ]
+}

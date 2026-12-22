@@ -1,0 +1,145 @@
+{
+  "id": "diffusion-ddpm",
+  "domain": "generative",
+  "title": "Diffusion (DDPM)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 20,
+  "summary": "Ajouter du bruit pas à pas, apprendre à l'enlever.",
+  "sheet": {
+    "intuition_md": "Générer une image d’un coup est difficile. Mais **débruiter un peu** une image légèrement bruitée est facile. Les **modèles de diffusion** transforment le premier problème en une longue suite du second.\n\n1. **Processus avant** (fixé, sans apprentissage) : on prend une image et on lui ajoute un peu de bruit gaussien, puis encore un peu, sur $T = 1000$ étapes. À la fin, il ne reste que du **bruit pur**.\n2. **Processus inverse** (appris) : un réseau apprend à **défaire une étape** de bruit. Pour générer, on part d’un bruit pur et on applique le débruiteur 1 000 fois : une image apparaît progressivement, d’abord la composition globale, puis les détails.\n\nL’idée vient de **Sohl-Dickstein et al. (2015)**, inspirés de la thermodynamique hors équilibre. **DDPM** (Ho et al., 2020) l’a rendue spectaculaire avec deux choix simples :\n- on peut sauter directement à n’importe quelle étape $t$ : $x_t$ est une combinaison de l’image propre et d’un bruit, en **forme fermée** ;\n- le réseau (un **U-Net**) ne prédit pas l’image propre mais **le bruit** $\\varepsilon$ qui a été ajouté. La perte est une simple **erreur quadratique** entre le bruit vrai et le bruit prédit.\n\nPas de discriminateur, pas de jeu instable, pas de KL délicate : une régression, qui passe très bien à l’échelle. DDPM a atteint une qualité d’image comparable aux meilleurs GAN, et la diffusion est devenue la base de DALL·E 2, Imagen, Stable Diffusion ou Sora.\n\nLe défaut initial : **1 000 passes** du réseau pour une image. Des échantillonneurs comme **DDIM** réduisent à 20-50 étapes sans réentraîner, et la distillation descend à 1-4 étapes.",
+    "formalism_md": "**Processus avant**, avec un calendrier de variances $\\beta_1, \\dots, \\beta_T$ (linéaire de $10^{-4}$ à $0{,}02$ dans DDPM) :\n$$q(x_t \\mid x_{t-1}) = \\mathcal{N}\\big(\\sqrt{1 - \\beta_t}\\, x_{t-1},\\ \\beta_t I\\big)$$\nAvec $\\alpha_t = 1 - \\beta_t$ et $\\bar{\\alpha}_t = \\prod_{s \\leq t} \\alpha_s$, **forme fermée** :\n$$x_t = \\sqrt{\\bar{\\alpha}_t}\\, x_0 + \\sqrt{1 - \\bar{\\alpha}_t}\\, \\varepsilon, \\qquad \\varepsilon \\sim \\mathcal{N}(0, I)$$\n\n**Perte simplifiée** (dérivée d’une ELBO, en retirant les pondérations) :\n$$\\mathcal{L}_{\\mathrm{simple}} = \\mathbb{E}_{x_0,\\, t \\sim \\mathcal{U}\\{1..T\\},\\, \\varepsilon}\\Big[\\big\\|\\varepsilon - \\varepsilon_\\theta\\big(\\sqrt{\\bar{\\alpha}_t} x_0 + \\sqrt{1 - \\bar{\\alpha}_t}\\, \\varepsilon,\\ t\\big)\\big\\|^2\\Big]$$\n\n**Échantillonnage** : partir de $x_T \\sim \\mathcal{N}(0, I)$, puis pour $t = T, \\dots, 1$ :\n$$x_{t-1} = \\frac{1}{\\sqrt{\\alpha_t}}\\Big(x_t - \\frac{\\beta_t}{\\sqrt{1 - \\bar{\\alpha}_t}}\\, \\varepsilon_\\theta(x_t, t)\\Big) + \\sigma_t z, \\qquad z \\sim \\mathcal{N}(0, I)$$\navec $\\sigma_t^2 = \\beta_t$ (et $z = 0$ à la dernière étape).\n\nOn peut aussi estimer l’image propre à tout moment : $\\hat{x}_0 = \\big(x_t - \\sqrt{1 - \\bar{\\alpha}_t}\\, \\varepsilon_\\theta(x_t, t)\\big) / \\sqrt{\\bar{\\alpha}_t}$. **DDIM** exploite cette estimation pour un échantillonnage déterministe qui saute des étapes.",
+    "example_md": "**Calendrier linéaire** de DDPM ($T = 1000$) : part du signal $\\sqrt{\\bar{\\alpha}_t}$ et du bruit $\\sqrt{1 - \\bar{\\alpha}_t}$ dans $x_t$.\n\n| $t$ | $\\bar{\\alpha}_t$ | signal | bruit | rapport signal/bruit $\\bar{\\alpha}_t / (1 - \\bar{\\alpha}_t)$ |\n|---|---|---|---|---|\n| 1 | 0,9999 | 1,00 | 0,01 | ≈ 10 000 |\n| 100 | 0,897 | 0,95 | 0,32 | ≈ 8,7 |\n| 250 | 0,524 | 0,72 | 0,69 | ≈ 1,1 |\n| 500 | 0,079 | 0,28 | 0,96 | ≈ 0,085 |\n| 1000 | ≈ 0 | 0,006 | 1,00 | ≈ 0,00004 |\n\nÀ mi-parcours, l’image est déjà presque noyée : une grande partie des étapes sert à fixer la structure grossière. (Le calendrier **cosinus** répartit ce bruit plus régulièrement.)\n\nUne étape d’entraînement :\n```python\nimport torch, torch.nn.functional as F\n\nt = torch.randint(1, T + 1, (B,))\neps = torch.randn_like(x0)\nab = alpha_bar[t - 1].view(B, 1, 1, 1)\nxt = ab.sqrt() * x0 + (1 - ab).sqrt() * eps        # saut direct à l'étape t\nloss = F.mse_loss(unet(xt, t), eps)                 # prédire le bruit\n```",
+    "pitfalls": [
+      "Confondre $\\alpha_t$ et $\\bar{\\alpha}_t$ : l’un est le coefficient d’une étape, l’autre le produit cumulé ; les inverser fausse tout l’échantillonnage.",
+      "Croire que le réseau génère l’image en une passe : il faut des dizaines à des centaines d’évaluations à l’inférence, sauf distillation.",
+      "Oublier de donner $t$ au réseau : le niveau de bruit change complètement la tâche de débruitage.",
+      "Utiliser le calendrier linéaire à haute résolution sans réfléchir : le rapport signal/bruit chute trop vite et les dernières étapes sont gaspillées ; d’autres calendriers ou un décalage du bruit aident.",
+      "Évaluer avec trop peu d’étapes d’un échantillonneur stochastique conçu pour 1 000 : la qualité s’effondre ; on utilise alors DDIM ou un solveur d’EDO."
+    ],
+    "connections": [
+      { "id": "vae", "why": "DDPM se lit comme un VAE hiérarchique à encodeur fixe, entraîné par une ELBO." },
+      { "id": "score-sde", "why": "Prédire le bruit revient à estimer le score de la densité bruitée." },
+      { "id": "latent-diffusion", "why": "La diffusion latente applique DDPM dans l’espace d’un autoencodeur." },
+      { "id": "segmentation", "why": "Le débruiteur de DDPM est un U-Net, venu de la segmentation." },
+      { "id": "gan", "why": "La diffusion a supplanté les GAN grâce à sa stabilité et sa diversité." },
+      { "id": "flow-matching", "why": "Le flow matching généralise et simplifie la construction du chemin bruit-données." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1503.03585",
+        "title": "Deep Unsupervised Learning using Nonequilibrium Thermodynamics",
+        "year": 2015,
+        "why": "L’idée originale : détruire la structure par diffusion et apprendre à l’inverser."
+      },
+      {
+        "arxiv_id": "2006.11239",
+        "title": "Denoising Diffusion Probabilistic Models",
+        "year": 2020,
+        "why": "DDPM : prédiction du bruit et perte simplifiée, une qualité comparable aux GAN."
+      },
+      {
+        "arxiv_id": "2010.02502",
+        "title": "Denoising Diffusion Implicit Models",
+        "year": 2020,
+        "why": "DDIM : échantillonnage déterministe en 10 à 50 étapes, sans réentraîner."
+      },
+      {
+        "arxiv_id": "2102.09672",
+        "title": "Improved Denoising Diffusion Probabilistic Models",
+        "year": 2021,
+        "why": "Calendrier cosinus et variances apprises : meilleure vraisemblance et moins d’étapes."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Processus avant de la diffusion ?", "back_md": "Ajouter progressivement du bruit gaussien jusqu’à obtenir du bruit pur ; il est fixé, sans apprentissage." },
+    { "front_md": "Forme fermée de $x_t$ ?", "back_md": "$x_t = \\sqrt{\\bar{\\alpha}_t}\\, x_0 + \\sqrt{1 - \\bar{\\alpha}_t}\\, \\varepsilon$." },
+    { "front_md": "Que prédit le réseau dans DDPM ?", "back_md": "Le bruit $\\varepsilon$ ajouté à l’image." },
+    { "front_md": "Perte simplifiée de DDPM ?", "back_md": "$\\|\\varepsilon - \\varepsilon_\\theta(x_t, t)\\|^2$ avec $t$ tiré uniformément." },
+    { "front_md": "Comment génère-t-on avec DDPM ?", "back_md": "En partant d’un bruit pur et en appliquant le débruiteur pas à pas, de $t = T$ à $1$." },
+    { "front_md": "Qu’apporte DDIM ?", "back_md": "Un échantillonnage déterministe qui saute des étapes : 10 à 50 au lieu de 1 000, sans réentraîner." },
+    { "front_md": "Comment estimer $x_0$ à partir de $x_t$ ?", "back_md": "$\\hat{x}_0 = (x_t - \\sqrt{1 - \\bar{\\alpha}_t}\\, \\varepsilon_\\theta) / \\sqrt{\\bar{\\alpha}_t}$." },
+    { "front_md": "Quel réseau sert de débruiteur dans DDPM ?", "back_md": "Un U-Net conditionné par le pas de temps $t$." },
+    { "front_md": "Principal défaut de DDPM à l’inférence ?", "back_md": "Il faut environ 1 000 passes du réseau par image." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $\\bar{\\alpha}_t = 0{,}36$, quels sont les coefficients du signal et du bruit dans $x_t$ ?",
+      "choices": [
+        "0,36 et 0,64",
+        "0,6 et 0,8",
+        "0,6 et 0,4",
+        "0,8 et 0,6"
+      ],
+      "answer": 1,
+      "explanation_md": "$\\sqrt{0{,}36} = 0{,}6$ pour le signal, $\\sqrt{1 - 0{,}36} = 0{,}8$ pour le bruit."
+    },
+    {
+      "question_md": "Pourquoi la forme fermée de $x_t$ est-elle cruciale pour l’entraînement ?",
+      "choices": [
+        "Elle permet de tirer un $t$ au hasard et de construire $x_t$ directement, sans simuler les étapes précédentes",
+        "Elle supprime le besoin de bruit",
+        "Elle rend l’échantillonnage instantané",
+        "Elle évite d’utiliser un U-Net"
+      ],
+      "answer": 0,
+      "explanation_md": "Chaque exemple d’entraînement coûte une seule passe, quel que soit $t$."
+    },
+    {
+      "question_md": "Que contient $x_T$ à la fin du processus avant ?",
+      "choices": [
+        "L’image légèrement floue",
+        "Une version basse résolution de l’image",
+        "Les contours de l’image",
+        "Presque uniquement du bruit gaussien"
+      ],
+      "answer": 3,
+      "explanation_md": "$\\bar{\\alpha}_T \\approx 0$ : il ne reste quasiment rien du signal, d’où l’on peut partir de $\\mathcal{N}(0, I)$ pour générer."
+    },
+    {
+      "question_md": "Ton modèle DDPM génère de bonnes images en 1 000 étapes, mais de la bouillie en 20 étapes avec le même échantillonneur. Que faire sans réentraîner ?",
+      "choices": [
+        "Augmenter la température",
+        "Utiliser un U-Net plus grand",
+        "Utiliser un échantillonneur adapté aux pas larges comme DDIM ou un solveur d’EDO",
+        "Réduire la résolution"
+      ],
+      "answer": 2,
+      "explanation_md": "Le même modèle entraîné peut être échantillonné en peu d’étapes avec un échantillonneur déterministe adapté."
+    },
+    {
+      "question_md": "Dans quel ordre l’image apparaît-elle pendant la génération ?",
+      "choices": [
+        "Les détails fins d’abord, puis la composition",
+        "La composition globale et les grandes formes d’abord, puis les détails",
+        "Ligne par ligne, de haut en bas",
+        "Tout en même temps à la dernière étape"
+      ],
+      "answer": 1,
+      "explanation_md": "À fort bruit, seules les structures grossières sont déterminables ; les détails se précisent quand le bruit diminue."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le fonctionnement d’un modèle de diffusion de type DDPM, de l’entraînement à la génération.",
+      "rubric": [
+        "Processus avant fixé : bruit gaussien ajouté sur $T$ étapes, forme fermée",
+        "Entraînement : tirer $t$ et $\\varepsilon$, construire $x_t$, régresser le bruit",
+        "Génération : partir de $\\mathcal{N}(0, I)$, débruiter pas à pas",
+        "Coût en étapes ; DDIM et distillation pour accélérer"
+      ],
+      "model_answer_md": "Un modèle de diffusion définit d’abord un processus avant fixé qui ajoute du bruit gaussien à une image sur un grand nombre d’étapes, jusqu’à obtenir du bruit pur. Grâce aux propriétés des gaussiennes, l’image bruitée à l’étape $t$ s’écrit directement comme une combinaison de l’image propre et d’un bruit, avec des coefficients connus. Pour entraîner, on tire une image, une étape $t$ et un bruit, on construit l’image bruitée, et on demande à un réseau, typiquement un U-Net conditionné par $t$, de retrouver le bruit ajouté, avec une erreur quadratique. Pour générer, on part d’un bruit gaussien pur et, à chaque étape, on soustrait une partie du bruit prédit et on rajoute un peu d’aléa, jusqu’à l’étape zéro : la composition apparaît d’abord, puis les détails. Le défaut est le nombre d’évaluations du réseau ; DDIM réduit le nombre d’étapes sans réentraîner, et la distillation descend à quelques étapes."
+    },
+    {
+      "question_md": "Pourquoi prédire le bruit plutôt que l’image propre, et pourquoi la diffusion est-elle plus facile à entraîner qu’un GAN ?",
+      "rubric": [
+        "Prédire $\\varepsilon$ : cible de variance unitaire à tous les niveaux de bruit, équivalente à l’image propre par une formule",
+        "Lien avec le score : le bruit prédit est proportionnel au gradient de log-densité",
+        "Perte de régression simple, pas de jeu adverse ni d’équilibre",
+        "Couverture de tous les modes, passage à l’échelle stable"
+      ],
+      "model_answer_md": "Prédire le bruit ou l’image propre est mathématiquement équivalent, puisqu’on passe de l’un à l’autre par une formule connue. Mais le bruit a toujours la même échelle, de variance unitaire, quel que soit le niveau de bruit, ce qui donne une cible bien conditionnée pour toutes les étapes, alors que retrouver l’image à partir d’un bruit presque pur est une tâche très mal posée. Prédire le bruit revient aussi à estimer le score, le gradient de la log-densité des images bruitées, ce qui relie DDPM au score matching. Côté entraînement, la diffusion minimise une simple erreur quadratique : il n’y a pas de discriminateur, pas d’équilibre à trouver entre deux joueurs, et la perte décroît de façon fiable. Comme elle est dérivée d’une borne sur la vraisemblance, elle pousse le modèle à couvrir toute la distribution, sans l’effondrement de modes des GAN. Cette stabilité permet de passer à l’échelle sans difficulté."
+    }
+  ]
+}

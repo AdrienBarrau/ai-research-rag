@@ -1,0 +1,138 @@
+{
+  "id": "gan",
+  "domain": "generative",
+  "title": "Réseaux antagonistes (GAN)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Un générateur contre un discriminateur.",
+  "sheet": {
+    "intuition_md": "Comment apprendre à générer des images réalistes sans savoir écrire de formule pour « réaliste » ? Les **GAN** (*generative adversarial networks*, Goodfellow et al., 2014) apprennent cette mesure en même temps que le générateur, par un **jeu à deux joueurs** :\n- le **générateur** $G$ transforme un bruit aléatoire $z$ en image ;\n- le **discriminateur** $D$ reçoit une image, vraie ou générée, et doit dire laquelle.\n\n$D$ s’améliore à repérer les faux, ce qui force $G$ à produire des faux plus convaincants, et ainsi de suite. À l’équilibre idéal, les images de $G$ sont indiscernables des vraies et $D$ répond 0,5 partout.\n\nAtouts : une génération en **une seule passe** (très rapide) et des images **nettes**, car le discriminateur pénalise le flou que les pertes de reconstruction tolèrent.\n\nDifficultés : l’entraînement est **instable**, car on cherche un équilibre et non un minimum ; et le générateur peut tomber dans l’**effondrement de modes** (*mode collapse*), ne produisant que quelques types d’images qui trompent bien $D$.\n\n**StyleGAN** (2018) a porté les GAN à leur sommet en photoréalisme, avec ses visages de synthèse indiscernables de vrais :\n- un **réseau de mapping** transforme $z$ en un code de style $w$, plus démêlé ;\n- ce style est injecté à **chaque résolution** du générateur (modulation des canaux), du grossier (pose, forme) au fin (texture, couleurs) ;\n- du **bruit** ajouté à chaque couche produit les détails aléatoires (cheveux, pores).\n\nLa diffusion a depuis supplanté les GAN pour la génération d’images, grâce à un entraînement stable et une meilleure couverture de la diversité. Mais la perte adverse reste partout : dans les autoencodeurs de la diffusion latente, les vocodeurs audio, la super-résolution et la **distillation** de modèles de diffusion en quelques étapes.",
+    "formalism_md": "**Jeu minimax** :\n$$\\min_G \\max_D\\ V(D, G) = \\mathbb{E}_{x \\sim p_{\\mathrm{data}}}\\big[\\log D(x)\\big] + \\mathbb{E}_{z \\sim p(z)}\\big[\\log\\big(1 - D(G(z))\\big)\\big]$$\n\nPour $G$ fixé, le discriminateur optimal vaut\n$$D^*(x) = \\frac{p_{\\mathrm{data}}(x)}{p_{\\mathrm{data}}(x) + p_g(x)}$$\net en le réinjectant :\n$$V(D^*, G) = -\\log 4 + 2\\, \\mathrm{JSD}\\big(p_{\\mathrm{data}} \\,\\|\\, p_g\\big)$$\nLe générateur minimise donc la **divergence de Jensen-Shannon**, nulle si et seulement si $p_g = p_{\\mathrm{data}}$.\n\n**Perte non saturante** : en pratique, $G$ maximise $\\log D(G(z))$ plutôt que de minimiser $\\log(1 - D(G(z)))$. Le point fixe est le même, mais le gradient est fort quand $D$ rejette facilement les faux, au début de l’entraînement.\n\n**Variantes de stabilisation** : Wasserstein GAN (distance de transport, discriminateur contraint à être 1-lipschitzien), pénalité de gradient, normalisation spectrale, régularisation R1.\n\n**Évaluation** : la **FID** compare moyenne et covariance des caractéristiques Inception d’images vraies et générées :\n$$\\mathrm{FID} = \\|\\mu_r - \\mu_g\\|^2 + \\mathrm{Tr}\\big(\\Sigma_r + \\Sigma_g - 2(\\Sigma_r \\Sigma_g)^{1/2}\\big)$$\nPlus elle est basse, mieux c’est.",
+    "example_md": "**Pourquoi la perte non saturante ?** Au début, $D$ repère facilement les faux : $D(G(z)) = \\sigma(a) = 0{,}01$, avec $a$ le logit du discriminateur.\n\n| Perte du générateur | Gradient par rapport à $a$ |\n|---|---|\n| $\\log(1 - \\sigma(a))$ (minimax, à minimiser) | $-\\sigma(a) = -0{,}01$ |\n| $-\\log \\sigma(a)$ (non saturante, à minimiser) | $-(1 - \\sigma(a)) = -0{,}99$ |\n\nLa version minimax donne un gradient presque nul précisément quand le générateur est mauvais ; la version non saturante donne un signal ~100 fois plus fort.\n\nUne étape d’entraînement :\n```python\nimport torch, torch.nn.functional as F\n\n# 1. discriminateur : vraies -> 1, fausses -> 0\nfake = G(torch.randn(B, z_dim)).detach()\nloss_D = F.binary_cross_entropy_with_logits(D(real), torch.ones(B, 1)) + \\\n         F.binary_cross_entropy_with_logits(D(fake), torch.zeros(B, 1))\nopt_D.zero_grad(); loss_D.backward(); opt_D.step()\n\n# 2. générateur (perte non saturante) : faire dire 1 au discriminateur\nloss_G = F.binary_cross_entropy_with_logits(D(G(torch.randn(B, z_dim))),\n                                            torch.ones(B, 1))\nopt_G.zero_grad(); loss_G.backward(); opt_G.step()\n```",
+    "pitfalls": [
+      "Interpréter les pertes comme une courbe d’apprentissage : dans un jeu, elles oscillent sans indiquer la qualité ; on suit la FID et on regarde les échantillons.",
+      "Laisser un joueur dominer : un discriminateur parfait ne donne plus de gradient utile, un discriminateur trop faible ne guide plus le générateur.",
+      "Ne pas surveiller l’effondrement de modes : des échantillons peu variés peuvent avoir l’air excellents un par un.",
+      "Oublier `detach()` sur les faux lors de l’étape du discriminateur : on met à jour le générateur dans la mauvaise direction ou on gaspille du calcul.",
+      "Comparer des FID calculées avec des nombres d’échantillons ou des implémentations différents : la métrique est biaisée et sensible à ces choix."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "Le gradient du discriminateur traverse le générateur." },
+      { "id": "vae", "why": "VAE et GAN sont les deux grandes familles génératives d’avant la diffusion." },
+      { "id": "latent-diffusion", "why": "L’autoencodeur de la diffusion latente est entraîné avec une perte adverse pour des détails nets." },
+      { "id": "diffusion-ddpm", "why": "La diffusion a supplanté les GAN grâce à sa stabilité et sa diversité." },
+      { "id": "normalization", "why": "Normalisation spectrale et AdaIN jouent un rôle clé dans les GAN." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1406.2661",
+        "title": "Generative Adversarial Networks",
+        "year": 2014,
+        "why": "Le cadre adverse, le discriminateur optimal et le lien avec la divergence de Jensen-Shannon."
+      },
+      {
+        "arxiv_id": "1812.04948",
+        "title": "A Style-Based Generator Architecture for Generative Adversarial Networks",
+        "year": 2018,
+        "why": "StyleGAN : réseau de mapping, styles par résolution et bruit, pour un photoréalisme inédit."
+      },
+      {
+        "arxiv_id": "1701.07875",
+        "title": "Wasserstein GAN",
+        "year": 2017,
+        "why": "Remplace la divergence de Jensen-Shannon par la distance de Wasserstein, plus stable."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les deux joueurs d’un GAN ?", "back_md": "Le générateur, qui transforme du bruit en données, et le discriminateur, qui distingue vraies et fausses données." },
+    { "front_md": "Objectif minimax d’un GAN ?", "back_md": "$\\min_G \\max_D \\mathbb{E}[\\log D(x)] + \\mathbb{E}[\\log(1 - D(G(z)))]$." },
+    { "front_md": "Discriminateur optimal ?", "back_md": "$D^*(x) = p_{\\mathrm{data}}(x) / (p_{\\mathrm{data}}(x) + p_g(x))$." },
+    { "front_md": "Quelle divergence le GAN original minimise-t-il ?", "back_md": "La divergence de Jensen-Shannon entre données et générateur." },
+    { "front_md": "Qu’est-ce que la perte non saturante ?", "back_md": "Le générateur maximise $\\log D(G(z))$, ce qui donne un gradient fort quand il est encore mauvais." },
+    { "front_md": "Qu’est-ce que l’effondrement de modes ?", "back_md": "Le générateur ne produit que quelques types d’échantillons qui trompent bien le discriminateur." },
+    { "front_md": "Les trois idées de StyleGAN ?", "back_md": "Un réseau de mapping $z \\to w$, l’injection du style à chaque résolution, du bruit par couche pour les détails." },
+    { "front_md": "Qu’est-ce que la FID ?", "back_md": "Une distance entre statistiques de caractéristiques Inception d’images vraies et générées ; plus basse = mieux." },
+    { "front_md": "Où la perte adverse reste-t-elle utilisée aujourd’hui ?", "back_md": "Autoencodeurs de diffusion latente, vocodeurs, super-résolution, distillation de diffusion en peu d’étapes." }
+  ],
+  "quiz": [
+    {
+      "question_md": "À l’équilibre idéal d’un GAN, que répond le discriminateur ?",
+      "choices": [
+        "1 pour toutes les images",
+        "0 pour toutes les images",
+        "0,5 partout",
+        "1 pour les vraies, 0 pour les fausses"
+      ],
+      "answer": 2,
+      "explanation_md": "Si $p_g = p_{\\mathrm{data}}$, alors $D^* = 1/2$ : il ne peut plus distinguer."
+    },
+    {
+      "question_md": "Ton générateur produit d’excellents visages, mais presque tous de la même personne. De quoi s’agit-il ?",
+      "choices": [
+        "D’un surapprentissage du discriminateur",
+        "D’un effondrement de modes",
+        "D’un learning rate trop faible",
+        "D’une FID trop basse"
+      ],
+      "answer": 1,
+      "explanation_md": "Le générateur a trouvé quelques sorties qui trompent le discriminateur et ne couvre plus la diversité des données."
+    },
+    {
+      "question_md": "Pourquoi utilise-t-on la perte non saturante pour le générateur ?",
+      "choices": [
+        "Elle donne un gradient fort au début, quand le discriminateur rejette facilement les faux",
+        "Elle change le point d’équilibre",
+        "Elle supprime le besoin d’un discriminateur",
+        "Elle réduit la mémoire"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\log(1 - D(G(z)))$ sature quand $D(G(z)) \\approx 0$ ; $-\\log D(G(z))$ donne alors un gradient important."
+    },
+    {
+      "question_md": "Les pertes de ton GAN oscillent sans tendance claire. Que faire pour juger les progrès ?",
+      "choices": [
+        "Arrêter l’entraînement",
+        "Augmenter le learning rate",
+        "Supprimer le discriminateur",
+        "Suivre la FID et inspecter régulièrement des échantillons"
+      ],
+      "answer": 3,
+      "explanation_md": "Dans un jeu à deux joueurs, les pertes ne mesurent pas directement la qualité de génération."
+    },
+    {
+      "question_md": "Dans StyleGAN, à quoi sert le bruit injecté à chaque couche ?",
+      "choices": [
+        "À changer l’identité du visage",
+        "À stabiliser le discriminateur",
+        "À produire les détails stochastiques (mèches, pores) sans affecter la structure globale",
+        "À remplacer le réseau de mapping"
+      ],
+      "answer": 2,
+      "explanation_md": "La structure vient des styles ; le bruit par couche gère les variations fines et aléatoires."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le principe d’un GAN et ce que minimise le générateur à l’optimum du discriminateur.",
+      "rubric": [
+        "Générateur et discriminateur, jeu minimax",
+        "Discriminateur optimal $D^* = p_{\\mathrm{data}} / (p_{\\mathrm{data}} + p_g)$",
+        "Objectif réécrit : $-\\log 4 + 2\\,\\mathrm{JSD}$, minimum quand $p_g = p_{\\mathrm{data}}$",
+        "En pratique : perte non saturante, alternance des mises à jour"
+      ],
+      "model_answer_md": "Un GAN met en compétition deux réseaux. Le générateur transforme un bruit aléatoire en donnée ; le discriminateur reçoit des données vraies et générées et estime la probabilité qu’elles soient vraies. Le discriminateur maximise la log-vraisemblance de ses bonnes réponses, tandis que le générateur cherche à le tromper : c’est un jeu minimax. Pour un générateur fixé, on peut calculer le discriminateur optimal : il vaut le rapport entre la densité des données et la somme des densités des données et du générateur. En le réinjectant, l’objectif du générateur devient $-\\log 4$ plus deux fois la divergence de Jensen-Shannon entre les deux distributions, minimale exactement quand elles sont égales. En pratique, on alterne des mises à jour des deux réseaux, et le générateur utilise une perte non saturante, qui garde un gradient utile quand ses échantillons sont encore faciles à repérer."
+    },
+    {
+      "question_md": "Pourquoi la diffusion a-t-elle remplacé les GAN pour générer des images, et que reste-t-il des GAN ?",
+      "rubric": [
+        "GAN : instabilité (équilibre, réglages délicats), effondrement de modes",
+        "Diffusion : perte de régression simple et stable, meilleure couverture de la diversité, conditionnement facile",
+        "Avantage restant des GAN : génération en une passe, netteté",
+        "Usages actuels : pertes adverses (autoencodeurs, vocodeurs, super-résolution), distillation de diffusion"
+      ],
+      "model_answer_md": "Les GAN produisent des images nettes en une seule passe, mais leur entraînement cherche un équilibre entre deux réseaux, ce qui le rend instable et très sensible aux réglages, et ils ont tendance à ne couvrir qu’une partie de la diversité des données. La diffusion s’entraîne avec une simple perte de régression sur le bruit, stable et qui passe bien à l’échelle, couvre mieux la diversité et se conditionne facilement par du texte. Elle a donc pris le dessus pour la génération d’images, au prix d’un échantillonnage en plusieurs étapes. Les GAN n’ont pas disparu pour autant : la perte adverse donne des détails nets aux autoencodeurs de la diffusion latente, aux vocodeurs audio et à la super-résolution. Elle sert aussi à distiller des modèles de diffusion en une à quatre étapes, en récupérant la rapidité des GAN."
+    }
+  ]
+}

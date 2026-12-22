@@ -1,0 +1,138 @@
+{
+  "id": "flow-matching",
+  "domain": "generative",
+  "title": "Flow matching",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 20,
+  "summary": "Apprendre un champ de vitesse qui transporte le bruit vers les données.",
+  "sheet": {
+    "intuition_md": "La vue EDO de la diffusion dit qu’on peut générer en suivant un **champ de vitesse** qui transporte un nuage de points gaussien vers la distribution des données. Le **flow matching** part directement de cette idée, sans passer par une EDS ni par le score.\n\nOn choisit d’abord un **chemin** entre un bruit $x_0$ et une donnée $x_1$. Le plus simple : la **ligne droite**, $x_t = (1 - t)\\, x_0 + t\\, x_1$. Le long de ce chemin, la vitesse est constante : $x_1 - x_0$. On entraîne un réseau $v_\\theta(x_t, t)$ à prédire cette vitesse, par simple **régression**.\n\nLe point subtil : un même $x_t$ peut provenir de nombreuses paires (bruit, donnée), qui demandent des vitesses différentes. Le réseau apprend donc leur **moyenne**, le champ de vitesse **marginal**. **Lipman et al. (2022)** montrent que régresser ces vitesses conditionnelles par paire donne exactement le **même gradient** que régresser le champ marginal, qu’on ne sait pas calculer. Cette astuce rend l’entraînement aussi simple que celui de DDPM.\n\nPour générer, on tire $x_0 \\sim \\mathcal{N}(0, I)$ et on **intègre l’EDO** $dx/dt = v_\\theta(x, t)$ de $t = 0$ à $1$, avec un solveur (Euler, Heun…).\n\n**Rectified flow** (Liu et al., 2022) propose la même construction en ligne droite, et une étape de **redressement** (*reflow*) : on génère des paires (bruit, image) avec le modèle, puis on réentraîne sur ces paires. Les trajectoires deviennent presque droites, et on peut générer en **très peu d’étapes**, jusqu’à une seule.\n\nAvantages par rapport à la diffusion classique : une formulation plus simple, des trajectoires plus droites donc moins d’étapes, et une grande liberté dans le choix du chemin. **Stable Diffusion 3**, **Flux** ou des modèles vidéo et audio récents utilisent le flow matching.",
+    "formalism_md": "**Chemin linéaire** entre $x_0 \\sim p_0 = \\mathcal{N}(0, I)$ et $x_1 \\sim p_{\\mathrm{data}}$ :\n$$x_t = (1 - t)\\, x_0 + t\\, x_1, \\qquad u_t(x_t \\mid x_0, x_1) = \\frac{d x_t}{dt} = x_1 - x_0$$\n\n**Perte de flow matching conditionnel** :\n$$\\mathcal{L}_{\\mathrm{CFM}}(\\theta) = \\mathbb{E}_{t \\sim \\mathcal{U}[0,1],\\, x_0,\\, x_1}\\Big[\\big\\|v_\\theta(x_t, t) - (x_1 - x_0)\\big\\|^2\\Big]$$\n\n**Théorème clé** : $\\nabla_\\theta \\mathcal{L}_{\\mathrm{CFM}} = \\nabla_\\theta \\mathcal{L}_{\\mathrm{FM}}$, où $\\mathcal{L}_{\\mathrm{FM}}$ régresse le champ marginal\n$$u_t(x) = \\mathbb{E}\\big[x_1 - x_0 \\mid x_t = x\\big]$$\nqui engendre exactement le chemin de probabilité $p_t$ reliant $p_0$ à $p_{\\mathrm{data}}$ (équation de continuité). L’optimum de la perte est donc ce champ marginal.\n\n**Génération** : résoudre $\\frac{dx}{dt} = v_\\theta(x, t)$ de $t = 0$ à $t = 1$. Avec Euler et $N$ pas : $x_{t + 1/N} = x_t + \\frac{1}{N} v_\\theta(x_t, t)$.\n\n**Lien avec la diffusion** : les chemins gaussiens $x_t = \\alpha_t x_1 + \\sigma_t x_0$ couvrent la diffusion (prédire $v$, $\\varepsilon$, $x_1$ ou le score sont des reparamétrisations équivalentes) ; l’EDO obtenue est l’EDO de flot de probabilité.\n\n**Reflow** : générer $\\hat{x}_1 = \\mathrm{ODE}_\\theta(x_0)$, puis réentraîner sur les paires couplées $(x_0, \\hat{x}_1)$. Les trajectoires ne se croisent plus, elles deviennent droites, et un seul pas d’Euler donne une bonne approximation.",
+    "example_md": "**Un exemple où l’on voit la moyenne** : en 1D, le bruit est $x_0 \\sim \\mathcal{N}(0, 1)$ et les données ne contiennent que deux points, $-2$ et $+2$, à parts égales.\n\nÀ $t = 0{,}5$ en $x = 0$ : ce point peut venir de $(x_0 = 2,\\ x_1 = -2)$, vitesse $-4$, ou de $(x_0 = -2,\\ x_1 = 2)$, vitesse $+4$, avec la même probabilité. Le champ appris y vaut donc la moyenne, $0$. Les trajectoires réelles ne se croisent pas : elles s’écartent pour rejoindre chacune un mode, ce qui les **courbe**. Le reflow corrige justement cette courbure.\n\n**Nombre d’étapes typique** pour une bonne qualité d’image :\n\n| Méthode | Évaluations du réseau |\n|---|---|\n| DDPM (stochastique) | 250 à 1 000 |\n| Diffusion + solveur d’EDO | 20 à 50 |\n| Flow matching (lignes droites) | 10 à 30 |\n| Rectified flow après reflow / distillation | 1 à 4 |\n\n```python\nimport torch\n\ndef cfm_loss(model, x1):\n    x0 = torch.randn_like(x1)\n    t = torch.rand(x1.shape[0], *[1] * (x1.dim() - 1))\n    xt = (1 - t) * x0 + t * x1\n    return ((model(xt, t.flatten()) - (x1 - x0)) ** 2).mean()\n\n@torch.no_grad()\ndef sample(model, shape, steps=20):\n    x = torch.randn(shape)\n    for i in range(steps):                          # Euler\n        t = torch.full((shape[0],), i / steps)\n        x = x + model(x, t) / steps\n    return x\n```",
+    "pitfalls": [
+      "Croire que les trajectoires générées sont droites : seules les trajectoires conditionnelles le sont ; le champ marginal produit des trajectoires courbes, d’où l’intérêt du reflow.",
+      "Mélanger les conventions de temps : ici $t = 0$ est le bruit et $t = 1$ la donnée ; certains articles et bibliothèques font l’inverse.",
+      "Tirer $t$ uniformément sans réfléchir : la difficulté varie selon $t$ ; Stable Diffusion 3 privilégie les temps intermédiaires (échantillonnage logit-normal).",
+      "Penser que le flow matching est une famille entièrement différente de la diffusion : avec des chemins gaussiens, c’est une reparamétrisation de la diffusion vue comme EDO.",
+      "Réduire brutalement le nombre de pas d’Euler sans reflow ni distillation : la courbure des trajectoires produit des images floues."
+    ],
+    "connections": [
+      { "id": "score-sde", "why": "Le flow matching généralise l’EDO de flot de probabilité de la vue continue de la diffusion." },
+      { "id": "diffusion-ddpm", "why": "La diffusion est un cas particulier de flow matching à chemins gaussiens." },
+      { "id": "diffusion-transformers", "why": "Les grands modèles récents combinent flow matching et architectures DiT." },
+      { "id": "text-to-image", "why": "Stable Diffusion 3 et Flux utilisent le flow matching." },
+      { "id": "distillation", "why": "Reflow et distillation permettent de générer en une à quatre étapes." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2210.02747",
+        "title": "Flow Matching for Generative Modeling",
+        "year": 2022,
+        "why": "Régresser des champs de vitesse conditionnels donne le même gradient que le champ marginal."
+      },
+      {
+        "arxiv_id": "2209.03003",
+        "title": "Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow",
+        "year": 2022,
+        "why": "Rectified flow : chemins en ligne droite et redressement pour générer en très peu d’étapes."
+      },
+      {
+        "arxiv_id": "2403.03206",
+        "title": "Scaling Rectified Flow Transformers for High-Resolution Image Synthesis",
+        "year": 2024,
+        "why": "Stable Diffusion 3 : rectified flow à grande échelle avec un Transformer multimodal."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que prédit le réseau en flow matching ?", "back_md": "Une vitesse $v_\\theta(x_t, t)$ qui transporte le bruit vers les données." },
+    { "front_md": "Chemin linéaire du flow matching ?", "back_md": "$x_t = (1 - t)\\, x_0 + t\\, x_1$, de vitesse constante $x_1 - x_0$." },
+    { "front_md": "Perte de flow matching conditionnel ?", "back_md": "$\\|v_\\theta(x_t, t) - (x_1 - x_0)\\|^2$ avec $t$, $x_0$, $x_1$ tirés au hasard." },
+    { "front_md": "Pourquoi peut-on régresser les vitesses par paire ?", "back_md": "Le gradient est le même que pour le champ marginal, dont l’optimum est la moyenne conditionnelle des vitesses." },
+    { "front_md": "Comment génère-t-on ?", "back_md": "On tire $x_0 \\sim \\mathcal{N}(0, I)$ et on intègre $dx/dt = v_\\theta(x, t)$ de 0 à 1." },
+    { "front_md": "Qu’est-ce que le reflow ?", "back_md": "Réentraîner sur des paires (bruit, échantillon généré) pour redresser les trajectoires et réduire les étapes." },
+    { "front_md": "Lien entre flow matching et diffusion ?", "back_md": "Avec des chemins gaussiens, la diffusion est un cas particulier ; prédire $v$, $\\varepsilon$ ou le score est équivalent." },
+    { "front_md": "Pourquoi les trajectoires générées sont-elles courbes ?", "back_md": "En chaque point, le champ est une moyenne de vitesses de paires différentes ; les trajectoires ne se croisent pas." },
+    { "front_md": "Deux modèles connus utilisant le flow matching ?", "back_md": "Stable Diffusion 3 et Flux." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $x_0 = 1$, $x_1 = 3$ et $t = 0{,}25$, que valent $x_t$ et la vitesse cible ?",
+      "choices": [
+        "$x_t = 2$, vitesse 2",
+        "$x_t = 1{,}5$, vitesse 2",
+        "$x_t = 1{,}5$, vitesse 0,5",
+        "$x_t = 2{,}5$, vitesse 3"
+      ],
+      "answer": 1,
+      "explanation_md": "$x_t = 0{,}75 \\times 1 + 0{,}25 \\times 3 = 1{,}5$ ; la vitesse est $x_1 - x_0 = 2$, constante le long du chemin."
+    },
+    {
+      "question_md": "Le réseau voit un même $x_t$ associé à des vitesses cibles différentes selon les paires. Qu’apprend-il ?",
+      "choices": [
+        "La vitesse de la dernière paire vue",
+        "Une vitesse aléatoire",
+        "Rien, la perte diverge",
+        "La moyenne conditionnelle de ces vitesses, c’est-à-dire le champ marginal"
+      ],
+      "answer": 3,
+      "explanation_md": "Une régression quadratique converge vers l’espérance conditionnelle de la cible."
+    },
+    {
+      "question_md": "Pourquoi le reflow permet-il de générer en très peu d’étapes ?",
+      "choices": [
+        "Il redresse les trajectoires, qu’un seul pas d’Euler suffit presque à suivre",
+        "Il augmente la taille du modèle",
+        "Il supprime le bruit initial",
+        "Il change la distribution des données"
+      ],
+      "answer": 0,
+      "explanation_md": "Sur des paires couplées par le modèle, les trajectoires ne se croisent plus et deviennent quasi rectilignes."
+    },
+    {
+      "question_md": "Quelle affirmation sur le flow matching et la diffusion est juste ?",
+      "choices": [
+        "Ils n’ont aucun lien",
+        "Le flow matching demande un discriminateur",
+        "Avec des chemins gaussiens, la diffusion vue comme EDO est un cas particulier de flow matching",
+        "La diffusion est toujours plus rapide"
+      ],
+      "answer": 2,
+      "explanation_md": "Prédire la vitesse, le bruit ou le score sont des reparamétrisations ; le flow matching élargit le choix du chemin."
+    },
+    {
+      "question_md": "Ton modèle de flow matching donne de bonnes images en 30 pas, mais floues en 2 pas. Pourquoi ?",
+      "choices": [
+        "Le modèle est trop petit",
+        "Les trajectoires marginales sont courbes ; de grands pas d’Euler s’en écartent",
+        "Le bruit initial est mal tiré",
+        "La perte était mal normalisée"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans reflow ni distillation, peu de grands pas ne suivent pas la courbure, et le résultat moyenne les modes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le principe du flow matching et pourquoi on peut l’entraîner avec des vitesses calculées paire par paire.",
+      "rubric": [
+        "Générer en intégrant une EDO de champ de vitesse, du bruit vers les données",
+        "Chemin conditionnel (ligne droite) et vitesse cible $x_1 - x_0$",
+        "Le champ marginal est la moyenne des vitesses conditionnelles ; même gradient (CFM = FM)",
+        "Génération par solveur d’EDO ; simplicité comparable à DDPM"
+      ],
+      "model_answer_md": "Le flow matching génère en transportant un nuage de points gaussien vers la distribution des données le long d’un champ de vitesse : on part d’un bruit et on intègre une équation différentielle ordinaire jusqu’au temps 1. Pour apprendre ce champ, on choisit un chemin simple entre un bruit et une donnée, typiquement la ligne droite $x_t = (1-t)x_0 + t x_1$, dont la vitesse est $x_1 - x_0$. On tire une paire et un temps, on calcule le point intermédiaire, et on régresse la vitesse du réseau vers cette cible. Le champ dont on a réellement besoin, le champ marginal, est en chaque point la moyenne des vitesses de toutes les paires qui y passent, et on ne sait pas le calculer. Mais on montre que la régression sur les vitesses par paire a exactement le même gradient que la régression sur ce champ marginal : son optimum est donc le bon champ. L’entraînement est ainsi aussi simple que celui de DDPM, et la génération se fait avec n’importe quel solveur d’EDO."
+    },
+    {
+      "question_md": "Pourquoi le flow matching et le rectified flow permettent-ils de générer en moins d’étapes que DDPM ?",
+      "rubric": [
+        "DDPM : processus stochastique, nombreuses petites étapes",
+        "EDO déterministe et chemins droits : moins d’erreur de discrétisation par pas",
+        "Le champ marginal reste courbe (moyennes) ; reflow pour redresser",
+        "Après reflow ou distillation : 1 à 4 étapes ; compromis qualité / vitesse"
+      ],
+      "model_answer_md": "DDPM échantillonne un processus stochastique conçu pour de très nombreuses petites étapes, chacune ne retirant qu’un peu de bruit. Le flow matching génère avec une équation différentielle déterministe et, avec des chemins en ligne droite, les trajectoires sont plus simples à suivre : un solveur peut prendre de grands pas sans trop s’en écarter, d’où une bonne qualité en dix à trente étapes. Les trajectoires générées ne sont cependant pas parfaitement droites, car le champ appris est une moyenne de vitesses de paires différentes et les trajectoires s’incurvent pour éviter de se croiser. Le rectified flow ajoute une étape de redressement : on génère des paires bruit-image avec le modèle et on le réentraîne sur ces paires couplées, ce qui rend les trajectoires presque rectilignes. Combiné à la distillation, cela permet de générer en une à quatre étapes, avec une légère perte de qualité par rapport à plus d’étapes."
+    }
+  ]
+}

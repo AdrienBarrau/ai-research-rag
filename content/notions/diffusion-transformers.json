@@ -1,0 +1,139 @@
+{
+  "id": "diffusion-transformers",
+  "domain": "generative",
+  "title": "Diffusion Transformers (DiT)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "Remplacer le U-Net par un Transformer qui passe à l'échelle.",
+  "sheet": {
+    "intuition_md": "Jusqu’en 2022, le débruiteur des modèles de diffusion était presque toujours un **U-Net** convolutif, avec quelques couches d’attention. Pendant ce temps, les Transformers montraient en langage et en vision des **lois d’échelle** remarquablement régulières : plus de calcul, meilleurs résultats, de façon prévisible.\n\n**DiT** (Peebles et Xie, 2022) pose la question : et si l’on remplaçait le U-Net par un **Transformer standard** ? La recette reprend celle de ViT, appliquée aux latents de la diffusion latente :\n1. découper le latent bruité en **patchs** (par exemple 2 × 2) et les projeter en tokens ;\n2. les faire passer dans une pile de blocs Transformer ;\n3. reprojeter chaque token en patch pour prédire le bruit (et la variance).\n\nLe point délicat est le **conditionnement** par le pas de temps $t$ et la classe (ou le texte). La meilleure variante, **adaLN-Zero**, fait **moduler** chaque bloc par la condition : la condition prédit l’échelle et le décalage des normalisations, ainsi qu’un **coefficient de sortie initialisé à zéro**. Au départ, chaque bloc est l’identité, ce qui stabilise l’entraînement des modèles profonds.\n\nLe résultat principal est une **loi d’échelle** : la qualité (FID) s’améliore régulièrement avec le **calcul par image** (Gflops), qu’on l’augmente en élargissant le modèle ou en réduisant la taille des patchs (plus de tokens). DiT-XL/2 a obtenu l’état de l’art en génération conditionnelle par classe sur ImageNet 256 × 256.\n\nDepuis, presque tous les grands modèles génératifs sont des DiT : **Stable Diffusion 3** et **Flux** (Transformers multimodaux où tokens de texte et d’image partagent l’attention, entraînés par flow matching), **Sora** et les modèles vidéo (patchs spatio-temporels), et de nombreux modèles audio.",
+    "formalism_md": "**Patchification** : un latent $z \\in \\mathbb{R}^{I \\times I \\times C}$ et des patchs $p \\times p$ donnent $T = (I/p)^2$ tokens de dimension $d$, avec des embeddings de position sinusoïdaux 2D. Diviser $p$ par 2 multiplie $T$ par 4, et le calcul en conséquence, à paramètres presque constants.\n\n**Condition** : $c = \\mathrm{emb}(t) + \\mathrm{emb}(y)$ (pas de temps et classe ; pour du texte, s’y ajoutent attention croisée ou attention conjointe).\n\n**Bloc adaLN-Zero** : un MLP prédit à partir de $c$ six vecteurs $(\\gamma_1, \\beta_1, \\alpha_1, \\gamma_2, \\beta_2, \\alpha_2)$, et\n$$h \\leftarrow h + \\alpha_1 \\odot \\mathrm{Attn}\\big(\\gamma_1 \\odot \\mathrm{LN}(h) + \\beta_1\\big)$$\n$$h \\leftarrow h + \\alpha_2 \\odot \\mathrm{MLP}\\big(\\gamma_2 \\odot \\mathrm{LN}(h) + \\beta_2\\big)$$\nLa couche qui produit les $\\alpha$ est initialisée à zéro : chaque bloc commence comme l’identité.\n\nVariantes comparées dans l’article : concaténation de la condition comme tokens supplémentaires, attention croisée, adaLN, adaLN-Zero ; adaLN-Zero est la meilleure et la moins coûteuse.\n\n**Loi d’échelle observée** : la FID décroît de façon régulière quand les Gflops par passe augmentent, et deux modèles de même Gflops (grand modèle à gros patchs ou petit modèle à petits patchs) obtiennent des qualités proches : c’est le calcul qui compte, plus que le nombre de paramètres.\n\n**MMDiT** (Stable Diffusion 3) : texte et image ont chacun leurs poids, mais une **attention conjointe** sur la concaténation des deux séquences.",
+    "example_md": "**Nombre de tokens** pour une image $256 \\times 256$, latent $32 \\times 32 \\times 4$ :\n\n| Patch $p$ | Tokens $(32/p)^2$ | Coût relatif de l’attention |\n|---|---|---|\n| 8 | 16 | ×1 |\n| 4 | 64 | ×16 |\n| 2 | 256 | ×256 |\n\nLe nom **DiT-XL/2** signifie : taille XL (28 blocs, dimension 1 152, environ 675 millions de paramètres), patchs de 2.\n\nUn bloc adaLN-Zero :\n```python\nimport torch.nn as nn\n\nclass DiTBlock(nn.Module):\n    def __init__(self, d, heads):\n        super().__init__()\n        self.ln1 = nn.LayerNorm(d, elementwise_affine=False)\n        self.ln2 = nn.LayerNorm(d, elementwise_affine=False)\n        self.attn = nn.MultiheadAttention(d, heads, batch_first=True)\n        self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))\n        self.ada = nn.Sequential(nn.SiLU(), nn.Linear(d, 6 * d))\n        nn.init.zeros_(self.ada[1].weight); nn.init.zeros_(self.ada[1].bias)\n\n    def forward(self, h, c):                      # h: (B, T, d), c: (B, d)\n        g1, b1, a1, g2, b2, a2 = self.ada(c).unsqueeze(1).chunk(6, dim=-1)\n        x = (1 + g1) * self.ln1(h) + b1\n        h = h + a1 * self.attn(x, x, x)[0]\n        return h + a2 * self.mlp((1 + g2) * self.ln2(h) + b2)\n```",
+    "pitfalls": [
+      "Initialiser la modulation au hasard : sans l’initialisation à zéro d’adaLN-Zero, l’entraînement des modèles profonds est nettement moins bon.",
+      "Comparer des modèles au nombre de paramètres : pour DiT, c’est le calcul par image (taille des patchs incluse) qui prédit la qualité.",
+      "Diminuer la taille des patchs sans anticiper le coût : l’attention croît avec le carré du nombre de tokens ; en vidéo ou haute résolution, il faut des attentions efficaces.",
+      "Oublier que DiT travaille dans un espace latent : la qualité finale dépend aussi de l’autoencodeur.",
+      "Croire que le U-Net est obsolète partout : à petite échelle, ses biais convolutifs restent compétitifs."
+    ],
+    "connections": [
+      { "id": "latent-diffusion", "why": "DiT remplace le U-Net de la diffusion latente, dans le même espace latent." },
+      { "id": "vit", "why": "DiT reprend la patchification et les blocs de ViT." },
+      { "id": "scaling-laws", "why": "DiT montre des lois d’échelle régulières pour la diffusion." },
+      { "id": "normalization", "why": "Le conditionnement passe par une normalisation adaptative (adaLN)." },
+      { "id": "flow-matching", "why": "Les DiT modernes (SD3, Flux) sont entraînés par flow matching." },
+      { "id": "text-to-image", "why": "Les générateurs texte-image récents sont des Transformers de diffusion." },
+      { "id": "video", "why": "Les modèles de génération vidéo étendent DiT aux patchs spatio-temporels." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2212.09748",
+        "title": "Scalable Diffusion Models with Transformers",
+        "year": 2022,
+        "why": "DiT : un Transformer comme débruiteur, conditionnement adaLN-Zero et lois d’échelle."
+      },
+      {
+        "arxiv_id": "2209.12152",
+        "title": "All are Worth Words: A ViT Backbone for Diffusion Models",
+        "year": 2022,
+        "why": "U-ViT : une autre architecture ViT pour la diffusion, avec connexions longues."
+      },
+      {
+        "arxiv_id": "2403.03206",
+        "title": "Scaling Rectified Flow Transformers for High-Resolution Image Synthesis",
+        "year": 2024,
+        "why": "MMDiT de Stable Diffusion 3 : attention conjointe texte-image et rectified flow."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que remplace DiT dans la diffusion latente ?", "back_md": "Le U-Net convolutif, par un Transformer standard sur des patchs du latent." },
+    { "front_md": "Comment DiT transforme-t-il le latent en tokens ?", "back_md": "En le découpant en patchs $p \\times p$ projetés linéairement, comme ViT." },
+    { "front_md": "Qu’est-ce qu’adaLN-Zero ?", "back_md": "La condition prédit échelle, décalage et coefficient de sortie de chaque bloc ; le coefficient est initialisé à zéro." },
+    { "front_md": "Pourquoi initialiser à zéro le coefficient de sortie ?", "back_md": "Chaque bloc commence comme l’identité, ce qui stabilise l’entraînement." },
+    { "front_md": "Quel indicateur prédit la qualité d’un DiT ?", "back_md": "Le calcul par passe (Gflops), plus que le nombre de paramètres." },
+    { "front_md": "Effet de diviser la taille des patchs par 2 ?", "back_md": "4 fois plus de tokens, plus de calcul, meilleure qualité, à paramètres presque constants." },
+    { "front_md": "Que signifie DiT-XL/2 ?", "back_md": "Modèle de taille XL avec des patchs de 2 × 2." },
+    { "front_md": "Qu’est-ce que MMDiT ?", "back_md": "Le Transformer de Stable Diffusion 3 : poids séparés pour texte et image, attention conjointe sur les deux séquences." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de tokens pour un latent $64 \\times 64$ avec des patchs de 2 ?",
+      "choices": [
+        "64",
+        "4 096",
+        "1 024",
+        "256"
+      ],
+      "answer": 2,
+      "explanation_md": "$(64 / 2)^2 = 32^2 = 1\\,024$."
+    },
+    {
+      "question_md": "Deux DiT ont le même nombre de paramètres, l’un avec des patchs de 2, l’autre de 8. Lequel génère probablement les meilleures images ?",
+      "choices": [
+        "Celui à patchs de 2, qui dépense beaucoup plus de calcul par image",
+        "Celui à patchs de 8, plus rapide",
+        "Ils sont équivalents",
+        "Impossible à prévoir"
+      ],
+      "answer": 0,
+      "explanation_md": "L’article montre que la qualité suit les Gflops ; des patchs plus petits multiplient les tokens et le calcul."
+    },
+    {
+      "question_md": "Que fait le bloc adaLN-Zero au tout début de l’entraînement ?",
+      "choices": [
+        "Il ignore l’entrée",
+        "Il double l’entrée",
+        "Il applique une attention aléatoire",
+        "Il se comporte comme l’identité, car les coefficients de sortie valent zéro"
+      ],
+      "answer": 3,
+      "explanation_md": "$h + 0 \\cdot \\mathrm{Attn}(\\ldots) = h$ : le réseau démarre comme une pile d’identités et apprend progressivement."
+    },
+    {
+      "question_md": "Pourquoi le passage du U-Net au Transformer a-t-il été important pour la génération ?",
+      "choices": [
+        "Les Transformers ne demandent pas de GPU",
+        "Les Transformers passent à l’échelle de façon prévisible et s’étendent facilement au texte et à la vidéo",
+        "Les Transformers suppriment le besoin d’un autoencodeur",
+        "Les Transformers génèrent en une seule étape"
+      ],
+      "answer": 1,
+      "explanation_md": "Une architecture unique, des lois d’échelle régulières et une manipulation uniforme de tokens de natures différentes."
+    },
+    {
+      "question_md": "Dans MMDiT (Stable Diffusion 3), comment texte et image interagissent-ils ?",
+      "choices": [
+        "Le texte n’est utilisé qu’au début",
+        "Par une simple addition de vecteurs",
+        "Par une attention conjointe sur la concaténation des tokens de texte et d’image",
+        "Par un classifieur séparé"
+      ],
+      "answer": 2,
+      "explanation_md": "Chaque modalité a ses poids, mais l’attention se calcule sur les deux séquences réunies, dans les deux sens."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris l’architecture DiT et la façon dont elle est conditionnée par le pas de temps et la classe.",
+      "rubric": [
+        "Latent bruité découpé en patchs, projetés en tokens avec positions",
+        "Pile de blocs Transformer, puis reprojection en patchs pour prédire le bruit",
+        "Condition = embedding du temps + embedding de la classe",
+        "adaLN-Zero : échelle, décalage et coefficient de sortie prédits par la condition, initialisés à zéro"
+      ],
+      "model_answer_md": "DiT travaille dans l’espace latent d’un autoencodeur, comme Stable Diffusion. Le latent bruité est découpé en petits patchs, par exemple 2 × 2, chacun projeté linéairement en un token, auquel on ajoute un embedding de position. Cette séquence traverse une pile de blocs Transformer standard, puis une couche finale reprojette chaque token en patch pour prédire le bruit et éventuellement sa variance. La condition est la somme d’un embedding du pas de temps et d’un embedding de la classe. Plutôt que de l’ajouter comme un token ou par attention croisée, DiT l’utilise pour moduler chaque bloc : un petit réseau prédit, à partir de la condition, l’échelle et le décalage appliqués après chaque normalisation, ainsi qu’un coefficient qui multiplie la sortie de l’attention et du MLP. Ce coefficient est initialisé à zéro, si bien que chaque bloc commence comme l’identité, ce qui rend l’entraînement plus stable et donne les meilleurs résultats."
+    },
+    {
+      "question_md": "Qu’ont montré les expériences d’échelle de DiT, et pourquoi cela a-t-il compté pour la suite ?",
+      "rubric": [
+        "La FID s’améliore régulièrement avec les Gflops par passe",
+        "Deux leviers : taille du modèle et taille des patchs (nombre de tokens)",
+        "C’est le calcul plus que les paramètres qui prédit la qualité",
+        "Conséquences : DiT à la base de SD3, Flux, Sora ; architecture unifiée avec les LLM"
+      ],
+      "model_answer_md": "Les auteurs ont entraîné des DiT de plusieurs tailles avec plusieurs tailles de patchs, et observé que la qualité des images, mesurée par la FID, s’améliore de façon régulière avec le calcul dépensé par passe dans le réseau. On peut augmenter ce calcul de deux façons : élargir et approfondir le modèle, ou réduire la taille des patchs, ce qui multiplie le nombre de tokens sans presque changer le nombre de paramètres. Des modèles de calcul comparable obtiennent des qualités proches, quelle que soit la façon dont ce calcul est obtenu. Ce résultat a montré que la diffusion pouvait profiter des mêmes lois d’échelle prévisibles que les LLM, et qu’il suffisait d’investir du calcul dans une architecture standard. Presque tous les grands modèles génératifs d’images et de vidéos qui ont suivi, comme Stable Diffusion 3, Flux ou Sora, reposent sur des Transformers de diffusion, ce qui facilite aussi le mélange avec des tokens de texte."
+    }
+  ]
+}

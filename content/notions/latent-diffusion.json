@@ -1,0 +1,139 @@
+{
+  "id": "latent-diffusion",
+  "domain": "generative",
+  "title": "Diffusion latente & guidance",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Diffuser dans un espace compressé, guider sans classifieur.",
+  "sheet": {
+    "intuition_md": "Diffuser directement sur les pixels d’une image de 512 × 512 est très coûteux : le débruiteur traite 786 432 valeurs à chacune des dizaines d’étapes. Or la plupart des bits d’une image décrivent des **détails imperceptibles**, pas son contenu.\n\nLa **diffusion latente** (Rombach et al., 2021, à l’origine de **Stable Diffusion**) sépare les deux problèmes :\n1. un **autoencodeur** (de type VAE, entraîné avec des pertes perceptuelle et adverse) compresse l’image d’un facteur 8 par côté : $512 \\times 512 \\times 3$ devient un latent de $64 \\times 64 \\times 4$, **48 fois plus petit** ;\n2. la **diffusion** se fait entièrement dans cet espace latent, puis le décodeur reconvertit le latent final en image.\n\nL’autoencodeur s’occupe des détails visuels, la diffusion du **contenu sémantique**, pour un coût bien plus faible. Le **conditionnement par le texte** passe par de l’**attention croisée** : les tokens d’un encodeur de texte (CLIP) sont injectés dans les couches du U-Net.\n\nReste un problème : un modèle conditionnel **suit souvent mal** le texte. La **guidance sans classifieur** (*CFG*, Ho et Salimans, 2022) l’amplifie :\n- pendant l’entraînement, on **supprime le texte** dans ~10 % des cas ; le même réseau apprend ainsi le débruitage conditionnel **et** inconditionnel ;\n- à la génération, on calcule les deux prédictions et on **extrapole** dans la direction du conditionnel : « ce que le texte change », multiplié par une échelle $w$ (typiquement 5 à 8).\n\nLa CFG est presque indispensable : sans elle, les images sont peu fidèles au prompt et moins nettes. Trop forte, elle donne des couleurs saturées et des images stéréotypées : c’est un compromis **fidélité / diversité**. Elle double aussi le calcul par étape. Le même principe sert pour les **prompts négatifs** : on remplace la prédiction inconditionnelle par celle d’un texte à éviter.",
+    "formalism_md": "**Autoencodeur** : $z = \\mathcal{E}(x)$, $\\hat{x} = \\mathcal{D}(z)$, avec $x \\in \\mathbb{R}^{H \\times W \\times 3}$ et $z \\in \\mathbb{R}^{h \\times w \\times c}$, $h = H/f$, $f = 8$, $c = 4$. Une légère régularisation (KL vers $\\mathcal{N}(0, I)$ ou quantification) garde l’espace latent bien conditionné ; les latents sont remis à l’échelle par un facteur constant avant la diffusion.\n\n**Perte de diffusion latente** avec condition $y$ (texte encodé par $\\tau_\\theta$) :\n$$\\mathcal{L} = \\mathbb{E}_{z = \\mathcal{E}(x),\\, y,\\, \\varepsilon,\\, t}\\Big[\\big\\|\\varepsilon - \\varepsilon_\\theta\\big(z_t, t, \\tau_\\theta(y)\\big)\\big\\|^2\\Big]$$\n\n**Attention croisée** dans le U-Net : $Q = W_Q\\, \\varphi(z_t)$, $K = W_K\\, \\tau_\\theta(y)$, $V = W_V\\, \\tau_\\theta(y)$ : chaque position de l’image va chercher les mots qui la concernent.\n\n**Guidance sans classifieur** : avec $\\varnothing$ la condition vide,\n$$\\tilde{\\varepsilon}_\\theta(z_t, y) = \\varepsilon_\\theta(z_t, \\varnothing) + w\\,\\big(\\varepsilon_\\theta(z_t, y) - \\varepsilon_\\theta(z_t, \\varnothing)\\big)$$\n$w = 1$ redonne le modèle conditionnel ; $w > 1$ extrapole. En termes de score, cela revient à échantillonner approximativement\n$$\\tilde{p}(z \\mid y) \\propto p(z)\\, p(y \\mid z)^{w}$$\nsoit un classifieur implicite $p(y \\mid z) \\propto p(z \\mid y) / p(z)$ élevé à la puissance $w$, sans entraîner de classifieur séparé. (La guidance *par classifieur*, antérieure, utilisait le gradient d’un classifieur entraîné sur des images bruitées.)",
+    "example_md": "**Compression** : une image $512 \\times 512 \\times 3$ compte $786\\,432$ valeurs ; le latent $64 \\times 64 \\times 4$ en compte $16\\,384$, soit **48 fois moins**. Le U-Net travaille sur une grille $64 \\times 64$.\n\n**Guidance** en 1D sur une composante :\n\n| | valeur |\n|---|---|\n| prédiction inconditionnelle $\\varepsilon(z_t, \\varnothing)$ | 0,20 |\n| prédiction conditionnelle $\\varepsilon(z_t, y)$ | 0,30 |\n| $w = 1$ | 0,30 |\n| $w = 7{,}5$ | $0{,}20 + 7{,}5 \\times 0{,}10 = 0{,}95$ |\n\nLa petite différence due au texte est amplifiée 7,5 fois.\n\n```python\nfrom diffusers import StableDiffusionPipeline\nimport torch\n\npipe = StableDiffusionPipeline.from_pretrained(\n    \"stable-diffusion-v1-5/stable-diffusion-v1-5\", torch_dtype=torch.float16).to(\"cuda\")\nimage = pipe(\"un phare breton au coucher du soleil, aquarelle\",\n             negative_prompt=\"flou, texte\",\n             guidance_scale=7.5, num_inference_steps=30).images[0]\n```",
+    "pitfalls": [
+      "Mettre une échelle de guidance très élevée : couleurs saturées, contrastes excessifs et perte de diversité.",
+      "Oublier de supprimer la condition pendant une partie de l’entraînement : sans modèle inconditionnel, la CFG est impossible.",
+      "Croire que l’autoencodeur est neutre : ses défauts (visages ou texte déformés à petite échelle) limitent la qualité finale, quel que soit le modèle de diffusion.",
+      "Oublier le facteur d’échelle des latents ou utiliser l’autoencodeur d’un autre modèle : la diffusion reçoit des latents hors distribution.",
+      "Sous-estimer le coût de la CFG : deux évaluations du réseau par étape (souvent regroupées en un batch de taille 2)."
+    ],
+    "connections": [
+      { "id": "diffusion-ddpm", "why": "La diffusion latente applique DDPM dans l’espace d’un autoencodeur." },
+      { "id": "vae", "why": "L’autoencodeur qui définit l’espace latent est un VAE renforcé." },
+      { "id": "gan", "why": "Une perte adverse donne à l’autoencodeur des reconstructions nettes." },
+      { "id": "clip", "why": "Les encodeurs de texte de CLIP conditionnent Stable Diffusion." },
+      { "id": "attention", "why": "Le texte est injecté par attention croisée." },
+      { "id": "text-to-image", "why": "La diffusion latente avec CFG est la recette des générateurs texte-image." },
+      { "id": "diffusion-transformers", "why": "DiT remplace le U-Net de la diffusion latente par un Transformer." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2112.10752",
+        "title": "High-Resolution Image Synthesis with Latent Diffusion Models",
+        "year": 2021,
+        "why": "Diffuser dans l’espace latent d’un autoencodeur, avec conditionnement par attention croisée : Stable Diffusion."
+      },
+      {
+        "arxiv_id": "2207.12598",
+        "title": "Classifier-Free Diffusion Guidance",
+        "year": 2022,
+        "why": "Un seul modèle conditionnel et inconditionnel, extrapolé pour renforcer la fidélité à la condition."
+      },
+      {
+        "arxiv_id": "2105.05233",
+        "title": "Diffusion Models Beat GANs on Image Synthesis",
+        "year": 2021,
+        "why": "Introduit la guidance par classifieur et montre que la diffusion dépasse les GAN."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Idée principale de la diffusion latente ?", "back_md": "Compresser l’image avec un autoencodeur et faire la diffusion dans l’espace latent, beaucoup plus petit." },
+    { "front_md": "Facteur de compression de Stable Diffusion ?", "back_md": "8 par côté : $512 \\times 512 \\times 3 \\to 64 \\times 64 \\times 4$, 48 fois moins de valeurs." },
+    { "front_md": "Comment le texte conditionne-t-il le U-Net ?", "back_md": "Par attention croisée : les requêtes viennent de l’image, les clés et valeurs des tokens de texte." },
+    { "front_md": "Formule de la guidance sans classifieur ?", "back_md": "$\\tilde{\\varepsilon} = \\varepsilon(z_t, \\varnothing) + w(\\varepsilon(z_t, y) - \\varepsilon(z_t, \\varnothing))$." },
+    { "front_md": "Comment entraîne-t-on un modèle pour la CFG ?", "back_md": "En remplaçant la condition par une condition vide dans environ 10 % des exemples." },
+    { "front_md": "Effet d’une échelle de guidance trop élevée ?", "back_md": "Couleurs saturées, images stéréotypées, perte de diversité." },
+    { "front_md": "Comment fonctionne un prompt négatif ?", "back_md": "On remplace la prédiction inconditionnelle par celle du prompt négatif dans la formule de CFG." },
+    { "front_md": "Distribution approximativement échantillonnée par la CFG ?", "back_md": "$p(z)\\, p(y \\mid z)^w$ : un classifieur implicite renforcé." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $\\varepsilon(z_t, \\varnothing) = 0{,}1$, $\\varepsilon(z_t, y) = 0{,}3$ et $w = 4$, que vaut la prédiction guidée ?",
+      "choices": [
+        "0,3",
+        "1,2",
+        "0,9",
+        "0,5"
+      ],
+      "answer": 2,
+      "explanation_md": "$0{,}1 + 4 \\times (0{,}3 - 0{,}1) = 0{,}9$."
+    },
+    {
+      "question_md": "Pourquoi la diffusion latente est-elle beaucoup moins coûteuse que la diffusion en pixels ?",
+      "choices": [
+        "Le débruiteur traite un latent environ 48 fois plus petit à chaque étape",
+        "Elle utilise moins d’étapes par principe",
+        "Elle n’a pas besoin d’encodeur de texte",
+        "Elle ne calcule pas d’attention"
+      ],
+      "answer": 0,
+      "explanation_md": "L’autoencodeur absorbe les détails perceptuels ; la diffusion, répétée à chaque étape, opère sur une représentation compacte."
+    },
+    {
+      "question_md": "Tes images sont belles mais suivent mal le prompt. Quel réglage essayer d’abord ?",
+      "choices": [
+        "Diminuer le nombre d’étapes",
+        "Changer d’autoencodeur",
+        "Supprimer le prompt négatif",
+        "Augmenter l’échelle de guidance"
+      ],
+      "answer": 3,
+      "explanation_md": "La CFG renforce l’effet de la condition ; il faut seulement éviter les valeurs extrêmes."
+    },
+    {
+      "question_md": "Que se passe-t-il si l’on n’a jamais supprimé le texte pendant l’entraînement ?",
+      "choices": [
+        "Rien, la CFG fonctionne quand même",
+        "Le modèle n’a pas appris de prédiction inconditionnelle fiable, donc la CFG ne fonctionne pas correctement",
+        "Le modèle ne peut plus générer",
+        "L’autoencodeur doit être réentraîné"
+      ],
+      "answer": 1,
+      "explanation_md": "La CFG a besoin de $\\varepsilon(z_t, \\varnothing)$ ; sans exemples sans condition, cette prédiction est arbitraire."
+    },
+    {
+      "question_md": "Les visages lointains de tes images sont systématiquement déformés, même avec plus d’étapes. Où peut se situer la limite ?",
+      "choices": [
+        "Dans l’échelle de guidance",
+        "Dans l’encodeur de texte",
+        "Dans l’autoencodeur, qui compresse mal les petits détails",
+        "Dans le nombre d’étapes"
+      ],
+      "answer": 2,
+      "explanation_md": "Un petit visage occupe quelques positions du latent ; si le décodeur reconstruit mal ces détails, la diffusion n’y peut rien."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique l’architecture de la diffusion latente et pourquoi elle a rendu la génération d’images haute résolution accessible.",
+      "rubric": [
+        "Autoencodeur (VAE + pertes perceptuelle et adverse) : compression ×8 par côté",
+        "Diffusion entièrement dans l’espace latent, décodage à la fin",
+        "Séparation détails perceptuels / contenu sémantique",
+        "Conditionnement par attention croisée sur un encodeur de texte ; coût réduit d’un facteur important"
+      ],
+      "model_answer_md": "La diffusion latente sépare la génération en deux. Un autoencodeur, entraîné une fois pour toutes avec une perte de reconstruction, une perte perceptuelle et une perte adverse, compresse une image d’un facteur 8 par côté vers un latent à quelques canaux, tout en restant capable de la reconstruire fidèlement. Le modèle de diffusion est ensuite entraîné et échantillonné entièrement dans cet espace latent, et le décodeur ne sert qu’une fois, à la fin. L’autoencodeur prend en charge les détails perceptuels qui coûtent beaucoup de bits mais peu de sens, et la diffusion se concentre sur le contenu et la composition. Le texte est injecté par attention croisée entre les positions du latent et les tokens d’un encodeur de texte. Comme chaque étape traite des dizaines de fois moins de valeurs, l’entraînement et l’inférence deviennent possibles sur des GPU grand public, ce qui a permis la diffusion ouverte de Stable Diffusion."
+    },
+    {
+      "question_md": "Explique la guidance sans classifieur, pourquoi elle fonctionne, et ses compromis.",
+      "rubric": [
+        "Entraînement avec condition supprimée aléatoirement : un seul réseau conditionnel et inconditionnel",
+        "Extrapolation $\\varepsilon_\\varnothing + w(\\varepsilon_y - \\varepsilon_\\varnothing)$",
+        "Interprétation : classifieur implicite $p(y \\mid z)^w$, sans classifieur séparé",
+        "Compromis : fidélité contre diversité et saturation ; double coût par étape ; prompts négatifs"
+      ],
+      "model_answer_md": "Pendant l’entraînement, on remplace la condition par une condition vide dans une petite fraction des exemples, si bien que le même réseau apprend à débruiter avec et sans texte. À la génération, on calcule les deux prédictions et on part de l’inconditionnelle en ajoutant $w$ fois la différence avec la conditionnelle : on amplifie ce que le texte change. En termes de scores, la différence entre les deux prédictions correspond au gradient d’un classifieur implicite $\\log p(y \\mid z)$ ; l’amplifier revient à échantillonner une distribution où ce classifieur compte $w$ fois plus, d’où des images plus fidèles au prompt, sans avoir à entraîner de classifieur sur des images bruitées. Le prix est double : chaque étape demande deux évaluations du réseau, et une échelle trop forte réduit la diversité et produit des couleurs saturées et des images stéréotypées. Le même mécanisme permet les prompts négatifs, en remplaçant la prédiction inconditionnelle par celle d’un texte à éviter."
+    }
+  ]
+}
