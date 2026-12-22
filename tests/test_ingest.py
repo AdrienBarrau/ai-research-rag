@@ -126,6 +126,28 @@ def test_daily_fulltext_top_by_upvotes_and_tldr(store, monkeypatch) -> None:
     assert store.get_paper(papers[0].arxiv_id).tldr_fr == "Un résumé en une phrase."
 
 
+def test_news_papers_are_all_read_in_full_by_default() -> None:
+    # Un résumé seul donne peu de matière au RAG : tout papier du jour est lu en entier.
+    from ai_rag.config import Settings
+
+    s = Settings(_env_file=None)
+    assert s.daily_fulltext_top >= 100 and s.backfill_fulltext_top >= 100
+
+
+def test_foundations_fetch_many_papers_per_domain(store, monkeypatch) -> None:
+    asked: list[int] = []
+
+    def top_cited(query, n):
+        asked.append(n)
+        return []
+
+    monkeypatch.setattr(jobs.openalex, "top_cited", top_cited)
+    monkeypatch.setattr(jobs.arxiv_api, "fetch_by_ids", lambda ids, source: [])
+    jobs.foundations(store=store, dense=FakeDense(), sparse=FakeSparse(), extract_fn=ok_extract)
+    assert asked and set(asked) == {settings.foundations_per_domain}
+    assert settings.foundations_per_domain >= 200
+
+
 def test_daily_without_llm_still_indexes(store, monkeypatch) -> None:
     papers = _papers(3, upvotes=True)
     monkeypatch.setattr(jobs.hf_daily, "fetch_day", lambda day: papers)

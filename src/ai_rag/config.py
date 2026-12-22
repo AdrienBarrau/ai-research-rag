@@ -51,8 +51,10 @@ class Settings(BaseSettings):
     chunk_overlap: int = 210
 
     # Ingestion
-    daily_fulltext_top: int = 15
-    backfill_fulltext_top: int = 5
+    # Texte intégral pour tous les papiers du jour (un résumé seul nourrit mal le RAG).
+    daily_fulltext_top: int = 100
+    backfill_fulltext_top: int = 100
+    foundations_per_domain: int = 200  # papiers les plus cités par domaine (OpenAlex)
     max_failure_rate: float = 0.2
 
     # Recherche

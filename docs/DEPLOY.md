@@ -49,9 +49,9 @@ clés des notions sont conservés). Un seul exemplaire est gardé dans le datase
 
 | Commande | Contenu | Durée indicative (GPU) |
 |---|---|---|
-| `python -m ai_rag.ingest foundations` | ~80 papiers les plus cités par domaine (OpenAlex), texte intégral | 1 à 2 h |
+| `python -m ai_rag.ingest foundations` | ~200 papiers les plus cités par domaine (OpenAlex), texte intégral | 3 à 5 h |
 | `python -m ai_rag.ingest notion-papers` | les papiers clés de chaque notion du curriculum | ~20 min |
-| `python -m ai_rag.ingest backfill --days 90` | 90 jours de Daily Papers : résumés pour tous, texte intégral du top 5/jour | ~1 h |
+| `python -m ai_rag.ingest backfill --days 90` | 90 jours de Daily Papers, tous en texte intégral | 4 à 6 h |
 
 (`make bootstrap` enchaîne les trois si tu as `make`.) Chaque job télécharge l'index, l'enrichit puis le
 republie. Les jobs sont **idempotents** : relancer reprend là où ça s'est arrêté. Chaque job affiche un

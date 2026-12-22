@@ -64,8 +64,11 @@ def _add_tldrs(store: Store, papers: list[PaperMeta], llm: Any | None) -> None:
             store.set_tldr(p.arxiv_id, tldr.strip().strip('"'))
 
 
-def foundations(store: Store | None = None, per_domain: int = 80, **kw: Any) -> IngestReport:
+def foundations(
+    store: Store | None = None, per_domain: int | None = None, **kw: Any
+) -> IngestReport:
     store = store or get_store()
+    per_domain = per_domain or settings.foundations_per_domain
     domains_of: dict[str, list[str]] = {}
     citations: dict[str, int] = {}
     for d in load_curriculum():

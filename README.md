@@ -27,7 +27,7 @@ papiers clés des notions┘  ↳ repli PDF             chunks par section   ┘
 ```
 
 - **Ingestion quotidienne** (GitHub Actions, 06:00 UTC) : les papiers de la veille classés par votes, texte
-  intégral du top 15, TL;DR en français, lettre hebdomadaire. Purge mensuelle de l'actualité > 12 mois.
+  intégral de tous les papiers du jour, TL;DR en français, lettre hebdomadaire. Purge mensuelle de l'actualité > 12 mois.
 - **Recherche hybride** dense + BM25 fusionnée (RRF), puis reranking par cross-encoder. Filtres par période
   et par domaine. Deux modes : *Rapide* (sans LLM pour la recherche) et *Approfondi* (reformulation,
   reranking, complément en direct sur arXiv si la base ne couvre pas la question).
