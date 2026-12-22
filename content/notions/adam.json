@@ -1,0 +1,132 @@
+{
+  "id": "adam",
+  "domain": "optimization",
+  "title": "Adam & AdamW",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 14,
+  "summary": "Moments adaptatifs, correction de biais, et pourquoi découpler le weight decay.",
+  "sheet": {
+    "intuition_md": "Avec SGD, tous les paramètres partagent le même learning rate. Or certains reçoivent des gradients énormes, d’autres minuscules (par exemple les embeddings de mots rares). Un pas unique est alors trop grand pour les uns et trop petit pour les autres.\n\n**Adam** (*Adaptive Moment Estimation*) donne à chaque paramètre **son propre pas** :\n- il garde une moyenne mobile du gradient, $m$ (le **momentum**, la direction) ;\n- et une moyenne mobile du gradient au carré, $v$ (l’**échelle** typique du gradient) ;\n- il avance de $m / \\sqrt{v}$ : un pas normalisé, de l’ordre de $\\eta$ quelle que soit l’échelle brute du gradient.\n\nLes deux moyennes partent de zéro, donc elles sont biaisées vers 0 au début : Adam applique une **correction de biais**.\n\n**AdamW** corrige un défaut subtil. Ajouter une pénalité L2 dans la perte fait passer son gradient $\\lambda\\theta$ par la normalisation $1/\\sqrt{v}$ : les poids à fort gradient sont alors moins régularisés que les autres. AdamW applique le **weight decay directement sur les poids**, en dehors de la normalisation. C’est l’optimiseur par défaut pour entraîner les Transformers et les LLM, typiquement avec $\\beta_1 = 0{,}9$, $\\beta_2 = 0{,}95$ et un weight decay de 0,1.\n\nLe prix : Adam stocke **deux tenseurs de la taille du modèle** en plus des poids, ce qui pèse lourd pour les grands modèles.",
+    "formalism_md": "Avec $g_t = \\nabla_\\theta \\mathcal{L}(\\theta_{t-1})$ :\n$$m_t = \\beta_1 m_{t-1} + (1 - \\beta_1)\\, g_t, \\qquad v_t = \\beta_2 v_{t-1} + (1 - \\beta_2)\\, g_t^2$$\n**Correction de biais :**\n$$\\hat{m}_t = \\frac{m_t}{1 - \\beta_1^t}, \\qquad \\hat{v}_t = \\frac{v_t}{1 - \\beta_2^t}$$\n**Mise à jour Adam :**\n$$\\theta_t = \\theta_{t-1} - \\eta\\, \\frac{\\hat{m}_t}{\\sqrt{\\hat{v}_t} + \\epsilon}$$\n\n**Adam + L2** : on remplace $g_t$ par $g_t + \\lambda\\theta_{t-1}$, et la pénalité est divisée par $\\sqrt{\\hat{v}_t}$.\n\n**AdamW** : la pénalité est appliquée à part :\n$$\\theta_t = \\theta_{t-1} - \\eta\\left(\\frac{\\hat{m}_t}{\\sqrt{\\hat{v}_t} + \\epsilon} + \\lambda\\, \\theta_{t-1}\\right)$$\n\n**Mémoire.** Pour $P$ paramètres, $m$ et $v$ ajoutent $2P$ valeurs, en général en FP32 : 8 octets par paramètre, soit 56 Go pour un modèle de 7 milliards de paramètres, avant même les poids et les gradients.",
+    "example_md": "Pourquoi la correction de biais compte, au premier pas ($t = 1$), avec $g_1 = 0{,}5$, $\\beta_1 = 0{,}9$, $\\beta_2 = 0{,}999$ :\n\n```text\nm1 = 0,1 · 0,5 = 0,05         v1 = 0,001 · 0,25 = 0,00025\nm̂1 = 0,05 / 0,1 = 0,5         v̂1 = 0,00025 / 0,001 = 0,25\npas = η · 0,5 / √0,25 = η\n\nSans correction : η · 0,05 / √0,00025 ≈ 3,2 η\n```\n\nSans correction, le premier pas serait plus de 3 fois trop grand.\n\nConfiguration typique pour un LLM :\n\n```python\ndecay, no_decay = [], []\nfor name, p in model.named_parameters():\n    (no_decay if p.ndim < 2 else decay).append(p)   # biais, normes : pas de decay\nopt = torch.optim.AdamW(\n    [{\"params\": decay, \"weight_decay\": 0.1},\n     {\"params\": no_decay, \"weight_decay\": 0.0}],\n    lr=3e-4, betas=(0.9, 0.95), eps=1e-8,\n)\n```",
+    "pitfalls": [
+      "Utiliser `torch.optim.Adam(weight_decay=...)` en croyant faire du weight decay découplé : c’est une pénalité L2 ; il faut `AdamW`.",
+      "Appliquer le weight decay aux biais et aux paramètres de normalisation : c’est généralement à éviter.",
+      "Garder $\\beta_2 = 0{,}999$ pour un grand Transformer : une valeur plus basse (0,95) réagit plus vite aux pics de gradient et stabilise l’entraînement.",
+      "Croire qu’Adam dispense de régler le learning rate : il reste l’hyperparamètre le plus important, avec son warmup.",
+      "Oublier le coût mémoire : les états d’Adam pèsent deux fois les poids en FP32, d’où ZeRO ou des optimiseurs plus économes."
+    ],
+    "connections": [
+      { "id": "sgd-momentum", "why": "Le premier moment d’Adam est un momentum." },
+      { "id": "lr-schedules", "why": "Adam s’utilise avec warmup et décroissance du learning rate." },
+      { "id": "regularization", "why": "AdamW rétablit un vrai weight decay avec un optimiseur adaptatif." },
+      { "id": "distributed-training", "why": "ZeRO répartit les états d’Adam entre GPU pour économiser la mémoire." },
+      { "id": "mixed-precision", "why": "Les états d’Adam sont gardés en FP32 même en entraînement BF16." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1412.6980",
+        "title": "Adam: A Method for Stochastic Optimization",
+        "year": 2014,
+        "why": "Introduit Adam : moments adaptatifs et correction de biais."
+      },
+      {
+        "arxiv_id": "1711.05101",
+        "title": "Decoupled Weight Decay Regularization",
+        "year": 2017,
+        "why": "Montre que la pénalité L2 n’équivaut pas au weight decay avec Adam, et propose AdamW."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que stocke Adam pour chaque paramètre ?", "back_md": "Une moyenne mobile du gradient $m$ et du gradient au carré $v$." },
+    { "front_md": "Mise à jour d’Adam ?", "back_md": "$\\theta \\leftarrow \\theta - \\eta\\, \\hat{m} / (\\sqrt{\\hat{v}} + \\epsilon)$." },
+    { "front_md": "Pourquoi une correction de biais ?", "back_md": "$m$ et $v$ partent de zéro et sont sous-estimés au début ; on divise par $1 - \\beta^t$." },
+    { "front_md": "Différence entre Adam + L2 et AdamW ?", "back_md": "Avec L2, la pénalité passe par la normalisation $1/\\sqrt{v}$ ; AdamW l’applique directement aux poids." },
+    { "front_md": "Valeurs typiques des $\\beta$ pour un LLM ?", "back_md": "$\\beta_1 = 0{,}9$, $\\beta_2 = 0{,}95$." },
+    { "front_md": "Coût mémoire des états d’Adam en FP32 ?", "back_md": "8 octets par paramètre (deux tenseurs), soit 56 Go pour 7 milliards de paramètres." },
+    { "front_md": "Quels paramètres exclut-on généralement du weight decay ?", "back_md": "Les biais et les paramètres de normalisation (les tenseurs de dimension < 2)." },
+    { "front_md": "Pourquoi Adam aide-t-il pour les embeddings rares ?", "back_md": "Leurs gradients sont rares et petits ; la normalisation par $\\sqrt{v}$ leur donne quand même des pas de taille raisonnable." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que fait le terme $\\sqrt{\\hat{v}_t}$ dans la mise à jour d’Adam ?",
+      "choices": [
+        "Il normalise le pas par l’échelle typique du gradient de chaque paramètre",
+        "Il ajoute du momentum",
+        "Il corrige le biais d’initialisation",
+        "Il applique le weight decay"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\hat{v}$ estime le second moment du gradient ; diviser par sa racine rend le pas indépendant de l’échelle brute du gradient. Le momentum vient de $\\hat{m}$, la correction de biais des facteurs $1 - \\beta^t$."
+    },
+    {
+      "question_md": "Pourquoi `Adam(weight_decay=0.1)` n’équivaut-il pas à `AdamW(weight_decay=0.1)` ?",
+      "choices": [
+        "Adam ignore ce paramètre",
+        "La pénalité L2 d’Adam passe par la normalisation $1/\\sqrt{v}$, donc les poids à fort gradient sont moins régularisés",
+        "AdamW n’utilise pas de second moment",
+        "Ils sont équivalents"
+      ],
+      "answer": 1,
+      "explanation_md": "Dans `Adam`, le terme $\\lambda\\theta$ est ajouté au gradient puis normalisé avec lui. AdamW applique $\\lambda\\theta$ séparément, de façon uniforme sur tous les poids."
+    },
+    {
+      "question_md": "Au premier pas, que se passerait-il sans correction de biais (avec $\\beta_1 = 0{,}9$, $\\beta_2 = 0{,}999$) ?",
+      "choices": [
+        "Le pas serait nul",
+        "Le pas serait identique",
+        "Le pas serait environ 3 fois trop grand",
+        "L’optimiseur divergerait forcément"
+      ],
+      "answer": 2,
+      "explanation_md": "$m_1 = 0{,}1\\,g$ et $\\sqrt{v_1} = \\sqrt{0{,}001}\\,|g| \\approx 0{,}032\\,|g|$ : le rapport vaut environ $3{,}2$ au lieu de 1."
+    },
+    {
+      "question_md": "Combien de mémoire les seuls états d’Adam (FP32) occupent-ils pour un modèle de 1 milliard de paramètres ?",
+      "choices": [
+        "1 Go",
+        "2 Go",
+        "4 Go",
+        "8 Go"
+      ],
+      "answer": 3,
+      "explanation_md": "Deux tenseurs de $10^9$ valeurs FP32 : $2 \\times 4$ octets $\\times 10^9 = 8$ Go, en plus des poids, des gradients et des activations."
+    },
+    {
+      "question_md": "Pour entraîner un grand Transformer, pourquoi choisit-on souvent $\\beta_2 = 0{,}95$ plutôt que 0,999 ?",
+      "choices": [
+        "Pour réduire la mémoire",
+        "Pour que $v$ s’adapte plus vite aux changements d’échelle des gradients, ce qui stabilise l’entraînement",
+        "Pour supprimer la correction de biais",
+        "Pour augmenter le momentum"
+      ],
+      "answer": 1,
+      "explanation_md": "Avec 0,999, $v$ moyenne sur environ 1 000 pas et réagit lentement : un pic soudain de gradient produit alors un pas énorme. Avec 0,95 (environ 20 pas), l’estimation suit mieux. La mémoire ne change pas."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le fonctionnement d’Adam et le rôle de chacun de ses termes.",
+      "rubric": [
+        "Premier moment $m$ : moyenne mobile du gradient, joue le rôle de momentum",
+        "Second moment $v$ : moyenne mobile du gradient au carré, échelle par paramètre",
+        "Pas normalisé $\\hat{m}/\\sqrt{\\hat{v}}$ : adaptatif par paramètre",
+        "Correction de biais due à l’initialisation à zéro",
+        "$\\epsilon$ pour la stabilité numérique"
+      ],
+      "model_answer_md": "Adam maintient pour chaque paramètre deux moyennes mobiles exponentielles. La première, $m$, moyenne le gradient : elle donne une direction lissée, comme un momentum. La seconde, $v$, moyenne le gradient au carré : elle mesure l’échelle typique du gradient de ce paramètre. Le pas est proportionnel à $m/\\sqrt{v}$, donc normalisé : un paramètre qui reçoit de gros gradients fait des pas de taille similaire à un paramètre qui en reçoit de petits, ce qui fournit un learning rate adaptatif par paramètre. Comme $m$ et $v$ sont initialisés à zéro, ils sont sous-estimés pendant les premiers pas ; on divise par $1 - \\beta^t$ pour corriger ce biais. Enfin, $\\epsilon$ évite une division par zéro quand $v$ est très petit."
+    },
+    {
+      "question_md": "Pourquoi AdamW est-il préféré à Adam avec pénalité L2 pour entraîner les Transformers ?",
+      "rubric": [
+        "Avec SGD, L2 et weight decay sont équivalents ; pas avec Adam",
+        "Adam + L2 : la pénalité est normalisée par $\\sqrt{v}$, donc régularise peu les poids à fort gradient",
+        "AdamW applique le decay directement sur les poids, uniformément",
+        "Résultat : meilleure généralisation et hyperparamètres plus découplés (lr et decay)"
+      ],
+      "model_answer_md": "Avec SGD, ajouter $\\tfrac{\\lambda}{2}\\|\\theta\\|^2$ à la perte revient exactement à rétrécir les poids à chaque pas. Avec Adam, ce n’est plus vrai : le gradient de la pénalité est additionné au gradient de la perte puis divisé par $\\sqrt{v}$. Les poids qui reçoivent de gros gradients ont un grand $v$ et sont donc très peu régularisés, alors que ce sont souvent ceux qu’on voudrait contraindre. AdamW sépare les deux : le pas adaptatif ne concerne que la perte, et le decay est appliqué directement à tous les poids dans la même proportion. On obtient une meilleure généralisation, et le weight decay optimal dépend moins du learning rate, ce qui simplifie le réglage."
+    }
+  ]
+}

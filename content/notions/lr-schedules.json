@@ -1,0 +1,137 @@
+{
+  "id": "lr-schedules",
+  "domain": "optimization",
+  "title": "Learning rate — warmup, cosine, WSD",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 12,
+  "summary": "Le réglage le plus important de l’entraînement, et comment le faire évoluer.",
+  "sheet": {
+    "intuition_md": "Le **learning rate** fixe la taille des pas. Trop grand, l’entraînement diverge ; trop petit, il stagne. Et la bonne valeur n’est pas la même au début et à la fin :\n- **au début**, les poids sont aléatoires, les gradients grands et désordonnés, et les statistiques d’Adam ne sont pas encore estimées : un grand pas peut tout faire exploser ;\n- **au milieu**, un grand pas explore vite le paysage ;\n- **à la fin**, il faut de petits pas pour descendre au fond du bassin au lieu de rebondir sur ses parois.\n\nD’où un **planning** (*schedule*) en trois temps :\n- **warmup** : montée linéaire depuis 0 pendant quelques centaines ou milliers de pas ;\n- **plateau ou décroissance** ;\n- **fin** à un learning rate faible.\n\nLes plannings courants :\n- **cosinus** : décroissance douce du maximum jusqu’à environ 10 % de celui-ci, sur une durée fixée à l’avance ; c’était le standard des LLM ;\n- **WSD** (*warmup-stable-decay*) : learning rate constant la plupart du temps, puis une décroissance courte (10 à 20 % des pas). Avantage : on peut reprendre depuis la phase stable pour prolonger l’entraînement, ou lancer plusieurs décroissances depuis le même point, sans connaître la durée totale à l’avance.\n\nObservation frappante : la perte baisse brutalement pendant la phase de décroissance. Une grande partie du gain « caché » pendant le plateau ne se voit qu’en réduisant le pas.",
+    "formalism_md": "Avec $\\eta_{\\max}$, $T_w$ pas de warmup et $T$ pas au total :\n\n**Warmup linéaire :** $\\eta_t = \\eta_{\\max}\\, \\dfrac{t}{T_w}$ pour $t \\le T_w$.\n\n**Cosinus** (après le warmup), jusqu’à $\\eta_{\\min}$ :\n$$\\eta_t = \\eta_{\\min} + \\frac{1}{2}(\\eta_{\\max} - \\eta_{\\min})\\left(1 + \\cos\\left(\\pi\\, \\frac{t - T_w}{T - T_w}\\right)\\right)$$\n\n**WSD :** $\\eta_t = \\eta_{\\max}$ pendant la phase stable, puis décroissance (linéaire, cosinus ou en $1 - \\sqrt{\\cdot}$) vers $\\eta_{\\min}$ sur les derniers $T_d$ pas.\n\n**SGDR** (redémarrages à chaud) : des cycles de cosinus successifs, avec retour à $\\eta_{\\max}$ au début de chaque cycle.\n\n**Mise à l’échelle linéaire** (Goyal et al.) : si la taille de batch est multipliée par $k$, multiplier $\\eta$ par $k$, avec un warmup progressif. Elle cesse de fonctionner au-delà d’une taille de batch critique.",
+    "example_md": "Planning cosinus avec warmup en PyTorch :\n\n```python\nimport math\n\ndef lr_at(step, max_lr=3e-4, min_lr=3e-5, warmup=2000, total=100_000):\n    if step < warmup:\n        return max_lr * step / warmup\n    progress = (step - warmup) / (total - warmup)\n    return min_lr + 0.5 * (max_lr - min_lr) * (1 + math.cos(math.pi * progress))\n\nsched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: lr_at(s) / 3e-4)\n```\n\n```text\nPas        0     2 000    51 000    100 000\ncosinus    0     3e-4     1,65e-4   3e-5\nWSD        0     3e-4     3e-4      3e-5   (décroissance sur les 15 000 derniers pas)\n```\n\nAvec WSD, un point de reprise pris au pas 51 000 peut être prolongé jusqu’à 200 000 pas sans recommencer : il suffit de repousser la décroissance.",
+    "pitfalls": [
+      "Supprimer le warmup avec Adam sur un Transformer : les premiers pas, avec des estimations de moments instables, peuvent faire diverger l’entraînement.",
+      "Régler le learning rate sur un petit modèle et le reporter tel quel sur un grand : le learning rate optimal baisse généralement quand la largeur augmente.",
+      "Comparer deux runs au milieu d’un planning cosinus de durées différentes : la perte dépend fortement de la position dans le planning.",
+      "Prolonger un entraînement cosinus déjà terminé en remontant le learning rate : cela provoque souvent un pic de perte ; WSD évite ce problème.",
+      "Croire qu’un petit learning rate est toujours plus sûr : il peut bloquer l’optimiseur sur un plateau et mener à un moins bon résultat final."
+    ],
+    "connections": [
+      { "id": "adam", "why": "Le warmup est surtout nécessaire avec les optimiseurs adaptatifs." },
+      { "id": "sgd-momentum", "why": "Le learning rate et la taille du batch règlent ensemble le bruit de SGD." },
+      { "id": "normalization", "why": "Les Transformers post-norm dépendent fortement du warmup." },
+      { "id": "scaling-laws", "why": "Les lois d’échelle supposent un planning bien réglé à chaque taille de modèle." },
+      { "id": "distributed-training", "why": "Les très grands batchs exigent la mise à l’échelle du learning rate et un warmup." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1608.03983",
+        "title": "SGDR: Stochastic Gradient Descent with Warm Restarts",
+        "year": 2016,
+        "why": "Introduit le planning cosinus avec redémarrages."
+      },
+      {
+        "arxiv_id": "1706.02677",
+        "title": "Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour",
+        "year": 2017,
+        "why": "Mise à l’échelle linéaire du learning rate avec la taille de batch, et warmup progressif."
+      },
+      {
+        "arxiv_id": "2404.06395",
+        "title": "MiniCPM: Unveiling the Potential of Small Language Models with Scalable Training Strategies",
+        "year": 2024,
+        "why": "Popularise le planning WSD pour l’entraînement des LLM."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi un warmup au début de l’entraînement ?", "back_md": "Gradients désordonnés et moments d’Adam mal estimés au départ : de grands pas feraient diverger." },
+    { "front_md": "Formule du planning cosinus ?", "back_md": "$\\eta_{\\min} + \\tfrac{1}{2}(\\eta_{\\max} - \\eta_{\\min})(1 + \\cos(\\pi\\,p))$, avec $p$ la progression de 0 à 1." },
+    { "front_md": "Que signifie WSD ?", "back_md": "Warmup-Stable-Decay : montée, plateau constant, puis décroissance courte à la fin." },
+    { "front_md": "Avantage principal de WSD sur le cosinus ?", "back_md": "Pas besoin de fixer la durée à l’avance : on peut prolonger depuis la phase stable." },
+    { "front_md": "Que se passe-t-il pendant la phase de décroissance ?", "back_md": "La perte baisse nettement : l’optimiseur descend au fond du bassin." },
+    { "front_md": "Règle de mise à l’échelle linéaire ?", "back_md": "Batch multiplié par $k$ : learning rate multiplié par $k$, avec warmup ; valable jusqu’à une taille de batch critique." },
+    { "front_md": "Qu’est-ce que SGDR ?", "back_md": "Des cycles de cosinus successifs, avec retour au learning rate maximal au début de chaque cycle." },
+    { "front_md": "Comment le learning rate optimal évolue-t-il avec la largeur du modèle ?", "back_md": "Il diminue généralement quand le modèle s’élargit (sauf avec une paramétrisation adaptée comme μP)." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un Transformer entraîné avec Adam sans warmup diverge dès les premiers pas. Pourquoi le warmup aide-t-il ?",
+      "choices": [
+        "Il augmente la taille du batch",
+        "Il évite de grands pas tant que les gradients et les moments d’Adam sont mal estimés",
+        "Il remplace la normalisation",
+        "Il réduit le nombre de paramètres"
+      ],
+      "answer": 1,
+      "explanation_md": "Au début, les estimations de second moment reposent sur très peu de pas, et les gradients sont grands et désordonnés : de petits pas laissent le temps à ces statistiques de se stabiliser."
+    },
+    {
+      "question_md": "Pour un planning cosinus de $\\eta_{\\max} = 3 \\cdot 10^{-4}$ à $\\eta_{\\min} = 0$, quelle est la valeur à mi-parcours de la décroissance ?",
+      "choices": [
+        "$3 \\cdot 10^{-4}$",
+        "$0$",
+        "$1{,}5 \\cdot 10^{-4}$",
+        "$7{,}5 \\cdot 10^{-5}$"
+      ],
+      "answer": 2,
+      "explanation_md": "À $p = 0{,}5$, $\\cos(\\pi/2) = 0$, donc $\\eta = \\tfrac{1}{2}\\eta_{\\max}$."
+    },
+    {
+      "question_md": "Tu ne sais pas encore combien de temps tu entraîneras ton modèle. Quel planning est le plus pratique ?",
+      "choices": [
+        "WSD",
+        "Cosinus sur une durée fixée",
+        "Learning rate constant sans décroissance",
+        "Décroissance exponentielle très rapide"
+      ],
+      "answer": 0,
+      "explanation_md": "WSD garde un learning rate constant : tout point de la phase stable peut servir à lancer une décroissance courte, ou être prolongé. Sans décroissance finale, on renonce au gain de la phase de décroissance."
+    },
+    {
+      "question_md": "On multiplie la taille du batch par 4. Que recommande la règle de Goyal et al. ?",
+      "choices": [
+        "Diviser le learning rate par 4",
+        "Garder le même learning rate",
+        "Multiplier le learning rate par 2",
+        "Multiplier le learning rate par 4, avec un warmup"
+      ],
+      "answer": 3,
+      "explanation_md": "C’est la mise à l’échelle linéaire. La racine carrée est parfois utilisée avec Adam, mais la règle de Goyal et al., établie pour SGD, est linéaire."
+    },
+    {
+      "question_md": "Deux runs identiques à part leur durée totale (cosinus sur 50k et 100k pas) sont comparés au pas 40 000. Pourquoi est-ce trompeur ?",
+      "choices": [
+        "Leur learning rate à ce pas est très différent, ce qui change fortement la perte",
+        "Les deux ont exactement la même perte",
+        "Le run long a forcément une perte plus faible",
+        "Le pas 40 000 est encore dans le warmup"
+      ],
+      "answer": 0,
+      "explanation_md": "Le premier run est presque en fin de décroissance (petit learning rate, perte basse), le second encore près du maximum. Il faut comparer des runs à la fin de leur planning."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Justifie les trois phases d’un planning de learning rate typique (warmup, phase principale, fin).",
+      "rubric": [
+        "Warmup : stabilité face aux gradients initiaux et aux statistiques d’Adam non estimées",
+        "Phase principale à grand learning rate : progression rapide et exploration",
+        "Fin à petit learning rate : convergence au fond du bassin, forte baisse de la perte",
+        "Mention du cosinus ou de WSD comme mise en œuvre"
+      ],
+      "model_answer_md": "Au début, les poids sont aléatoires et les gradients grands et mal orientés ; avec Adam, les moments ne sont estimés que sur quelques pas. Un grand learning rate immédiat peut faire diverger : on monte donc progressivement, c’est le warmup. Vient ensuite une phase à learning rate élevé, qui fait progresser rapidement et explore le paysage, en évitant les plateaux. À la fin, un grand pas fait rebondir l’optimiseur sur les parois du bassin ; en réduisant le learning rate, on descend au fond et la perte chute nettement. Le cosinus enchaîne les deux dernières phases de façon continue sur une durée fixée, tandis que WSD garde un plateau constant et concentre la décroissance sur la fin."
+    },
+    {
+      "question_md": "Pourquoi le planning WSD est-il devenu populaire pour entraîner des LLM ?",
+      "rubric": [
+        "Le cosinus impose de fixer la durée totale à l’avance",
+        "WSD : plateau constant, décroissance courte à la fin",
+        "On peut reprendre ou prolonger depuis la phase stable, et lancer plusieurs décroissances",
+        "Pratique pour les études d’échelle et l’entraînement continu ; performance finale comparable au cosinus"
+      ],
+      "model_answer_md": "Avec un planning cosinus, la forme de la courbe dépend de la durée totale : il faut la fixer avant de commencer, et prolonger un entraînement terminé oblige à remonter le learning rate, ce qui crée des pics de perte. WSD garde un learning rate constant pendant la plus grande partie de l’entraînement et ne décroît que sur les derniers 10 à 20 % des pas, pour une qualité finale comparable. N’importe quel point de la phase stable peut donc être prolongé avec de nouvelles données, ou servir à lancer une décroissance courte pour évaluer le modèle. C’est très pratique pour les études d’échelle, où l’on veut des modèles à plusieurs budgets de calcul sans tout réentraîner, et pour le pré-entraînement continu."
+    }
+  ]
+}

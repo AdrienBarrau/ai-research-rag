@@ -1,0 +1,144 @@
+{
+  "id": "distributed-training",
+  "domain": "optimization",
+  "title": "Entraînement distribué",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 16,
+  "summary": "Parallélisme de données, ZeRO/FSDP, parallélisme tensoriel et pipeline.",
+  "sheet": {
+    "intuition_md": "Un modèle de 70 milliards de paramètres entraîné avec Adam en précision mixte demande environ **16 octets par paramètre** (poids, gradients, copie FP32 et deux moments), soit plus de 1 To, sans compter les activations. Un GPU a 80 Go. Il faut donc répartir le travail, et il y a plusieurs façons de couper le gâteau :\n\n- **Parallélisme de données** (DP) : chaque GPU a une copie complète du modèle et traite une partie du batch ; on moyenne les gradients (*all-reduce*). Simple et efficace, mais le modèle doit tenir sur un GPU.\n- **ZeRO / FSDP** : comme le DP, mais on **partitionne** les états de l’optimiseur, les gradients, puis les poids eux-mêmes entre les GPU. Chacun ne garde que sa part et récupère les poids d’une couche juste avant de l’utiliser (*all-gather*).\n- **Parallélisme tensoriel** (TP, Megatron) : on coupe **chaque matrice** entre plusieurs GPU, qui calculent chacun une partie du produit. Très gourmand en communications, donc réservé aux GPU d’un même nœud, reliés par NVLink.\n- **Parallélisme de pipeline** (PP) : on répartit les **couches** entre GPU ; le batch est découpé en micro-batchs qui avancent comme sur une chaîne de montage, avec des « bulles » d’inactivité au début et à la fin.\n\nLes très grands entraînements combinent tout : c’est le **parallélisme 3D** (TP dans le nœud, PP entre nœuds, DP/FSDP par-dessus), auquel s’ajoutent le parallélisme de séquence pour les longs contextes et le parallélisme d’experts pour les MoE.",
+    "formalism_md": "**Mémoire par paramètre** (Adam, précision mixte) : poids 16 bits (2 octets) + gradients 16 bits (2) + copie FP32 (4) + $m$ et $v$ en FP32 (8) = **16 octets**.\n\n**ZeRO** sur $N_d$ GPU, pour $\\Psi$ paramètres :\n- étape 1 (états de l’optimiseur partitionnés) : $4\\Psi + 12\\Psi / N_d$ ;\n- étape 2 (+ gradients) : $2\\Psi + 14\\Psi / N_d$ ;\n- étape 3 (+ poids, équivalent de FSDP) : $16\\Psi / N_d$.\n\n**Communication.** Un all-reduce envoie environ $2\\Psi$ valeurs par GPU (reduce-scatter puis all-gather). ZeRO-3 ajoute un all-gather des poids en passe avant et en passe arrière : environ 1,5 fois le volume du DP.\n\n**Parallélisme tensoriel d’un MLP** (Megatron) : $Y = \\mathrm{GeLU}(X A)\\, B$. On coupe $A$ par **colonnes** $[A_1, A_2]$ : chaque GPU calcule $\\mathrm{GeLU}(X A_i)$ sans communication. On coupe $B$ par **lignes** : chaque GPU calcule $\\mathrm{GeLU}(X A_i) B_i$, puis un seul all-reduce somme les résultats.\n\n**Bulle de pipeline** avec $p$ étages et $m$ micro-batchs (planning GPipe) : fraction de temps perdue\n$$\\frac{p - 1}{m + p - 1}$$\nd’où l’intérêt de nombreux micro-batchs.",
+    "example_md": "Combien de GPU de 80 Go faut-il, au minimum, pour les seuls états d’entraînement d’un modèle de 7 milliards de paramètres ?\n\n```text\nDP simple : 16 × 7e9 = 112 Go par GPU        → ne tient pas\nZeRO-1 (8 GPU) : 4Ψ + 12Ψ/8 = 28 + 10,5     = 38,5 Go  ✓\nZeRO-3 (8 GPU) : 16Ψ/8 = 14 Go par GPU             ✓  (plus de place pour les activations)\n```\n\nFSDP en PyTorch, en quelques lignes :\n\n```python\nfrom torch.distributed.fsdp import fully_shard   # FSDP2\nfor block in model.layers:\n    fully_shard(block)        # chaque bloc est partitionné entre les GPU\nfully_shard(model)\n# lancement : torchrun --nproc_per_node=8 train.py\n```\n\nBulle de pipeline avec $p = 4$ étages : $m = 4$ micro-batchs perdent $3/7 \\approx 43\\,\\%$ du temps, $m = 32$ seulement $3/35 \\approx 9\\,\\%$.",
+    "pitfalls": [
+      "Placer le parallélisme tensoriel entre plusieurs nœuds : ses communications à chaque couche exigent la bande passante de NVLink.",
+      "Oublier les activations dans le calcul mémoire : elles dépassent souvent les états du modèle ; le gradient checkpointing les réduit au prix d’un recalcul.",
+      "Croire que ZeRO-3 est gratuit : il augmente le volume de communication d’environ 50 % par rapport au DP.",
+      "Utiliser trop peu de micro-batchs en pipeline : la bulle d’inactivité gaspille une grande partie du calcul.",
+      "Changer le nombre de GPU sans ajuster la taille de batch globale ou le learning rate : la dynamique d’optimisation change."
+    ],
+    "connections": [
+      { "id": "adam", "why": "Les états d’Adam représentent la plus grosse part de la mémoire, d’où ZeRO." },
+      { "id": "mixed-precision", "why": "La précision mixte fixe le budget de 16 octets par paramètre." },
+      { "id": "lr-schedules", "why": "Les grands batchs du parallélisme de données imposent mise à l’échelle et warmup." },
+      { "id": "mixture-of-experts", "why": "Les MoE ajoutent le parallélisme d’experts, avec des échanges all-to-all." },
+      { "id": "transformer-architecture", "why": "Megatron coupe l’attention et le MLP du Transformer entre GPU." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1910.02054",
+        "title": "ZeRO: Memory Optimizations Toward Training Trillion Parameter Models",
+        "year": 2019,
+        "why": "Partitionne états de l’optimiseur, gradients et poids entre les GPU du parallélisme de données."
+      },
+      {
+        "arxiv_id": "1909.08053",
+        "title": "Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism",
+        "year": 2019,
+        "why": "Parallélisme tensoriel intra-couche pour l’attention et le MLP."
+      },
+      {
+        "arxiv_id": "1811.06965",
+        "title": "GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism",
+        "year": 2018,
+        "why": "Parallélisme de pipeline avec micro-batchs."
+      },
+      {
+        "arxiv_id": "2304.11277",
+        "title": "PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel",
+        "year": 2023,
+        "why": "L’implémentation de référence de ZeRO-3 dans PyTorch."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Mémoire par paramètre pour Adam en précision mixte ?", "back_md": "16 octets : poids (2), gradients (2), copie FP32 (4), moments $m$ et $v$ (8)." },
+    { "front_md": "Principe du parallélisme de données ?", "back_md": "Chaque GPU a le modèle complet, traite une partie du batch, puis on moyenne les gradients par all-reduce." },
+    { "front_md": "Que partitionnent les trois étapes de ZeRO ?", "back_md": "1 : états de l’optimiseur ; 2 : + gradients ; 3 : + poids (équivalent à FSDP)." },
+    { "front_md": "Principe du parallélisme tensoriel ?", "back_md": "Chaque matrice est coupée entre plusieurs GPU, qui calculent chacun une partie du produit." },
+    { "front_md": "Comment Megatron coupe-t-il le MLP ?", "back_md": "Première matrice par colonnes, seconde par lignes : un seul all-reduce par MLP." },
+    { "front_md": "Principe du parallélisme de pipeline ?", "back_md": "Les couches sont réparties entre GPU, et des micro-batchs avancent comme sur une chaîne de montage." },
+    { "front_md": "Fraction de bulle d’un pipeline GPipe ?", "back_md": "$(p - 1)/(m + p - 1)$, pour $p$ étages et $m$ micro-batchs." },
+    { "front_md": "Pourquoi garder le parallélisme tensoriel dans un nœud ?", "back_md": "Il communique à chaque couche : il faut la bande passante de NVLink." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un modèle de 13 milliards de paramètres doit être entraîné avec Adam en précision mixte. Pourquoi le parallélisme de données simple échoue-t-il sur des GPU de 80 Go ?",
+      "choices": [
+        "Parce que les états d’entraînement occupent environ 208 Go par GPU",
+        "Parce que le DP ne supporte pas Adam",
+        "Parce que les gradients ne peuvent pas être moyennés",
+        "Parce qu’il faut au moins 1 000 GPU"
+      ],
+      "answer": 0,
+      "explanation_md": "$16 \\times 13 \\cdot 10^9 = 208$ Go : le DP copie tout sur chaque GPU. ZeRO ou FSDP partitionnent ces états."
+    },
+    {
+      "question_md": "Avec ZeRO-3 sur 16 GPU, combien de mémoire les états d’un modèle de 8 milliards de paramètres occupent-ils par GPU ?",
+      "choices": [
+        "128 Go",
+        "32 Go",
+        "8 Go",
+        "16 Go"
+      ],
+      "answer": 2,
+      "explanation_md": "$16\\Psi / N_d = 16 \\times 8 \\cdot 10^9 / 16 = 8$ Go, hors activations."
+    },
+    {
+      "question_md": "Quelle stratégie de parallélisme a le plus besoin d’une interconnexion très rapide (NVLink) ?",
+      "choices": [
+        "Le parallélisme de données",
+        "Le parallélisme de pipeline",
+        "ZeRO-1",
+        "Le parallélisme tensoriel"
+      ],
+      "answer": 3,
+      "explanation_md": "Le parallélisme tensoriel communique au milieu de chaque couche, en passe avant comme en passe arrière. Le pipeline n’échange que des activations entre étages, et le DP ne communique qu’une fois par pas."
+    },
+    {
+      "question_md": "Un pipeline de 8 étages traite 8 micro-batchs. Quelle fraction du temps est perdue en bulle ?",
+      "choices": [
+        "$1/8$",
+        "$7/15 \\approx 47\\,\\%$",
+        "0",
+        "$1/2$ exactement"
+      ],
+      "answer": 1,
+      "explanation_md": "$(p - 1)/(m + p - 1) = 7/15$. Il faut beaucoup plus de micro-batchs que d’étages pour amortir la bulle."
+    },
+    {
+      "question_md": "Pourquoi Megatron coupe-t-il la première matrice du MLP par colonnes et la seconde par lignes ?",
+      "choices": [
+        "Pour que la GeLU s’applique localement sur chaque GPU et qu’un seul all-reduce suffise à la fin",
+        "Pour réduire le nombre de paramètres",
+        "Parce que les GPU ne savent multiplier que par colonnes",
+        "Pour éviter d’utiliser la GeLU"
+      ],
+      "answer": 0,
+      "explanation_md": "Couper $A$ par colonnes donne des sorties disjointes sur lesquelles la non-linéarité s’applique sans communication ; couper $B$ par lignes produit des sommes partielles qu’un all-reduce combine."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment ZeRO réduit la mémoire du parallélisme de données, et ce que cela coûte.",
+      "rubric": [
+        "Le DP réplique poids, gradients et états de l’optimiseur sur chaque GPU (16 octets par paramètre)",
+        "ZeRO partitionne progressivement états de l’optimiseur, gradients puis poids",
+        "Chaque GPU récupère les poids d’une couche (all-gather) juste avant de l’utiliser, puis les libère",
+        "Coût : plus de communications (environ 1,5 fois le DP pour ZeRO-3)"
+      ],
+      "model_answer_md": "En parallélisme de données classique, chaque GPU garde une copie de tout ce qu’il faut pour entraîner : poids, gradients, copie FP32 des poids et moments d’Adam, soit environ 16 octets par paramètre. C’est très redondant. ZeRO partitionne ces états entre les $N_d$ GPU : l’étape 1 répartit les états de l’optimiseur, l’étape 2 aussi les gradients, et l’étape 3 aussi les poids. Avec l’étape 3, la mémoire par GPU tombe à $16\\Psi/N_d$. Pour calculer une couche, chaque GPU rassemble temporairement ses poids complets par all-gather, les utilise, puis les libère ; les gradients sont réduits et répartis par reduce-scatter. Le prix est un volume de communication environ 1,5 fois supérieur au DP, qu’on masque en recouvrant communications et calculs."
+    },
+    {
+      "question_md": "Pourquoi les très grands entraînements combinent-ils parallélisme tensoriel, pipeline et données ?",
+      "rubric": [
+        "Chaque stratégie a ses limites (mémoire, communication, bulle)",
+        "TP : coupe les couches, mais communication intense, donc limité au nœud",
+        "PP : répartit les couches entre nœuds, communication faible, mais bulles",
+        "DP / FSDP : passe à l’échelle sur le reste des GPU",
+        "Le placement suit la topologie du réseau"
+      ],
+      "model_answer_md": "Aucune stratégie ne suffit seule. Le parallélisme tensoriel réduit la mémoire de chaque couche mais communique à chaque couche : il ne fonctionne bien qu’entre GPU d’un même nœud reliés par NVLink, soit typiquement 8 GPU au plus. Le pipeline répartit les couches entre nœuds en n’échangeant que des activations, ce qui supporte un réseau plus lent, mais introduit des bulles d’inactivité qu’il faut amortir avec de nombreux micro-batchs. Le parallélisme de données, éventuellement partitionné avec FSDP, multiplie ensuite le débit sur le reste des GPU avec une communication par pas. On les combine donc en suivant la topologie : TP dans le nœud, PP entre quelques nœuds, DP par-dessus, avec en plus le parallélisme de séquence pour les longs contextes et le parallélisme d’experts pour les MoE."
+    }
+  ]
+}

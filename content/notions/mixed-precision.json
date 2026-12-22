@@ -1,0 +1,131 @@
+{
+  "id": "mixed-precision",
+  "domain": "optimization",
+  "title": "Précision mixte & stabilité numérique",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 13,
+  "summary": "FP16, BF16, FP8 et le loss scaling.",
+  "sheet": {
+    "intuition_md": "Par défaut, un réseau calcule en **FP32** (32 bits par nombre). Passer en 16 bits divise par deux la mémoire des activations et du trafic mémoire, et les **Tensor Cores** des GPU modernes calculent bien plus vite en basse précision. Mais moins de bits, c’est moins de **plage** (les plus grands et plus petits nombres représentables) et moins de **précision** (le nombre de chiffres significatifs).\n\nDeux formats 16 bits font des choix opposés :\n- **FP16** : 5 bits d’exposant, 10 de mantisse. Précis, mais plage étroite : au-delà de 65 504 c’est l’infini, et les très petits gradients deviennent **zéro** (*underflow*) ;\n- **BF16** : 8 bits d’exposant (comme FP32), 7 de mantisse. Même plage que FP32, moins de précision. Les gradients ne disparaissent plus, et c’est devenu le format standard des LLM.\n\nLa **précision mixte** combine le meilleur des deux mondes :\n- les calculs lourds (produits matriciels) en 16 bits ;\n- une **copie maîtresse des poids en FP32**, car une mise à jour minuscule ajoutée à un poids en 16 bits serait arrondie à zéro ;\n- les opérations sensibles (softmax, normalisation, sommes de la perte) en FP32.\n\nAvec FP16, il faut en plus le **loss scaling** : multiplier la perte par un grand facteur avant la rétropropagation, pour remonter les gradients dans la plage représentable, puis diviser avant la mise à jour. Le **FP8** pousse plus loin, avec des facteurs d’échelle par tenseur ou par bloc.",
+    "formalism_md": "Un flottant vaut $(-1)^s \\times 1{,}m \\times 2^{e - \\text{biais}}$.\n\n| Format | Exposant | Mantisse | Max | Epsilon machine |\n|---|---|---|---|---|\n| FP32 | 8 | 23 | $\\approx 3{,}4 \\cdot 10^{38}$ | $\\approx 1{,}2 \\cdot 10^{-7}$ |\n| FP16 | 5 | 10 | 65 504 | $\\approx 9{,}8 \\cdot 10^{-4}$ |\n| BF16 | 8 | 7 | $\\approx 3{,}4 \\cdot 10^{38}$ | $\\approx 7{,}8 \\cdot 10^{-3}$ |\n| FP8 E4M3 | 4 | 3 | 448 | $0{,}125$ |\n| FP8 E5M2 | 5 | 2 | 57 344 | $0{,}25$ |\n\n**Problème de la mise à jour.** Si $|\\eta g| < \\tfrac{1}{2}\\, \\varepsilon\\, |w|$, alors $w + \\eta g$ arrondi vaut $w$. En BF16, une mise à jour relative inférieure à environ 0,4 % est donc perdue : d’où la copie maîtresse FP32.\n\n**Loss scaling.** On rétropropage $S \\cdot \\mathcal{L}$, ce qui donne $S \\cdot g$ ; on vérifie l’absence d’infini ou de NaN, puis on met à jour avec $g = (S g)/S$. En **dynamique**, on double $S$ après $N$ pas sans débordement et on le divise par 2 (en sautant le pas) en cas de débordement.\n\n**FP8.** On utilise E4M3 pour les poids et activations de la passe avant, E5M2 pour les gradients, avec un facteur d’échelle par tenseur (ou par bloc) qui place les valeurs dans la plage utile.",
+    "example_md": "Le problème de la mise à jour perdue, en BF16 :\n\n```python\nimport torch\nw = torch.tensor(1.0, dtype=torch.bfloat16)\nprint(w + 1e-3)   # tensor(1., dtype=torch.bfloat16) → mise à jour perdue\nw32 = torch.tensor(1.0)\nprint(w32 + 1e-3) # tensor(1.0010) → copie maîtresse FP32\n```\n\nEntraînement en précision mixte avec PyTorch :\n\n```python\nscaler = torch.amp.GradScaler()        # utile en FP16, inutile en BF16\nfor x, y in loader:\n    with torch.autocast(\"cuda\", dtype=torch.float16):\n        loss = loss_fn(model(x), y)    # matmuls en FP16, softmax en FP32\n    scaler.scale(loss).backward()      # perte × S\n    scaler.step(opt)                   # divise par S, saute le pas si inf/NaN\n    scaler.update()                    # ajuste S\n    opt.zero_grad()\n```\n\nEn BF16, on garde `autocast` mais on supprime le `GradScaler` : la plage suffit.",
+    "pitfalls": [
+      "Garder les poids uniquement en 16 bits : les petites mises à jour sont arrondies à zéro et l’entraînement stagne.",
+      "Utiliser FP16 sans loss scaling : beaucoup de gradients deviennent nuls par underflow.",
+      "Croire que BF16 est « plus précis » que FP16 : il a la **plage** de FP32 mais **moins** de précision.",
+      "Calculer le softmax ou les grandes sommes en 16 bits : risque de débordement ou de perte de précision ; `autocast` les garde en FP32.",
+      "Ignorer les pics de perte : en basse précision, ils signalent souvent un débordement ; il faut surveiller les infinis et les NaN."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "Le loss scaling protège les petits gradients de la passe arrière." },
+      { "id": "adam", "why": "Les états d’Adam et la copie maîtresse des poids restent en FP32." },
+      { "id": "distributed-training", "why": "La précision mixte réduit la mémoire et les communications entre GPU." },
+      { "id": "quantization", "why": "La quantization descend encore plus bas (8, 4 bits), surtout pour l’inférence." },
+      { "id": "efficient-attention", "why": "FlashAttention calcule en 16 bits mais accumule les statistiques du softmax en FP32." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1710.03740",
+        "title": "Mixed Precision Training",
+        "year": 2017,
+        "why": "Copie maîtresse FP32, loss scaling et accumulation en FP32 : la recette de la précision mixte."
+      },
+      {
+        "arxiv_id": "2209.05433",
+        "title": "FP8 Formats for Deep Learning",
+        "year": 2022,
+        "why": "Définit les formats FP8 E4M3 et E5M2 et montre l’entraînement en FP8."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Répartition des bits de BF16 ?", "back_md": "1 bit de signe, 8 d’exposant, 7 de mantisse : la plage de FP32, avec moins de précision." },
+    { "front_md": "Répartition des bits de FP16 ?", "back_md": "1 bit de signe, 5 d’exposant, 10 de mantisse : plus précis que BF16, mais plage limitée (max 65 504)." },
+    { "front_md": "Pourquoi garder une copie maîtresse des poids en FP32 ?", "back_md": "Une petite mise à jour ajoutée à un poids 16 bits est arrondie à zéro." },
+    { "front_md": "À quoi sert le loss scaling ?", "back_md": "À remonter les petits gradients FP16 dans la plage représentable pour éviter l’underflow." },
+    { "front_md": "Que fait le loss scaling dynamique en cas d’infini ?", "back_md": "Il saute le pas et divise le facteur d’échelle par 2." },
+    { "front_md": "Faut-il un loss scaling en BF16 ?", "back_md": "En général non : BF16 a la même plage que FP32." },
+    { "front_md": "Quels formats FP8 et pour quoi ?", "back_md": "E4M3 (plus précis) pour poids et activations, E5M2 (plus de plage) pour les gradients." },
+    { "front_md": "Quelles opérations garde-t-on en FP32 ?", "back_md": "Softmax, normalisation, réductions et calcul de la perte." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi BF16 a-t-il remplacé FP16 pour l’entraînement des LLM ?",
+      "choices": [
+        "Il est plus précis",
+        "Il a la même plage que FP32, donc pas d’underflow des gradients ni besoin de loss scaling",
+        "Il utilise moins de mémoire",
+        "Il est le seul format supporté par les Tensor Cores"
+      ],
+      "answer": 1,
+      "explanation_md": "BF16 et FP16 utilisent tous deux 16 bits. BF16 sacrifie de la précision (7 bits de mantisse contre 10) pour garder les 8 bits d’exposant de FP32."
+    },
+    {
+      "question_md": "Un poids vaut 1,0 en BF16 et reçoit une mise à jour de $10^{-3}$. Que se passe-t-il sans copie FP32 ?",
+      "choices": [
+        "Le poids vaut 1,001",
+        "Le poids devient NaN",
+        "Le poids vaut 0",
+        "La mise à jour est arrondie et le poids reste à 1,0"
+      ],
+      "answer": 3,
+      "explanation_md": "L’écart entre 1 et le BF16 suivant est d’environ $7{,}8 \\cdot 10^{-3}$ : ajouter $10^{-3}$ ne change rien après arrondi."
+    },
+    {
+      "question_md": "En entraînement FP16 avec loss scaling dynamique, un pas produit des gradients infinis. Que fait le `GradScaler` ?",
+      "choices": [
+        "Il saute la mise à jour et réduit le facteur d’échelle",
+        "Il met à jour quand même",
+        "Il double le facteur d’échelle",
+        "Il convertit le modèle en FP32"
+      ],
+      "answer": 0,
+      "explanation_md": "Un infini signale un débordement dû à un facteur trop grand : on ignore ce pas et on divise le facteur par 2. Il est augmenté après une série de pas sans débordement."
+    },
+    {
+      "question_md": "Quel format FP8 utilise-t-on typiquement pour les gradients ?",
+      "choices": [
+        "E4M3, pour sa précision",
+        "Aucun, les gradients restent en FP32",
+        "E5M2, pour sa plage plus large",
+        "FP4"
+      ],
+      "answer": 2,
+      "explanation_md": "Les gradients varient sur de nombreux ordres de grandeur : la plage (exposant de 5 bits) importe plus que la précision."
+    },
+    {
+      "question_md": "Pourquoi `autocast` garde-t-il le softmax en FP32 ?",
+      "choices": [
+        "Parce que le softmax est trop lent en FP16",
+        "Pour réduire la mémoire",
+        "Parce que les GPU ne savent pas calculer d’exponentielle en FP16",
+        "Parce que l’exponentielle et la somme qui le composent sont sensibles au débordement et aux erreurs d’arrondi"
+      ],
+      "answer": 3,
+      "explanation_md": "$e^x$ dépasse vite 65 504 en FP16 et la somme de nombreux termes perd en précision : ces opérations peu coûteuses restent en FP32 pour la stabilité."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris les trois ingrédients de l’entraînement en précision mixte FP16 et le problème que chacun résout.",
+      "rubric": [
+        "Calculs (matmuls) en FP16 : vitesse et mémoire",
+        "Copie maîtresse FP32 des poids : évite que les petites mises à jour soient arrondies à zéro",
+        "Loss scaling : évite l’underflow des petits gradients",
+        "Opérations sensibles (softmax, normalisation, réductions) en FP32"
+      ],
+      "model_answer_md": "D’abord, les opérations coûteuses, essentiellement les produits matriciels, sont faites en FP16, ce qui accélère le calcul sur les Tensor Cores et réduit la mémoire des activations. Ensuite, on garde une copie maîtresse des poids en FP32 : la mise à jour se fait sur cette copie, car une petite mise à jour ajoutée à un poids FP16 serait perdue à l’arrondi. Enfin, on multiplie la perte par un facteur d’échelle avant la rétropropagation, pour que les petits gradients restent au-dessus du plus petit nombre représentable en FP16 ; on les redivise avant la mise à jour, en sautant les pas qui débordent. On garde aussi en FP32 les opérations numériquement sensibles comme le softmax, la normalisation et les grandes sommes."
+    },
+    {
+      "question_md": "Compare FP16 et BF16 : quel compromis chacun fait-il, et quelles conséquences pratiques en découlent ?",
+      "rubric": [
+        "FP16 : 5 bits d’exposant, 10 de mantisse : précis mais plage étroite",
+        "BF16 : 8 bits d’exposant, 7 de mantisse : plage de FP32, précision moindre",
+        "FP16 exige le loss scaling, BF16 généralement pas",
+        "BF16 est le standard pour les LLM ; FP16 reste utile pour l’inférence ou le matériel sans BF16"
+      ],
+      "model_answer_md": "Les deux formats utilisent 16 bits mais les répartissent différemment. FP16 consacre 10 bits à la mantisse et 5 à l’exposant : il est relativement précis, mais sa plage est étroite, avec un maximum de 65 504 et un underflow rapide des petits nombres. BF16 garde les 8 bits d’exposant de FP32 et seulement 7 de mantisse : il couvre la même plage que FP32 mais avec une précision réduite. En pratique, FP16 demande un loss scaling pour éviter que les gradients s’annulent et reste fragile face aux débordements, tandis que BF16 s’en passe et rend l’entraînement des grands modèles beaucoup plus robuste ; sa faible précision est compensée par la copie maîtresse en FP32. BF16 est donc le standard des LLM, alors que FP16 reste utilisé pour l’inférence ou sur du matériel qui ne supporte pas BF16."
+    }
+  ]
+}

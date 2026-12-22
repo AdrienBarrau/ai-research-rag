@@ -1,0 +1,131 @@
+{
+  "id": "sgd-momentum",
+  "domain": "optimization",
+  "title": "SGD, momentum & paysage de perte",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 13,
+  "summary": "Descente de gradient stochastique, inertie et géométrie de la fonction de perte.",
+  "sheet": {
+    "intuition_md": "La **descente de gradient** fait un pas dans la direction opposée au gradient : on descend la pente de la perte. Calculer le gradient exact demanderait de parcourir tout le jeu de données à chaque pas ; la **descente de gradient stochastique** (SGD) l’estime sur un **mini-batch** de quelques dizaines à quelques milliers d’exemples. L’estimation est bruitée mais non biaisée, et on fait beaucoup plus de pas pour le même calcul.\n\nLe **paysage de perte** d’un réseau n’est pas un bol régulier. On y trouve des **ravins** : très pentus dans une direction, presque plats dans une autre. SGD y **zigzague** d’une paroi à l’autre et avance lentement le long du fond.\n\nLe **momentum** ajoute de l’**inertie**, comme une bille qui roule : on accumule une moyenne des gradients passés. Les composantes qui changent de signe (les oscillations entre les parois) s’annulent ; celles qui restent cohérentes (le long du ravin) s’additionnent. Résultat : moins d’oscillations, une progression plus rapide.\n\nLe bruit du mini-batch n’est pas qu’un défaut : il aide à **sortir des points selles** et semble pousser vers des **minima plats**, souvent associés à une meilleure généralisation. Les visualisations de Li et al. (2018) montrent que les connexions résiduelles rendent le paysage nettement plus lisse.",
+    "formalism_md": "Perte empirique $\\mathcal{L}(\\theta) = \\frac{1}{N}\\sum_{i=1}^{N} \\ell(\\theta; x_i)$. Estimateur sur un mini-batch $B$ :\n$$g_t = \\frac{1}{|B|}\\sum_{i \\in B} \\nabla_\\theta\\, \\ell(\\theta_t; x_i), \\qquad \\mathbb{E}[g_t] = \\nabla \\mathcal{L}(\\theta_t)$$\nLa variance de $g_t$ décroît en $1/|B|$.\n\n**SGD :** $\\theta_{t+1} = \\theta_t - \\eta\\, g_t$.\n\n**Momentum (heavy ball) :**\n$$v_{t+1} = \\beta\\, v_t + g_t, \\qquad \\theta_{t+1} = \\theta_t - \\eta\\, v_{t+1}$$\nAvec $\\beta = 0{,}9$, $v$ est une somme pondérée des gradients récents ; dans une direction où le gradient est constant, le pas effectif est multiplié par $1/(1 - \\beta) = 10$.\n\n**Nesterov :** on évalue le gradient au point anticipé $\\theta_t - \\eta\\beta v_t$, ce qui corrige plus tôt les dépassements.\n\n**Conditionnement.** Pour une quadratique de hessienne $H$, de valeurs propres $\\lambda_{\\min} \\le \\dots \\le \\lambda_{\\max}$, la descente converge si $\\eta < 2/\\lambda_{\\max}$, et la vitesse dépend du **nombre de condition** $\\kappa = \\lambda_{\\max}/\\lambda_{\\min}$. Le momentum améliore la dépendance de $\\kappa$ à $\\sqrt{\\kappa}$.",
+    "example_md": "Minimiser $f(x, y) = \\tfrac{1}{2}(x^2 + 50\\, y^2)$ depuis $(10, 1)$, un ravin de condition $\\kappa = 50$ :\n\n```python\nimport numpy as np\ngrad = lambda p: np.array([p[0], 50 * p[1]])\n\ndef run(lr, beta, steps=100):\n    p, v = np.array([10.0, 1.0]), np.zeros(2)\n    for _ in range(steps):\n        v = beta * v + grad(p)\n        p = p - lr * v\n    return np.linalg.norm(p)\n\nprint(run(lr=0.039, beta=0.0))   # SGD : ≈ 0.19\nprint(run(lr=0.039, beta=0.7))   # momentum : ≈ 7e-8\nprint(run(lr=0.039, beta=0.9))   # trop d’inertie : ≈ 0.04, ça oscille\n```\n\nLe pas est limité par la direction raide ($\\eta < 2/50$). Sans momentum, la direction plate ($x$) ne progresse que d’environ 4 % par pas. Avec $\\beta = 0{,}7$, l’inertie accélère la descente le long du ravin : l’erreur finale est plus d’un million de fois plus petite. Avec $\\beta = 0{,}9$ au même pas, le pas effectif devient trop grand et la bille oscille : momentum et learning rate se règlent ensemble.",
+    "pitfalls": [
+      "Croire que le bruit de SGD est seulement un défaut : il aide à sortir des points selles et favorise des minima plus plats.",
+      "Augmenter la taille du batch sans ajuster le learning rate : la règle courante est de le multiplier dans la même proportion (avec warmup), jusqu’à une taille critique.",
+      "Penser que les minima locaux sont le principal obstacle : en grande dimension, les points selles et les plateaux posent bien plus de problèmes.",
+      "Combiner momentum élevé et learning rate élevé : le pas effectif est $\\eta / (1 - \\beta)$, ce qui peut faire diverger.",
+      "Interpréter une visualisation 2D du paysage comme fidèle : ce n’est qu’une coupe dans un espace de millions de dimensions."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "Fournit le gradient de chaque mini-batch." },
+      { "id": "adam", "why": "Ajoute à l’inertie une adaptation du pas par paramètre." },
+      { "id": "lr-schedules", "why": "Le learning rate et son évolution pilotent la dynamique de SGD." },
+      { "id": "residual", "why": "Les connexions résiduelles lissent nettement le paysage de perte." },
+      { "id": "regularization", "why": "Le bruit de SGD agit comme une régularisation implicite." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1609.04747",
+        "title": "An overview of gradient descent optimization algorithms",
+        "year": 2016,
+        "why": "Panorama de référence : SGD, momentum, Nesterov, Adagrad, RMSProp, Adam."
+      },
+      {
+        "arxiv_id": "1712.09913",
+        "title": "Visualizing the Loss Landscape of Neural Nets",
+        "year": 2017,
+        "why": "Visualise le paysage de perte et montre l’effet lissant des connexions résiduelles."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi SGD utilise-t-il des mini-batchs ?", "back_md": "Pour estimer le gradient à moindre coût : estimateur non biaisé, de variance en $1/|B|$, et beaucoup plus de pas pour le même calcul." },
+    { "front_md": "Mise à jour du momentum (heavy ball) ?", "back_md": "$v \\leftarrow \\beta v + g$, puis $\\theta \\leftarrow \\theta - \\eta v$." },
+    { "front_md": "Pas effectif du momentum quand le gradient est constant ?", "back_md": "$\\eta / (1 - \\beta)$, soit 10 fois $\\eta$ pour $\\beta = 0{,}9$." },
+    { "front_md": "Pourquoi le momentum aide-t-il dans un ravin ?", "back_md": "Les oscillations entre les parois s’annulent dans la moyenne, la composante le long du ravin s’accumule." },
+    { "front_md": "Différence entre Nesterov et le momentum classique ?", "back_md": "Nesterov calcule le gradient au point anticipé, ce qui corrige plus tôt les dépassements." },
+    { "front_md": "Limite de stabilité du pas sur une quadratique ?", "back_md": "$\\eta < 2/\\lambda_{\\max}$, avec $\\lambda_{\\max}$ la plus grande valeur propre de la hessienne." },
+    { "front_md": "Qu’est-ce que le nombre de condition $\\kappa$ ?", "back_md": "$\\lambda_{\\max}/\\lambda_{\\min}$ ; plus il est grand, plus le ravin est étroit et la descente lente." },
+    { "front_md": "Quel obstacle domine en grande dimension : minima locaux ou points selles ?", "back_md": "Les points selles et les plateaux." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $\\beta = 0{,}9$ et un gradient constant, quel est le pas effectif du momentum ?",
+      "choices": [
+        "$0{,}9\\,\\eta$",
+        "$\\eta$",
+        "$1{,}9\\,\\eta$",
+        "$10\\,\\eta$"
+      ],
+      "answer": 3,
+      "explanation_md": "$v$ converge vers $g/(1-\\beta) = 10g$ : le pas vaut $10\\eta g$. C’est pourquoi un momentum élevé exige souvent un learning rate plus petit."
+    },
+    {
+      "question_md": "Qu’est-ce qui limite le learning rate maximal de la descente de gradient dans un ravin ?",
+      "choices": [
+        "La courbure de la direction la plus raide ($\\eta < 2/\\lambda_{\\max}$)",
+        "La courbure de la direction la plus plate",
+        "La taille du jeu de données",
+        "Le nombre de paramètres"
+      ],
+      "answer": 0,
+      "explanation_md": "Au-delà de $2/\\lambda_{\\max}$, la descente diverge dans la direction raide. La direction plate, elle, progresse alors très lentement : c’est le problème du mauvais conditionnement."
+    },
+    {
+      "question_md": "Pourquoi le gradient d’un mini-batch est-il utile malgré son bruit ?",
+      "choices": [
+        "Il est plus précis que le gradient complet",
+        "Il est non biaisé, beaucoup moins coûteux, et son bruit aide à éviter certains points selles",
+        "Il supprime le besoin de learning rate",
+        "Il garantit d’atteindre le minimum global"
+      ],
+      "answer": 1,
+      "explanation_md": "Son espérance est le vrai gradient ; on fait bien plus de pas pour le même calcul, et le bruit aide à quitter les zones plates. Aucune garantie de minimum global."
+    },
+    {
+      "question_md": "Tu passes d’un batch de 256 à 2 048 exemples. Que conseille la règle de mise à l’échelle linéaire ?",
+      "choices": [
+        "Garder le même learning rate",
+        "Diviser le learning rate par 8",
+        "Multiplier le learning rate par 8, avec une phase de warmup",
+        "Supprimer le momentum"
+      ],
+      "answer": 2,
+      "explanation_md": "Un batch 8 fois plus grand donne un gradient moins bruité et 8 fois moins de pas : on compense par un pas 8 fois plus grand, avec un warmup pour éviter l’instabilité initiale. La règle cesse de fonctionner au-delà d’une taille critique."
+    },
+    {
+      "question_md": "Que montrent les visualisations du paysage de perte de Li et al. ?",
+      "choices": [
+        "Que tous les réseaux ont un paysage convexe",
+        "Que le momentum rend le paysage convexe",
+        "Que le paysage ne dépend pas de l’architecture",
+        "Que les connexions résiduelles rendent le paysage beaucoup plus lisse"
+      ],
+      "answer": 3,
+      "explanation_md": "Sans raccourcis, le paysage des réseaux profonds devient chaotique ; avec, il reste lisse et proche d’un bol. Le paysage dépend fortement de l’architecture, et l’optimiseur ne le modifie pas."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique pourquoi la descente de gradient progresse lentement dans un ravin, et comment le momentum y remédie.",
+      "rubric": [
+        "Ravin : forte courbure dans une direction, faible dans l’autre (mauvais conditionnement)",
+        "Le learning rate est borné par la direction raide ($\\eta < 2/\\lambda_{\\max}$), d’où une progression lente dans la direction plate",
+        "Oscillations entre les parois",
+        "Le momentum moyenne les gradients : oscillations annulées, composante cohérente amplifiée"
+      ],
+      "model_answer_md": "Dans un ravin, la perte est très courbée dans une direction et presque plate dans l’autre. Le learning rate doit rester sous $2/\\lambda_{\\max}$ pour ne pas diverger dans la direction raide ; avec ce pas, la direction plate ne progresse que d’une petite fraction à chaque itération, et l’optimiseur zigzague entre les parois. Le momentum accumule une moyenne exponentielle des gradients : les composantes qui changent de signe d’un pas à l’autre, c’est-à-dire les oscillations, s’annulent, tandis que la composante le long du ravin, qui garde le même signe, s’additionne et accélère jusqu’à un facteur $1/(1-\\beta)$. La trajectoire devient plus droite et la convergence bien plus rapide."
+    },
+    {
+      "question_md": "Quel rôle joue le bruit du mini-batch dans l’optimisation et la généralisation des réseaux profonds ?",
+      "rubric": [
+        "Le gradient de mini-batch est un estimateur non biaisé du vrai gradient, de variance en $1/|B|$",
+        "Le bruit aide à quitter points selles et plateaux",
+        "Il semble favoriser des minima plats, associés à une meilleure généralisation",
+        "Compromis avec la taille de batch : très grands batchs, moins de bruit, ajustement du learning rate nécessaire"
+      ],
+      "model_answer_md": "Le gradient calculé sur un mini-batch est un estimateur non biaisé du gradient complet, dont la variance diminue quand le batch grandit. Ce bruit a plusieurs effets utiles : il pousse l’optimiseur hors des points selles et des plateaux, très nombreux en grande dimension, et il empêche de s’installer dans des minima étroits, si bien que SGD tend vers des régions plates, associées empiriquement à une meilleure généralisation : c’est une forme de régularisation implicite. Le compromis porte sur la taille de batch : de grands batchs utilisent mieux le matériel mais réduisent ce bruit et le nombre de pas, ce qu’on compense en augmentant le learning rate avec un warmup, jusqu’à une taille critique au-delà de laquelle les gains disparaissent."
+    }
+  ]
+}
