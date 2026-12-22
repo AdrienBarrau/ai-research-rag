@@ -1,0 +1,143 @@
+{
+  "id": "video",
+  "domain": "vision",
+  "title": "Compréhension vidéo",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 15,
+  "summary": "Ajouter le temps — attention spatio-temporelle.",
+  "sheet": {
+    "intuition_md": "Une vidéo n’est pas qu’une pile d’images : pour reconnaître « ouvrir une porte » plutôt que « fermer une porte », il faut voir **comment les choses bougent**. La compréhension vidéo (reconnaissance d’actions, description, réponse à des questions) doit donc modéliser le **temps** en plus de l’espace.\n\nTrois générations d’approches :\n- **deux flux** : un réseau regarde les images, un autre le **flot optique** (le mouvement), et on fusionne ;\n- **convolutions 3D** : des noyaux qui couvrent aussi le temps ; **I3D** (2017) « gonfle » en 3D les filtres d’un CNN 2D pré-entraîné sur ImageNet, et introduit le grand jeu de données **Kinetics** ;\n- **Transformers vidéo** : on découpe la vidéo en **tokens spatio-temporels** et on applique l’attention.\n\nLe problème des Transformers vidéo est le **nombre de tokens** : 32 images de 196 patchs font 6 272 tokens, et l’attention est quadratique. **ViViT** (2021) explore deux leviers :\n1. des **tubelets** : chaque token couvre un petit volume, par exemple 2 images × 16 × 16 pixels, ce qui divise le nombre de tokens par la profondeur temporelle du tubelet ;\n2. des attentions **factorisées** : d’abord l’attention **spatiale** au sein de chaque instant, puis **temporelle** entre instants, au lieu d’une attention conjointe sur tout. TimeSformer propose une idée proche (*divided space-time attention*).\n\nComme les vidéos annotées sont rares, ViViT s’initialise à partir d’un **ViT pré-entraîné sur des images**. Les méthodes auto-supervisées comme **VideoMAE** masquent 90 à 95 % des tubelets : la redondance temporelle rend la reconstruction possible même avec très peu de tokens visibles. Aujourd’hui, les modèles multimodaux traitent la vidéo comme une suite d’images échantillonnées, encodées par un ViT, puis compressées avant d’entrer dans un LLM.",
+    "formalism_md": "Une vidéo $V \\in \\mathbb{R}^{T \\times H \\times W \\times C}$ découpée en tubelets de taille $t \\times h \\times w$ donne\n$$N = \\frac{T}{t} \\cdot \\frac{H}{h} \\cdot \\frac{W}{w} = n_t \\cdot n_s \\text{ tokens}$$\n($n_t$ positions temporelles, $n_s$ positions spatiales). L’embedding d’un tubelet équivaut à une **convolution 3D** de noyau et de pas $(t, h, w)$. Pour réutiliser un ViT image, on initialise ce noyau 3D en recopiant le noyau 2D au centre (*central frame*) ou en le répartissant sur les $t$ images.\n\n**Coût de l’attention** par couche (nombre de paires de tokens) :\n- conjointe : $(n_t n_s)^2$ ;\n- factorisée (spatiale puis temporelle) : $n_t \\cdot n_s^2 + n_s \\cdot n_t^2$.\n\n**Variantes de ViViT** :\n1. attention spatio-temporelle conjointe ;\n2. encodeur factorisé : un ViT spatial par instant, puis un Transformer temporel sur les tokens `[CLS]` de chaque instant ;\n3. auto-attention factorisée : dans chaque bloc, attention spatiale puis temporelle ;\n4. produit scalaire factorisé : la moitié des têtes en spatial, l’autre moitié en temporel.\n\n**VideoMAE** : masquage en tube (le même motif spatial sur tous les instants, pour empêcher de « copier » l’image voisine) avec un taux de 90 à 95 %, puis reconstruction des pixels masqués.",
+    "example_md": "Une vidéo de 32 images en $224 \\times 224$, tubelets $2 \\times 16 \\times 16$ :\n- $n_t = 32 / 2 = 16$, $n_s = 14 \\times 14 = 196$, soit $N = 3\\,136$ tokens.\n\nNombre de paires de tokens dans une couche d’attention :\n\n| Attention | Calcul | Paires |\n|---|---|---|\n| Conjointe | $3\\,136^2$ | $\\approx 9{,}8$ millions |\n| Factorisée | $16 \\times 196^2 + 196 \\times 16^2$ | $\\approx 665\\,000$ |\n\nLa factorisation divise le coût de l’attention par **environ 15**.\n\n```python\nimport torch.nn as nn\n\ntubelet = nn.Conv3d(3, 768, kernel_size=(2, 16, 16), stride=(2, 16, 16))\n# entrée (B, 3, 32, 224, 224) -> sortie (B, 768, 16, 14, 14) -> 3 136 tokens\n```",
+    "pitfalls": [
+      "Croire qu’un modèle image appliqué image par image comprend la vidéo : beaucoup de benchmarks d’actions se résolvent à partir d’une seule image (le décor), mais pas les actions qui dépendent du mouvement ou de l’ordre.",
+      "Échantillonner les images trop densément sur une courte durée : on rate le contexte ; trop rarement : on rate les mouvements rapides.",
+      "Utiliser l’attention conjointe sur de longues vidéos : la mémoire explose ; il faut factoriser, compresser ou réduire les tokens.",
+      "Masquer image par image indépendamment en auto-supervisé : le modèle copie l’information des images voisines au lieu d’apprendre ; on masque en tube.",
+      "Évaluer sur un seul extrait : en reconnaissance d’actions, on moyenne souvent les prédictions sur plusieurs extraits et recadrages."
+    ],
+    "connections": [
+      { "id": "vit", "why": "ViViT étend les patchs de ViT au temps et s’initialise depuis un ViT image." },
+      { "id": "efficient-attention", "why": "Le nombre de tokens vidéo impose des attentions factorisées ou efficaces." },
+      { "id": "masked-modeling", "why": "VideoMAE applique la reconstruction de patchs masqués à la vidéo." },
+      { "id": "vlm", "why": "Les modèles vision-langage encodent les vidéos comme des suites d’images." },
+      { "id": "cnn", "why": "Les convolutions 3D ont précédé les Transformers vidéo." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2103.15691",
+        "title": "ViViT: A Video Vision Transformer",
+        "year": 2021,
+        "why": "Tubelets et attentions spatio-temporelles factorisées, initialisés depuis un ViT image."
+      },
+      {
+        "arxiv_id": "2102.05095",
+        "title": "Is Space-Time Attention All You Need for Video Understanding?",
+        "year": 2021,
+        "why": "TimeSformer : l’attention divisée, temporelle puis spatiale, dans chaque bloc."
+      },
+      {
+        "arxiv_id": "1705.07750",
+        "title": "Quo Vadis, Action Recognition? A New Model and the Kinetics Dataset",
+        "year": 2017,
+        "why": "I3D : convolutions 3D gonflées depuis un CNN 2D, et le jeu de données Kinetics."
+      },
+      {
+        "arxiv_id": "2203.12602",
+        "title": "VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training",
+        "year": 2022,
+        "why": "Masquage en tube à 90-95 % : un pré-entraînement vidéo efficace en données."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi la vidéo demande-t-elle plus qu’un modèle image ?", "back_md": "Certaines actions ne se distinguent que par le mouvement ou l’ordre des images (ouvrir / fermer)." },
+    { "front_md": "Qu’est-ce qu’un tubelet ?", "back_md": "Un token qui couvre un petit volume spatio-temporel, par exemple 2 images × 16 × 16 pixels." },
+    { "front_md": "Coût de l’attention conjointe pour $n_t \\times n_s$ tokens ?", "back_md": "$(n_t n_s)^2$ paires par couche." },
+    { "front_md": "Coût de l’attention factorisée ?", "back_md": "$n_t n_s^2 + n_s n_t^2$ : spatiale dans chaque instant, puis temporelle à chaque position." },
+    { "front_md": "Comment ViViT compense-t-il le manque de vidéos annotées ?", "back_md": "En s’initialisant à partir d’un ViT pré-entraîné sur des images." },
+    { "front_md": "Qu’est-ce que I3D ?", "back_md": "Un CNN dont les filtres 2D pré-entraînés sont « gonflés » en 3D pour couvrir le temps." },
+    { "front_md": "Pourquoi VideoMAE peut-il masquer 90 à 95 % des tokens ?", "back_md": "La vidéo est très redondante dans le temps ; peu de tokens suffisent à reconstruire." },
+    { "front_md": "Pourquoi masquer en tube ?", "back_md": "Pour empêcher le modèle de copier l’information du même endroit dans les images voisines." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de tokens pour 16 images en $224 \\times 224$ avec des tubelets $2 \\times 16 \\times 16$ ?",
+      "choices": [
+        "196",
+        "3 136",
+        "1 568",
+        "784"
+      ],
+      "answer": 2,
+      "explanation_md": "$16 / 2 = 8$ positions temporelles × 196 positions spatiales = 1 568."
+    },
+    {
+      "question_md": "Un modèle image appliqué à une seule image par vidéo atteint un bon score sur ton benchmark d’actions. Que peut-on en conclure ?",
+      "choices": [
+        "Le benchmark se résout en partie par le décor et les objets, sans vraiment modéliser le mouvement",
+        "Le modèle comprend parfaitement le temps",
+        "Les Transformers vidéo sont inutiles",
+        "Le benchmark est trop difficile"
+      ],
+      "answer": 0,
+      "explanation_md": "Beaucoup de jeux de données d’actions sont biaisés vers l’apparence ; il faut des tests qui exigent l’ordre temporel."
+    },
+    {
+      "question_md": "Pourquoi factoriser l’attention en spatiale puis temporelle ?",
+      "choices": [
+        "Pour améliorer la résolution",
+        "Pour supprimer les embeddings de position",
+        "Pour éviter le pré-entraînement",
+        "Pour réduire fortement le nombre de paires de tokens comparées"
+      ],
+      "answer": 3,
+      "explanation_md": "On passe de $(n_t n_s)^2$ à $n_t n_s^2 + n_s n_t^2$ paires, soit un ordre de grandeur de moins en pratique."
+    },
+    {
+      "question_md": "Comment réutiliser un ViT image pour initialiser l’embedding de tubelets de ViViT ?",
+      "choices": [
+        "Impossible, il faut partir de zéro",
+        "En plaçant le noyau 2D au centre du noyau 3D, ou en le répartissant sur les images",
+        "En supprimant la dimension temporelle",
+        "En gelant tout le modèle"
+      ],
+      "answer": 1,
+      "explanation_md": "Le noyau 3D est construit à partir du noyau 2D pré-entraîné, puis fine-tuné."
+    },
+    {
+      "question_md": "Dans VideoMAE, que se passe-t-il si l’on masque chaque image indépendamment ?",
+      "choices": [
+        "Le modèle apprend mieux",
+        "Le taux de masquage doit être de 100 %",
+        "La tâche devient trop facile : le modèle copie les pixels visibles du même endroit dans les images voisines",
+        "Le modèle ne converge jamais"
+      ],
+      "answer": 2,
+      "explanation_md": "Le masquage en tube cache la même zone dans toutes les images, ce qui oblige à raisonner sur le contenu."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Quelles sont les difficultés propres à la vidéo par rapport à l’image, et comment ViViT les aborde-t-il ?",
+      "rubric": [
+        "Modéliser le mouvement et l’ordre, pas seulement l’apparence",
+        "Explosion du nombre de tokens et coût quadratique de l’attention",
+        "Peu de données annotées",
+        "ViViT : tubelets, attentions factorisées, initialisation depuis un ViT image, régularisation"
+      ],
+      "model_answer_md": "La vidéo ajoute le temps : il faut capter le mouvement et l’ordre des événements, pas seulement l’apparence de chaque image. Elle multiplie aussi le nombre de tokens : quelques secondes représentent des milliers de patchs, et l’attention, quadratique, devient vite impraticable. Enfin, les vidéos annotées sont rares et coûteuses. ViViT réduit le nombre de tokens avec des tubelets qui couvrent plusieurs images à la fois. Il propose des attentions factorisées, spatiales au sein de chaque instant puis temporelles entre instants, qui réduisent le coût d’un ordre de grandeur. Pour le manque de données, il initialise ses poids à partir d’un ViT pré-entraîné sur des images, en adaptant les noyaux et les embeddings de position, et s’appuie sur une régularisation forte."
+    },
+    {
+      "question_md": "Compare l’attention spatio-temporelle conjointe et factorisée : coût, expressivité, et quand choisir l’une ou l’autre.",
+      "rubric": [
+        "Conjointe : chaque token voit tous les autres, $(n_t n_s)^2$ paires",
+        "Factorisée : spatiale puis temporelle, $n_t n_s^2 + n_s n_t^2$ paires",
+        "Expressivité : la factorisée relie des positions différentes à des instants différents en deux étapes",
+        "Choix : conjointe pour des clips courts et beaucoup de données ; factorisée pour des clips longs ou un budget limité"
+      ],
+      "model_answer_md": "Dans l’attention conjointe, chaque token voit tous les autres, quels que soient leur position et leur instant : c’est la plus expressive, mais elle compare $(n_t n_s)^2$ paires de tokens par couche, ce qui devient prohibitif dès que la vidéo s’allonge. L’attention factorisée fait d’abord interagir les tokens d’un même instant, puis ceux d’une même position à des instants différents, soit $n_t n_s^2 + n_s n_t^2$ paires, souvent dix à vingt fois moins. Elle peut toujours relier un point d’une image à un autre point d’une autre image, mais en deux étapes et en passant par des positions intermédiaires. En pratique, la conjointe donne de bons résultats sur des clips courts avec beaucoup de données et de calcul ; la factorisée est préférable pour des vidéos plus longues, un budget limité ou peu de données, où son biais structurel aide aussi à généraliser."
+    }
+  ]
+}

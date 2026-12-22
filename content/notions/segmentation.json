@@ -1,0 +1,144 @@
+{
+  "id": "segmentation",
+  "domain": "vision",
+  "title": "Segmentation",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "U-Net, Segment Anything — étiqueter chaque pixel.",
+  "sheet": {
+    "intuition_md": "La **segmentation** assigne une étiquette à **chaque pixel**. On distingue :\n- la segmentation **sémantique** : chaque pixel reçoit une classe (route, voiture, ciel), sans distinguer deux voitures ;\n- la segmentation **d’instances** : chaque objet a son propre masque (voiture 1, voiture 2) ;\n- la segmentation **panoptique** : les deux à la fois.\n\nLe défi : un CNN de classification **réduit** progressivement la résolution pour gagner en contexte, alors que la segmentation doit produire une sortie **à pleine résolution**, avec des contours précis.\n\n**U-Net** (2015), conçu pour l’imagerie biomédicale, résout ce dilemme avec une forme en U :\n- un **encodeur** qui réduit la résolution et capte le **contexte** (« qu’est-ce que c’est ? ») ;\n- un **décodeur** qui remonte la résolution ;\n- des **connexions de saut** qui transmettent directement les cartes à haute résolution de l’encodeur au décodeur, pour retrouver la **localisation** fine (« où est exactement le bord ? »).\n\nAvec une augmentation forte (déformations élastiques), U-Net s’entraîne sur quelques dizaines d’images annotées. Son architecture est aussi celle du réseau de débruitage des premiers modèles de diffusion.\n\n**Segment Anything** (*SAM*, 2023) apporte l’idée de **modèle de fondation** à la segmentation. SAM segmente **n’importe quel objet** à partir d’une **invite** : un clic, une boîte, un masque grossier. Un encodeur d’image ViT lourd tourne **une fois** par image ; un décodeur léger produit ensuite un masque en quelques dizaines de millisecondes pour chaque invite. En cas d’ambiguïté (un clic sur une chemise : la chemise ou la personne ?), il propose **trois masques**. Il est entraîné sur **SA-1B** : plus d’un milliard de masques sur 11 millions d’images, collectés avec un « moteur de données » où le modèle aide les annotateurs, puis annote seul.",
+    "formalism_md": "**Perte** : entropie croisée par pixel, souvent combinée à une perte **Dice** qui gère mieux les classes rares (un petit organe dans une grande image) :\n$$\\mathcal{L}_{\\mathrm{Dice}} = 1 - \\frac{2 \\sum_i p_i g_i + \\epsilon}{\\sum_i p_i + \\sum_i g_i + \\epsilon}$$\noù $p_i$ est la probabilité prédite et $g_i \\in \\{0, 1\\}$ la vérité pour le pixel $i$.\n\n**Métriques** :\n$$\\mathrm{IoU} = \\frac{|P \\cap G|}{|P \\cup G|}, \\qquad \\mathrm{Dice} = \\frac{2 |P \\cap G|}{|P| + |G|} = \\frac{2\\, \\mathrm{IoU}}{1 + \\mathrm{IoU}}$$\nLa **mIoU** moyenne l’IoU sur les classes.\n\n**U-Net** : à chaque niveau $\\ell$ du décodeur,\n$$d_\\ell = \\mathrm{Conv}\\big(\\big[\\mathrm{Up}(d_{\\ell+1});\\ e_\\ell\\big]\\big)$$\noù $e_\\ell$ est la carte de l’encodeur à la même résolution et $[\\cdot\\,;\\cdot]$ une concaténation de canaux.\n\n**SAM** : encodeur d’image ViT-H pré-entraîné par MAE, encodeur d’invites (points et boîtes par encodages positionnels, masques par convolutions), décodeur Transformer à deux couches avec attention croisée dans les deux sens entre tokens d’invite et embeddings d’image. Il prédit 3 masques et un score d’IoU estimé pour chacun ; à l’entraînement, seule la perte du meilleur masque est rétropropagée.",
+    "example_md": "Un masque prédit $P$ de 100 pixels, une vérité $G$ de 80 pixels, 60 pixels en commun :\n- union : $100 + 80 - 60 = 120$ ;\n- $\\mathrm{IoU} = 60 / 120 = 0{,}5$ ;\n- $\\mathrm{Dice} = 2 \\times 60 / (100 + 80) \\approx 0{,}67$.\n\nLe Dice est toujours supérieur ou égal à l’IoU : attention à ne pas comparer l’un avec l’autre.\n\nUtiliser SAM avec un clic :\n```python\nfrom segment_anything import sam_model_registry, SamPredictor\nimport numpy as np\n\nsam = sam_model_registry[\"vit_h\"](checkpoint=\"sam_vit_h.pth\")\npredictor = SamPredictor(sam)\npredictor.set_image(image)                  # encodeur lourd : une fois par image\nmasks, scores, _ = predictor.predict(\n    point_coords=np.array([[420, 310]]),    # un clic\n    point_labels=np.array([1]),             # 1 = point au premier plan\n    multimask_output=True)                  # 3 masques pour lever l'ambiguïté\nbest = masks[scores.argmax()]\n```",
+    "pitfalls": [
+      "Utiliser la seule précision par pixel : si 95 % des pixels sont du fond, un modèle qui prédit « fond » partout atteint 95 %.",
+      "Supprimer les connexions de saut d’un U-Net : les contours deviennent flous, car l’information de localisation fine est perdue.",
+      "Croire que SAM connaît les classes : il produit des masques sans étiquette sémantique ; il faut le combiner avec un détecteur ou un modèle texte-image.",
+      "Redimensionner les masques avec une interpolation bilinéaire : on crée des valeurs intermédiaires ; il faut une interpolation au plus proche voisin pour des étiquettes.",
+      "Comparer un score Dice à un score IoU : pour un même masque, le Dice est plus élevé."
+    ],
+    "connections": [
+      { "id": "cnn", "why": "U-Net et les réseaux de segmentation classiques sont des CNN encodeur-décodeur." },
+      { "id": "detection", "why": "La segmentation d’instances combine souvent détection et masque par objet (Mask R-CNN)." },
+      { "id": "vit", "why": "L’encodeur d’image de SAM est un ViT." },
+      { "id": "masked-modeling", "why": "L’encodeur de SAM est pré-entraîné par MAE." },
+      { "id": "diffusion-ddpm", "why": "Le réseau de débruitage de DDPM est un U-Net." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1505.04597",
+        "title": "U-Net: Convolutional Networks for Biomedical Image Segmentation",
+        "year": 2015,
+        "why": "Encodeur-décodeur avec connexions de saut, entraînable sur très peu d’images."
+      },
+      {
+        "arxiv_id": "2304.02643",
+        "title": "Segment Anything",
+        "year": 2023,
+        "why": "SAM : segmentation à partir d’invites, entraînée sur plus d’un milliard de masques."
+      },
+      {
+        "arxiv_id": "1703.06870",
+        "title": "Mask R-CNN",
+        "year": 2017,
+        "why": "Ajoute une branche de masque à Faster R-CNN pour la segmentation d’instances."
+      },
+      {
+        "arxiv_id": "2408.00714",
+        "title": "SAM 2: Segment Anything in Images and Videos",
+        "year": 2024,
+        "why": "Étend SAM à la vidéo avec une mémoire pour suivre les objets d’une image à l’autre."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Segmentation sémantique, d’instances, panoptique ?", "back_md": "Une classe par pixel ; un masque par objet ; les deux combinées." },
+    { "front_md": "Rôle des connexions de saut dans U-Net ?", "back_md": "Transmettre les détails à haute résolution de l’encodeur au décodeur pour des contours précis." },
+    { "front_md": "Rôle de l’encodeur et du décodeur de U-Net ?", "back_md": "L’encodeur capte le contexte en réduisant la résolution ; le décodeur la remonte pour localiser." },
+    { "front_md": "Formule du Dice ?", "back_md": "$2 |P \\cap G| / (|P| + |G|)$." },
+    { "front_md": "Pourquoi utiliser une perte Dice ?", "back_md": "Elle gère mieux le déséquilibre entre une petite structure et un grand fond." },
+    { "front_md": "Quelles invites SAM accepte-t-il ?", "back_md": "Des points, des boîtes et des masques grossiers." },
+    { "front_md": "Pourquoi SAM est-il rapide pour plusieurs invites sur une image ?", "back_md": "L’encodeur lourd tourne une seule fois ; le décodeur léger traite chaque invite en quelques dizaines de millisecondes." },
+    { "front_md": "Pourquoi SAM propose-t-il trois masques ?", "back_md": "Une invite peut être ambiguë (partie, objet, groupe) ; il renvoie plusieurs interprétations avec un score." },
+    { "front_md": "Qu’est-ce que SA-1B ?", "back_md": "Le jeu de données de SAM : plus d’un milliard de masques sur 11 millions d’images." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un masque prédit de 50 pixels et une vérité de 50 pixels partagent 25 pixels. Quel est l’IoU ?",
+      "choices": [
+        "0,5",
+        "0,25",
+        "Environ 0,33",
+        "0,67"
+      ],
+      "answer": 2,
+      "explanation_md": "Union $= 50 + 50 - 25 = 75$, $\\mathrm{IoU} = 25 / 75 \\approx 0{,}33$ (le Dice vaut 0,5)."
+    },
+    {
+      "question_md": "Ton U-Net donne des masques au bon endroit mais aux contours très flous. Cause probable ?",
+      "choices": [
+        "Les connexions de saut manquent ou sont mal branchées",
+        "Le learning rate est trop faible",
+        "Trop de classes",
+        "La perte Dice est utilisée"
+      ],
+      "answer": 0,
+      "explanation_md": "Sans les cartes haute résolution de l’encodeur, le décodeur reconstruit les détails à partir d’une représentation grossière."
+    },
+    {
+      "question_md": "Tu veux segmenter toutes les « voitures » d’une image avec SAM. Que te manque-t-il ?",
+      "choices": [
+        "Rien, SAM le fait seul à partir du mot « voiture »",
+        "Un encodeur d’image",
+        "Un décodeur de masques",
+        "Des invites qui localisent les voitures, par exemple les boîtes d’un détecteur"
+      ],
+      "answer": 3,
+      "explanation_md": "SAM segmente ce qu’on lui désigne, sans connaître les classes ; un détecteur fournit les boîtes des voitures."
+    },
+    {
+      "question_md": "Pourquoi la précision par pixel est-elle trompeuse pour segmenter une tumeur qui occupe 1 % de l’image ?",
+      "choices": [
+        "Parce qu’elle est trop lente à calculer",
+        "Parce qu’un modèle qui prédit « fond » partout obtient 99 %",
+        "Parce qu’elle ignore le fond",
+        "Parce qu’elle dépend de la résolution"
+      ],
+      "answer": 1,
+      "explanation_md": "Le déséquilibre rend la précision par pixel inutile ; on utilise l’IoU ou le Dice de la classe d’intérêt."
+    },
+    {
+      "question_md": "Comment faut-il redimensionner un masque d’étiquettes ?",
+      "choices": [
+        "Interpolation bilinéaire",
+        "Interpolation bicubique",
+        "Interpolation au plus proche voisin",
+        "Peu importe"
+      ],
+      "answer": 2,
+      "explanation_md": "Les autres interpolations créent des valeurs intermédiaires qui ne correspondent à aucune classe."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique l’architecture de U-Net et pourquoi elle convient à la segmentation.",
+      "rubric": [
+        "Encodeur : convolutions et sous-échantillonnage, contexte de plus en plus large",
+        "Décodeur : sur-échantillonnage jusqu’à la pleine résolution",
+        "Connexions de saut : concaténation des cartes de même résolution",
+        "Combine « quoi » (contexte) et « où » (localisation) ; efficace avec peu de données et une forte augmentation"
+      ],
+      "model_answer_md": "U-Net a une forme en U. La branche descendante, l’encodeur, enchaîne convolutions et sous-échantillonnages : la résolution diminue tandis que le nombre de canaux augmente, et chaque neurone voit une région de plus en plus large, ce qui permet de comprendre ce que contient l’image. La branche montante, le décodeur, remonte progressivement la résolution jusqu’à celle de l’entrée. À chaque niveau, une connexion de saut concatène la carte du décodeur avec celle de l’encodeur de même résolution, qui a conservé les détails fins. Le décodeur combine ainsi le contexte sémantique profond et la localisation précise, indispensable pour tracer des contours exacts. Comme l’architecture est entièrement convolutive et efficace, elle s’entraîne sur peu d’images annotées, surtout avec une augmentation forte comme les déformations élastiques."
+    },
+    {
+      "question_md": "En quoi SAM est-il un « modèle de fondation » pour la segmentation, et quelles sont ses limites ?",
+      "rubric": [
+        "Tâche générique : segmenter à partir d’une invite (point, boîte, masque)",
+        "Architecture : encodeur ViT lourd une fois par image, décodeur léger par invite, trois masques pour l’ambiguïté",
+        "Données massives : SA-1B, moteur de données ; généralisation zero-shot à de nouveaux domaines",
+        "Limites : pas de classes sémantiques, détails fins et domaines très spécialisés, coût de l’encodeur"
+      ],
+      "model_answer_md": "SAM définit une tâche très générale : produire un masque valide pour n’importe quelle invite, qu’il s’agisse d’un clic, d’une boîte ou d’un masque grossier. Un encodeur d’image ViT pré-entraîné par MAE traite l’image une fois, puis un décodeur léger combine les embeddings de l’image et de l’invite pour produire un masque en quelques dizaines de millisecondes, ce qui permet une utilisation interactive. Quand l’invite est ambiguë, il renvoie trois masques avec un score de qualité. Entraîné sur plus d’un milliard de masques, collectés avec un moteur de données où le modèle assiste puis remplace les annotateurs, il généralise sans fine-tuning à de nombreux domaines : c’est ce qui en fait un modèle de fondation. Ses limites : il ne sait pas ce qu’il segmente, puisqu’il ne produit pas de classes ; il est moins précis sur des structures fines ou des domaines très spécialisés comme certaines images médicales ; et son encodeur lourd coûte cher sur des appareils modestes."
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "id": "vit",
+  "domain": "vision",
+  "title": "Vision Transformers",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Une image = une séquence de patchs.",
+  "sheet": {
+    "intuition_md": "Le Transformer a conquis le texte ; pour l’image, il bute sur une question : quels sont les **tokens** ? Traiter chaque pixel comme un token donnerait 50 000 tokens pour une image de 224 × 224, et une attention quadratique impraticable.\n\nLe **Vision Transformer** (*ViT*, 2020) répond simplement : **une image vaut 16 × 16 mots**. On découpe l’image en **patchs** de 16 × 16 pixels, on aplatit chacun, on le projette linéairement en un vecteur, et on obtient une **séquence** de 196 tokens. On ajoute des **embeddings de position** appris et un token `[CLS]` dont la sortie sert à classer. Le reste est un encodeur Transformer standard, sans aucune convolution.\n\nLe résultat surprenant concerne les **données** :\n- entraîné sur ImageNet seul (1,3 million d’images), ViT fait **moins bien** qu’un ResNet de taille comparable ;\n- pré-entraîné sur 300 millions d’images (JFT-300M), il le **dépasse**, pour moins de calcul.\n\nL’explication : un CNN a des **biais inductifs** forts (localité, invariance par translation) qui l’aident quand les données manquent. ViT doit les **apprendre**, mais une fois les données suffisantes, sa flexibilité paie : l’attention relie dès la première couche des régions éloignées de l’image.\n\n**DeiT** (2020) montre qu’on peut entraîner un ViT compétitif **sur ImageNet seul**, en quelques jours sur une machine de 8 GPU, grâce à une augmentation et une régularisation fortes, et à un **token de distillation** qui apprend d’un CNN professeur.\n\nViT est devenu l’encodeur visuel par défaut : CLIP, SAM, les VLM, DINOv2 ou MAE reposent tous dessus.",
+    "formalism_md": "Une image $x \\in \\mathbb{R}^{H \\times W \\times C}$ est découpée en $N = HW / P^2$ patchs $x_p^i \\in \\mathbb{R}^{P^2 C}$. Séquence d’entrée :\n$$z_0 = \\big[x_{\\mathrm{cls}};\\ x_p^1 E;\\ x_p^2 E;\\ \\dots;\\ x_p^N E\\big] + E_{\\mathrm{pos}}, \\qquad E \\in \\mathbb{R}^{(P^2 C) \\times D},\\ E_{\\mathrm{pos}} \\in \\mathbb{R}^{(N+1) \\times D}$$\n(la projection $E$ équivaut à une convolution de noyau $P$ et de pas $P$).\n\nPuis $L$ blocs Transformer *pre-norm* :\n$$z'_\\ell = \\mathrm{MSA}(\\mathrm{LN}(z_{\\ell-1})) + z_{\\ell-1}, \\qquad z_\\ell = \\mathrm{MLP}(\\mathrm{LN}(z'_\\ell)) + z'_\\ell$$\net la prédiction $y = \\mathrm{head}(\\mathrm{LN}(z_L^0))$, à partir du token `[CLS]` (ou de la moyenne des tokens).\n\n**Coût** : l’attention coûte $O(N^2 D)$ par couche ; diviser la taille des patchs par 2 multiplie $N$ par 4 et l’attention par 16.\n\n**Changer de résolution** au fine-tuning : $N$ change, on **interpole** en 2D les embeddings de position appris.\n\n**DeiT** ajoute un token de distillation $x_{\\mathrm{dist}}$ dont la sortie est entraînée à prédire la classe du professeur CNN (distillation « dure »), en plus du `[CLS]` entraîné sur la vraie étiquette.",
+    "example_md": "**ViT-B/16** sur une image $224 \\times 224 \\times 3$ :\n- $224 / 16 = 14$ patchs par côté, soit $14^2 = 196$ patchs ;\n- chaque patch contient $16 \\times 16 \\times 3 = 768$ valeurs, projetées en dimension $D = 768$ ;\n- avec le `[CLS]`, la séquence compte **197 tokens** ;\n- 12 couches, 12 têtes, environ 86 millions de paramètres.\n\n**ViT-L/14** à $336 \\times 336$ (l’encodeur de nombreux VLM) : $336 / 14 = 24$, soit $576$ patchs.\n\n```python\nimport torch, torch.nn as nn\n\nclass PatchEmbed(nn.Module):\n    def __init__(self, patch=16, dim=768):\n        super().__init__()\n        self.proj = nn.Conv2d(3, dim, kernel_size=patch, stride=patch)\n\n    def forward(self, x):                       # (B, 3, 224, 224)\n        x = self.proj(x)                        # (B, 768, 14, 14)\n        return x.flatten(2).transpose(1, 2)     # (B, 196, 768)\n```",
+    "pitfalls": [
+      "Entraîner un ViT à partir de zéro sur un petit jeu de données : sans biais inductif, il surapprend ; on part d’un modèle pré-entraîné ou on utilise une forte augmentation.",
+      "Changer la résolution sans interpoler les embeddings de position : leur nombre ne correspond plus au nombre de patchs.",
+      "Choisir des patchs trop petits : le nombre de tokens et le coût de l’attention explosent.",
+      "Croire que ViT ignore la structure spatiale : elle est apprise via les embeddings de position et visible dans les cartes d’attention, mais pas imposée.",
+      "Négliger la régularisation (stochastic depth, weight decay, augmentation) : les ViT y sont plus sensibles que les CNN."
+    ],
+    "connections": [
+      { "id": "transformer-architecture", "why": "ViT réutilise tel quel l’encodeur Transformer." },
+      { "id": "cnn", "why": "Les CNN apportent les biais inductifs que ViT doit apprendre." },
+      { "id": "data-augmentation", "why": "Une augmentation forte est indispensable pour entraîner un ViT sur ImageNet seul." },
+      { "id": "distillation", "why": "DeiT distille un CNN professeur dans un ViT via un token dédié." },
+      { "id": "masked-modeling", "why": "MAE pré-entraîne les ViT en reconstruisant des patchs masqués." },
+      { "id": "clip", "why": "CLIP utilise un ViT comme encodeur d’images." },
+      { "id": "video", "why": "ViViT étend les patchs au temps avec des tubelets." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2010.11929",
+        "title": "An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale",
+        "year": 2020,
+        "why": "ViT : des patchs comme tokens ; dépasse les CNN avec un pré-entraînement à grande échelle."
+      },
+      {
+        "arxiv_id": "2012.12877",
+        "title": "Training data-efficient image transformers & distillation through attention",
+        "year": 2020,
+        "why": "DeiT : un ViT compétitif sur ImageNet seul, avec un token de distillation."
+      },
+      {
+        "arxiv_id": "2103.14030",
+        "title": "Swin Transformer: Hierarchical Vision Transformer using Shifted Windows",
+        "year": 2021,
+        "why": "Attention par fenêtres décalées et hiérarchie : un ViT adapté à la détection et à la segmentation."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Comment ViT transforme-t-il une image en séquence ?", "back_md": "En la découpant en patchs (par exemple 16 × 16), aplatis puis projetés linéairement en vecteurs." },
+    { "front_md": "Combien de patchs pour une image 224 × 224 avec des patchs de 16 ?", "back_md": "$14 \\times 14 = 196$ (197 tokens avec le `[CLS]`)." },
+    { "front_md": "Pourquoi ViT fait-il moins bien qu’un CNN sur ImageNet seul ?", "back_md": "Il n’a pas les biais inductifs de localité et d’invariance par translation, qu’il doit apprendre à partir de beaucoup de données." },
+    { "front_md": "Quand ViT dépasse-t-il les CNN ?", "back_md": "Avec un pré-entraînement à grande échelle (par exemple JFT-300M)." },
+    { "front_md": "Qu’apporte DeiT ?", "back_md": "Un entraînement efficace sur ImageNet seul : augmentation forte, régularisation, token de distillation d’un CNN." },
+    { "front_md": "Que faire des embeddings de position quand on change de résolution ?", "back_md": "Les interpoler en 2D pour correspondre au nouveau nombre de patchs." },
+    { "front_md": "Effet de diviser la taille des patchs par 2 ?", "back_md": "4 fois plus de tokens, environ 16 fois plus de calcul pour l’attention." },
+    { "front_md": "À quoi équivaut la projection des patchs ?", "back_md": "À une convolution de noyau et de pas égaux à la taille des patchs." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de tokens (avec `[CLS]`) pour une image $384 \\times 384$ et des patchs de 16 ?",
+      "choices": [
+        "197",
+        "577",
+        "385",
+        "1 025"
+      ],
+      "answer": 1,
+      "explanation_md": "$384 / 16 = 24$, $24^2 = 576$ patchs, plus le `[CLS]` : 577."
+    },
+    {
+      "question_md": "Tu as 5 000 images médicales étiquetées. Quelle stratégie avec un ViT ?",
+      "choices": [
+        "Fine-tuner un ViT pré-entraîné à grande échelle",
+        "Entraîner un ViT-L à partir de zéro",
+        "Utiliser des patchs de 2 × 2 pixels",
+        "Supprimer les embeddings de position"
+      ],
+      "answer": 0,
+      "explanation_md": "Sans biais inductif fort, un ViT a besoin de beaucoup de données : on part d’un modèle pré-entraîné."
+    },
+    {
+      "question_md": "Quel biais inductif les CNN ont-ils et pas ViT ?",
+      "choices": [
+        "L’usage de non-linéarités",
+        "L’usage de la normalisation",
+        "La localité et l’invariance par translation imposées par la convolution",
+        "L’apprentissage par rétropropagation"
+      ],
+      "answer": 2,
+      "explanation_md": "Dans ViT, seule la projection des patchs est locale ; les relations spatiales doivent être apprises par l’attention."
+    },
+    {
+      "question_md": "Tu fine-tunes à 448 × 448 un ViT pré-entraîné à 224 × 224, et le code plante sur les embeddings de position. Pourquoi ?",
+      "choices": [
+        "Le modèle ne supporte que des images carrées",
+        "La taille des patchs a changé",
+        "Le token `[CLS]` a disparu",
+        "Il y a 4 fois plus de patchs : il faut interpoler les embeddings de position"
+      ],
+      "answer": 3,
+      "explanation_md": "784 patchs au lieu de 196 : on interpole la grille 14 × 14 d’embeddings vers 28 × 28."
+    },
+    {
+      "question_md": "Que fait le token de distillation de DeiT ?",
+      "choices": [
+        "Il compresse le modèle",
+        "Il prédit la classe donnée par un CNN professeur, en plus du `[CLS]` qui prédit la vraie étiquette",
+        "Il remplace les embeddings de position",
+        "Il masque des patchs"
+      ],
+      "answer": 1,
+      "explanation_md": "Le CNN transmet indirectement ses biais inductifs au ViT via ce token."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris l’architecture de ViT, de l’image à la prédiction.",
+      "rubric": [
+        "Découpage en patchs, aplatissement, projection linéaire",
+        "Token `[CLS]` et embeddings de position appris",
+        "Encodeur Transformer standard (attention multi-têtes, MLP, résiduels, LayerNorm)",
+        "Tête de classification sur la sortie du `[CLS]` ; coût quadratique en nombre de patchs"
+      ],
+      "model_answer_md": "ViT découpe l’image en patchs carrés, typiquement de 16 × 16 pixels, soit 196 patchs pour une image de 224 × 224. Chaque patch est aplati puis projeté linéairement dans un espace de dimension $D$, ce qui équivaut à une convolution de pas égal à la taille du patch. On ajoute en tête de séquence un token `[CLS]` appris, et à chaque token un embedding de position appris, car l’attention seule ignore l’ordre. La séquence traverse ensuite un encodeur Transformer standard : des blocs d’attention multi-têtes et de MLP, avec connexions résiduelles et normalisation. La sortie du token `[CLS]` passe dans une tête linéaire qui prédit la classe. Le coût de l’attention croît avec le carré du nombre de patchs, ce qui contraint la taille des patchs et la résolution."
+    },
+    {
+      "question_md": "Pourquoi ViT a-t-il besoin de plus de données qu’un CNN, et comment DeiT contourne-t-il ce problème ?",
+      "rubric": [
+        "Biais inductifs des CNN : localité, partage des poids, invariance par translation",
+        "ViT doit apprendre ces régularités : plus flexible mais gourmand en données",
+        "DeiT : augmentation forte (RandAugment, mixup, CutMix), régularisation, entraînement long",
+        "Token de distillation : transfert des biais d’un CNN professeur"
+      ],
+      "model_answer_md": "Un CNN impose par construction que les pixels voisins sont liés et qu’un motif se détecte de la même façon partout dans l’image : ces biais inductifs sont justes pour les images naturelles et lui évitent d’avoir à les apprendre. ViT n’impose presque rien : il doit découvrir, à partir des données, quelles relations spatiales comptent. Cette flexibilité devient un avantage avec des centaines de millions d’images, mais sur ImageNet seul, il surapprend et fait moins bien qu’un ResNet. DeiT compense en multipliant artificiellement la diversité des données, avec une augmentation forte comme RandAugment, mixup et CutMix, et avec une régularisation soutenue. Il ajoute un token de distillation, entraîné à reproduire les prédictions d’un CNN professeur : le ViT hérite ainsi d’une partie des biais inductifs du CNN, et obtient de très bons résultats sur ImageNet seul."
+    }
+  ]
+}

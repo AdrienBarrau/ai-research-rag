@@ -1,0 +1,137 @@
+{
+  "id": "neural-3d",
+  "domain": "vision",
+  "title": "3D neuronale (NeRF, Gaussian splatting)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Reconstruire et rendre des scènes 3D à partir de photos.",
+  "sheet": {
+    "intuition_md": "À partir de quelques dizaines de photos d’une scène prises sous différents angles, peut-on **rendre une vue nouvelle**, depuis un point où aucune photo n’a été prise ? C’est la **synthèse de nouvelles vues**.\n\n**NeRF** (*Neural Radiance Fields*, 2020) représente la scène par un **petit réseau de neurones** (un MLP). Pour un point de l’espace et une direction de regard, il prédit une **densité** (y a-t-il de la matière ici ?) et une **couleur**. Pour former un pixel, on lance un **rayon** depuis la caméra, on échantillonne des points le long du rayon, on interroge le réseau en chacun, et on **accumule** les couleurs pondérées par la densité : c’est le **rendu volumique**. Comme tout est différentiable, on entraîne le réseau en comparant les pixels rendus aux photos.\n\nDeux astuces sont essentielles : un **encodage positionnel** en sinus et cosinus de fréquences croissantes, sans lequel le MLP produit des images floues, et un échantillonnage hiérarchique qui concentre les points là où il y a de la matière. Les résultats sont spectaculaires, mais l’entraînement prend des heures et le rendu plusieurs secondes par image.\n\n**3D Gaussian Splatting** (2023) remplace le réseau par une représentation **explicite** : des **millions de petites gaussiennes 3D**, chacune avec une position, une forme (ellipsoïde), une opacité et une couleur qui dépend de l’angle de vue. On les initialise à partir des points 3D estimés lors de la calibration des caméras, puis on les **projette** sur l’image et on les mélange par ordre de profondeur. Ce **rastérisateur différentiable** est extrêmement rapide : rendu en **temps réel** (plus de 100 images par seconde en 1080p), avec une qualité égale ou supérieure. Pendant l’entraînement, les gaussiennes sont **dupliquées** ou **divisées** là où les détails manquent, et supprimées si elles sont transparentes.",
+    "formalism_md": "**NeRF** : $F_\\Theta : (\\mathbf{x}, \\mathbf{d}) \\mapsto (\\mathbf{c}, \\sigma)$, avec $\\mathbf{x}$ la position 3D, $\\mathbf{d}$ la direction, $\\mathbf{c}$ la couleur et $\\sigma$ la densité (qui ne dépend que de $\\mathbf{x}$).\n\n**Rendu volumique** discret le long d’un rayon $\\mathbf{r}$, avec des échantillons espacés de $\\delta_i$ :\n$$\\hat{C}(\\mathbf{r}) = \\sum_{i=1}^{N} T_i\\, \\alpha_i\\, \\mathbf{c}_i, \\qquad \\alpha_i = 1 - e^{-\\sigma_i \\delta_i}, \\qquad T_i = \\prod_{j < i} (1 - \\alpha_j)$$\n$T_i$ est la **transmittance** : la probabilité que le rayon arrive jusqu’au point $i$ sans être arrêté. Perte : $\\sum_{\\mathbf{r}} \\|\\hat{C}(\\mathbf{r}) - C(\\mathbf{r})\\|^2$.\n\n**Encodage positionnel** appliqué à chaque coordonnée :\n$$\\gamma(p) = \\big(\\sin(2^0 \\pi p), \\cos(2^0 \\pi p), \\dots, \\sin(2^{L-1} \\pi p), \\cos(2^{L-1} \\pi p)\\big)$$\navec $L = 10$ pour la position et $L = 4$ pour la direction. Il permet au MLP de représenter des détails à haute fréquence.\n\n**Gaussian Splatting** : chaque gaussienne a une moyenne $\\mu$, une covariance $\\Sigma = R S S^\\top R^\\top$ (rotation $R$ par quaternion, échelle $S$ diagonale, ce qui garantit une matrice valide), une opacité $o$ et des coefficients d’harmoniques sphériques pour la couleur. Projetée en 2D, elle donne une gaussienne $\\Sigma' = J W \\Sigma W^\\top J^\\top$. Le pixel est composé dans l’ordre de profondeur :\n$$C = \\sum_{i} \\mathbf{c}_i\\, \\alpha_i \\prod_{j < i} (1 - \\alpha_j)$$\noù $\\alpha_i$ est l’opacité modulée par la valeur de la gaussienne 2D au pixel : la même formule que NeRF, avec des primitives explicites au lieu d’échantillons.",
+    "example_md": "**Composition** le long d’un rayon qui traverse trois éléments :\n\n| Élément | $\\alpha_i$ | Couleur | $T_i$ | Poids $T_i \\alpha_i$ |\n|---|---|---|---|---|\n| 1 | 0,2 | rouge | 1 | 0,20 |\n| 2 | 0,5 | vert | 0,8 | 0,40 |\n| 3 | 0,9 | bleu | 0,4 | 0,36 |\n\nSomme des poids : $0{,}96$ ; les $0{,}04$ restants laissent voir le fond. Le pixel est un mélange dominé par le vert et le bleu, bien que le rouge soit devant.\n\n**Ordres de grandeur** :\n\n| | NeRF (original) | Gaussian Splatting |\n|---|---|---|\n| Représentation | MLP implicite | millions de gaussiennes explicites |\n| Entraînement | heures à un jour | dizaines de minutes |\n| Rendu | secondes par image | temps réel (≥ 100 images/s en 1080p) |\n| Mémoire de la scène | quelques Mo | centaines de Mo |\n\nPipeline typique : photos → calibration des caméras et nuage de points épars (structure-from-motion, par exemple COLMAP) → optimisation de la représentation → rendu de nouvelles vues.",
+    "pitfalls": [
+      "Négliger la calibration des caméras : des poses imprécises produisent des scènes floues ou dédoublées, quel que soit le modèle.",
+      "Supprimer l’encodage positionnel de NeRF : le MLP ne représente que des basses fréquences et l’image est floue.",
+      "Photographier une scène qui bouge ou dont l’éclairage change : les deux méthodes supposent une scène statique ; reflets et objets en mouvement créent des artefacts flottants.",
+      "Sous-estimer la mémoire du Gaussian Splatting : des millions de gaussiennes avec leurs harmoniques sphériques pèsent des centaines de Mo.",
+      "Couvrir trop peu d’angles : hors des points de vue observés, les rendus se dégradent rapidement."
+    ],
+    "connections": [
+      { "id": "backprop", "why": "Les deux méthodes optimisent la scène par descente de gradient à travers un rendu différentiable." },
+      { "id": "positional-encodings", "why": "L’encodage de Fourier de NeRF est cousin des encodages positionnels sinusoïdaux du Transformer." },
+      { "id": "adam", "why": "Les paramètres de la scène sont optimisés avec Adam." },
+      { "id": "diffusion-ddpm", "why": "Les modèles de diffusion servent de priors pour générer des scènes 3D à partir de texte ou d’une image." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2003.08934",
+        "title": "NeRF: Representing Scenes as Neural Radiance Fields for View Synthesis",
+        "year": 2020,
+        "why": "Un MLP qui prédit densité et couleur, entraîné par rendu volumique différentiable."
+      },
+      {
+        "arxiv_id": "2308.04079",
+        "title": "3D Gaussian Splatting for Real-Time Radiance Field Rendering",
+        "year": 2023,
+        "why": "Des gaussiennes 3D explicites et un rastérisateur différentiable : rendu en temps réel."
+      },
+      {
+        "arxiv_id": "2201.05989",
+        "title": "Instant Neural Graphics Primitives with a Multiresolution Hash Encoding",
+        "year": 2022,
+        "why": "Un encodage par tables de hachage multi-résolution : NeRF entraîné en secondes ou minutes."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que prédit le réseau de NeRF ?", "back_md": "Pour une position 3D et une direction, une couleur et une densité." },
+    { "front_md": "Formule du rendu volumique discret ?", "back_md": "$\\hat{C} = \\sum_i T_i \\alpha_i \\mathbf{c}_i$, avec $\\alpha_i = 1 - e^{-\\sigma_i \\delta_i}$ et $T_i = \\prod_{j<i}(1 - \\alpha_j)$." },
+    { "front_md": "Qu’est-ce que la transmittance $T_i$ ?", "back_md": "La probabilité que le rayon atteigne le point $i$ sans être arrêté." },
+    { "front_md": "Pourquoi NeRF utilise-t-il un encodage positionnel ?", "back_md": "Sans lui, le MLP ne représente que des basses fréquences : l’image est floue." },
+    { "front_md": "Pourquoi la densité ne dépend-elle pas de la direction dans NeRF ?", "back_md": "La géométrie est la même quel que soit l’angle ; seule la couleur varie (reflets)." },
+    { "front_md": "De quoi est faite une scène en Gaussian Splatting ?", "back_md": "De millions de gaussiennes 3D : position, covariance, opacité, couleur en harmoniques sphériques." },
+    { "front_md": "Pourquoi paramétrer la covariance par rotation et échelle ?", "back_md": "Pour garantir une matrice symétrique positive pendant l’optimisation." },
+    { "front_md": "Comment le Gaussian Splatting ajoute-t-il des détails pendant l’entraînement ?", "back_md": "Par densification adaptative : il duplique ou divise des gaussiennes et supprime les transparentes." },
+    { "front_md": "Principal avantage du Gaussian Splatting sur NeRF ?", "back_md": "Le rendu en temps réel, grâce à la rastérisation au lieu de l’échantillonnage de rayons." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Le long d’un rayon, $\\alpha_1 = 0{,}5$ et $\\alpha_2 = 0{,}5$. Quel est le poids du second élément ?",
+      "choices": [
+        "0,5",
+        "0,75",
+        "0,25",
+        "1"
+      ],
+      "answer": 2,
+      "explanation_md": "$T_2 = 1 - 0{,}5 = 0{,}5$, poids $= T_2 \\alpha_2 = 0{,}25$."
+    },
+    {
+      "question_md": "Un NeRF entraîné sans encodage positionnel donne des images floues. Pourquoi ?",
+      "choices": [
+        "Un MLP sur des coordonnées brutes apprend surtout des fonctions de basse fréquence",
+        "Le learning rate est trop faible",
+        "Il manque des photos",
+        "La densité est mal initialisée"
+      ],
+      "answer": 0,
+      "explanation_md": "Les sinus et cosinus de fréquences croissantes permettent de représenter les détails fins."
+    },
+    {
+      "question_md": "Pourquoi le Gaussian Splatting est-il bien plus rapide au rendu que NeRF ?",
+      "choices": [
+        "Il utilise moins de photos",
+        "Il n’a pas de couleur dépendante de la vue",
+        "Il est entraîné plus longtemps",
+        "Il projette et mélange des primitives explicites par rastérisation, sans interroger un réseau en des centaines de points par rayon"
+      ],
+      "answer": 3,
+      "explanation_md": "NeRF évalue un MLP en de nombreux points par pixel ; le splatting projette directement des gaussiennes sur l’image."
+    },
+    {
+      "question_md": "Ta reconstruction présente des objets dédoublés et flous partout. Que vérifier en premier ?",
+      "choices": [
+        "Le nombre de gaussiennes",
+        "Les poses des caméras estimées lors de la calibration",
+        "La résolution de rendu",
+        "L’encodage des directions"
+      ],
+      "answer": 1,
+      "explanation_md": "Des poses fausses rendent les photos incohérentes entre elles ; aucune optimisation ne peut les concilier."
+    },
+    {
+      "question_md": "Quelle situation pose problème aux deux méthodes ?",
+      "choices": [
+        "Une scène statique bien éclairée",
+        "Des photos prises en haute résolution",
+        "Une scène où des personnes se déplacent pendant la prise de vue",
+        "Un objet photographié sous tous les angles"
+      ],
+      "answer": 2,
+      "explanation_md": "Elles supposent une scène statique ; ce qui bouge crée des artefacts flottants (des variantes dynamiques existent)."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment NeRF représente une scène et comment il est entraîné à partir de photos.",
+      "rubric": [
+        "MLP $(\\mathbf{x}, \\mathbf{d}) \\mapsto (\\mathbf{c}, \\sigma)$ ; densité indépendante de la direction",
+        "Rendu volumique : échantillonnage le long des rayons, composition avec transmittance",
+        "Perte de reconstruction des pixels, tout étant différentiable ; une scène par réseau",
+        "Encodage positionnel et échantillonnage hiérarchique ; limites de vitesse"
+      ],
+      "model_answer_md": "NeRF représente une scène par un MLP qui, pour une position 3D et une direction de regard, renvoie une densité et une couleur ; la densité ne dépend que de la position, la couleur aussi de la direction, ce qui permet les reflets. Pour calculer un pixel, on lance un rayon depuis la caméra, on échantillonne des points le long du rayon, on interroge le réseau en chacun, puis on compose les couleurs : chaque point contribue selon son opacité et la probabilité que le rayon soit arrivé jusqu’à lui. Ce rendu est différentiable, donc on entraîne le réseau en minimisant l’écart entre pixels rendus et pixels des photos, dont on connaît les poses. Un encodage positionnel en sinus et cosinus de fréquences croissantes est indispensable pour capter les détails, et un échantillonnage hiérarchique concentre les points près des surfaces. Chaque scène demande son propre réseau, l’entraînement prend des heures et le rendu plusieurs secondes par image."
+    },
+    {
+      "question_md": "Compare NeRF et 3D Gaussian Splatting : représentation, vitesse, mémoire, et usages.",
+      "rubric": [
+        "NeRF : implicite et compact (MLP), rendu par échantillonnage de rayons, lent",
+        "Splatting : explicite (gaussiennes), rastérisation différentiable, temps réel",
+        "Même principe de composition alpha ; densification adaptative pour le splatting",
+        "Mémoire plus élevée pour le splatting ; usages temps réel (VR, jeux, cartographie) contre représentations compactes"
+      ],
+      "model_answer_md": "NeRF stocke la scène de façon implicite dans les poids d’un MLP, ce qui est compact, mais chaque pixel exige d’interroger le réseau en des dizaines ou centaines de points le long d’un rayon : le rendu est lent. Le Gaussian Splatting stocke la scène explicitement, sous forme de millions de gaussiennes 3D avec position, forme, opacité et couleur dépendant de la vue ; pour rendre une image, on les projette et on les mélange par ordre de profondeur, avec la même formule de composition que NeRF. Ce rastérisateur, très adapté aux GPU, permet le temps réel et un entraînement en dizaines de minutes, avec une qualité égale ou meilleure. La densification adaptative ajoute des gaussiennes là où il manque des détails. En contrepartie, la scène pèse des centaines de Mo. Le splatting s’impose pour la réalité virtuelle, les jeux, la visite immersive ou la cartographie ; les représentations implicites restent intéressantes quand la compacité ou la régularité de la géométrie priment."
+    }
+  ]
+}

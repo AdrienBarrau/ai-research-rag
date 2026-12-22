@@ -1,0 +1,143 @@
+{
+  "id": "data-augmentation",
+  "domain": "vision",
+  "title": "Augmentation de données",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 12,
+  "summary": "Recadrages, couleurs, mixup — injecter des invariances dans l'entraînement.",
+  "sheet": {
+    "intuition_md": "Un chat reste un chat s’il est un peu décalé, retourné horizontalement, plus sombre ou partiellement caché. L’**augmentation de données** applique ces transformations aléatoires aux images d’entraînement : à chaque époque, le réseau voit une **version différente** de chaque image. On obtient l’effet d’un jeu de données beaucoup plus grand, et surtout on **enseigne des invariances** : le modèle apprend que la classe ne dépend pas de la position, de l’éclairage ou du cadrage.\n\nTrois familles :\n- **géométriques** : recadrage aléatoire redimensionné (*random resized crop*), retournement horizontal, rotation, translation ;\n- **photométriques** : luminosité, contraste, saturation, flou, bruit ;\n- **par mélange** : **mixup** (2017) mélange deux images et leurs étiquettes en proportion $\\lambda$ ; **CutMix** colle un rectangle d’une image dans une autre, avec des étiquettes proportionnelles à la surface.\n\nChoisir les bonnes transformations et leurs intensités est fastidieux. **AutoAugment** (2018) **apprend** une politique d’augmentation par recherche (avec du renforcement) sur un modèle proxy : des sous-politiques de deux opérations, chacune avec une probabilité et une magnitude. **RandAugment** (2019) montre qu’on obtient presque aussi bien avec seulement deux hyperparamètres : le nombre $N$ d’opérations tirées au hasard et une magnitude commune $M$.\n\nL’augmentation est aussi le cœur de l’apprentissage **auto-supervisé** contrastif : deux augmentations de la même image doivent avoir la même représentation.",
+    "formalism_md": "L’augmentation revient à minimiser le risque sous une distribution de transformations $\\mathcal{T}$ :\n$$\\min_\\theta\\ \\mathbb{E}_{(x, y)}\\ \\mathbb{E}_{t \\sim \\mathcal{T}}\\ \\ell\\big(f_\\theta(t(x)), y\\big)$$\nCela suppose que $t$ **préserve l’étiquette** : $y(t(x)) = y(x)$.\n\n**mixup** : pour deux exemples $(x_i, y_i)$ et $(x_j, y_j)$ (étiquettes en one-hot),\n$$\\tilde{x} = \\lambda x_i + (1 - \\lambda) x_j, \\qquad \\tilde{y} = \\lambda y_i + (1 - \\lambda) y_j, \\qquad \\lambda \\sim \\mathrm{Beta}(\\alpha, \\alpha)$$\nAvec $\\alpha$ petit (0,2 par exemple), $\\lambda$ est le plus souvent proche de 0 ou de 1 : les mélanges sont légers. mixup encourage un comportement **linéaire entre les exemples**, ce qui améliore la calibration et la robustesse aux étiquettes bruitées.\n\n**CutMix** : un masque binaire $M$ recouvre un rectangle de surface relative $1 - \\lambda$,\n$$\\tilde{x} = M \\odot x_i + (1 - M) \\odot x_j, \\qquad \\tilde{y} = \\lambda y_i + (1 - \\lambda) y_j$$\n\n**RandAugment** : pour chaque image, tirer $N$ opérations parmi une liste (rotation, cisaillement, égalisation, postérisation…), toutes appliquées avec la magnitude $M$. On règle $N$ et $M$ par une simple recherche en grille.",
+    "example_md": "**mixup** avec $\\lambda = 0{,}7$ entre une photo de chat et une photo de chien :\n- l’image est $0{,}7 \\times$ chat $+\\ 0{,}3 \\times$ chien, pixel par pixel ;\n- l’étiquette cible est $[\\text{chat} : 0{,}7,\\ \\text{chien} : 0{,}3]$.\n\nLe modèle est pénalisé s’il répond « chat à 100 % » : il apprend à être moins sûr de lui entre les classes.\n\n**CutMix** : un carré couvrant 25 % de l’image du chien est collé sur la photo du chat ; cible $[\\text{chat} : 0{,}75,\\ \\text{chien} : 0{,}25]$.\n\nUn pipeline classique pour ImageNet :\n```python\nfrom torchvision.transforms import v2 as T\n\ntrain_tf = T.Compose([\n    T.RandomResizedCrop(224, scale=(0.08, 1.0)),\n    T.RandomHorizontalFlip(),\n    T.RandAugment(num_ops=2, magnitude=9),\n    T.ToImage(), T.ToDtype(torch.float32, scale=True),\n    T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),\n])\nmix = T.RandomChoice([T.MixUp(alpha=0.2, num_classes=1000),\n                      T.CutMix(alpha=1.0, num_classes=1000)])\n# images, labels = mix(images, labels)   # appliqué au niveau du batch\n```",
+    "pitfalls": [
+      "Appliquer une transformation qui change l’étiquette : retourner un « 6 » en fait un « 9 », retourner du texte le rend illisible, changer les couleurs détruit l’information pour distinguer des fleurs.",
+      "Augmenter les images de validation ou de test comme à l’entraînement : on évalue alors sur une distribution différente ; au test, seul un redimensionnement et un recadrage central sont appliqués (sauf augmentation au test volontaire).",
+      "Oublier de transformer les annotations : en détection ou en segmentation, les boîtes et les masques doivent subir la même transformation géométrique que l’image.",
+      "Augmenter trop fort un petit modèle : il sous-apprend ; l’intensité optimale croît avec la taille du modèle et des données.",
+      "Mesurer la précision d’entraînement avec mixup ou CutMix : elle est artificiellement basse, car les cibles sont mélangées."
+    ],
+    "connections": [
+      { "id": "cnn", "why": "L’augmentation complète les invariances que les convolutions apportent par construction." },
+      { "id": "regularization", "why": "L’augmentation est l’une des régularisations les plus efficaces en vision." },
+      { "id": "vit", "why": "DeiT a montré qu’une augmentation forte permet d’entraîner un ViT sur ImageNet seul." },
+      { "id": "contrastive-infonce", "why": "Les méthodes contrastives définissent leurs paires positives par augmentation." },
+      { "id": "detection", "why": "En détection, les boîtes doivent suivre les transformations géométriques." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1805.09501",
+        "title": "AutoAugment: Learning Augmentation Policies from Data",
+        "year": 2018,
+        "why": "Apprend par recherche une politique d’augmentation optimale pour un jeu de données."
+      },
+      {
+        "arxiv_id": "1710.09412",
+        "title": "mixup: Beyond Empirical Risk Minimization",
+        "year": 2017,
+        "why": "Mélanger images et étiquettes améliore généralisation, calibration et robustesse."
+      },
+      {
+        "arxiv_id": "1909.13719",
+        "title": "RandAugment: Practical automated data augmentation with a reduced search space",
+        "year": 2019,
+        "why": "Remplace la recherche coûteuse d’AutoAugment par deux hyperparamètres."
+      },
+      {
+        "arxiv_id": "1905.04899",
+        "title": "CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features",
+        "year": 2019,
+        "why": "Coller une région d’une image dans une autre, avec des étiquettes proportionnelles."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "À quoi sert l’augmentation de données ?", "back_md": "À enseigner des invariances et à simuler un jeu de données plus grand, ce qui réduit le surapprentissage." },
+    { "front_md": "Condition indispensable d’une augmentation ?", "back_md": "Elle doit préserver l’étiquette." },
+    { "front_md": "Formule de mixup ?", "back_md": "$\\tilde{x} = \\lambda x_i + (1 - \\lambda) x_j$, $\\tilde{y} = \\lambda y_i + (1 - \\lambda) y_j$, avec $\\lambda \\sim \\mathrm{Beta}(\\alpha, \\alpha)$." },
+    { "front_md": "Principe de CutMix ?", "back_md": "Coller un rectangle d’une image dans une autre, avec des étiquettes proportionnelles aux surfaces." },
+    { "front_md": "Ce qu’apprend AutoAugment ?", "back_md": "Une politique d’augmentation : des sous-politiques d’opérations avec probabilités et magnitudes." },
+    { "front_md": "Les deux hyperparamètres de RandAugment ?", "back_md": "Le nombre $N$ d’opérations et leur magnitude commune $M$." },
+    { "front_md": "Que fait-on aux annotations en détection quand on retourne l’image ?", "back_md": "On applique la même transformation aux boîtes (ou aux masques)." },
+    { "front_md": "Effet de mixup sur la calibration ?", "back_md": "Il l’améliore : le modèle devient moins sûr de lui entre les classes." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pour un classifieur de chiffres manuscrits, quelle augmentation est dangereuse ?",
+      "choices": [
+        "Une légère translation",
+        "Un léger changement de contraste",
+        "Une rotation de 180 degrés",
+        "Un léger bruit gaussien"
+      ],
+      "answer": 2,
+      "explanation_md": "Une rotation de 180 degrés transforme un 6 en 9 : l’étiquette n’est plus préservée."
+    },
+    {
+      "question_md": "Avec mixup et $\\lambda = 0{,}6$, quelle est la cible pour un mélange chat (image $i$) et voiture (image $j$) ?",
+      "choices": [
+        "Chat : 1",
+        "Chat : 0,6 ; voiture : 0,4",
+        "Chat : 0,4 ; voiture : 0,6",
+        "Chat : 0,5 ; voiture : 0,5"
+      ],
+      "answer": 1,
+      "explanation_md": "$\\tilde{y} = 0{,}6\\, y_{\\text{chat}} + 0{,}4\\, y_{\\text{voiture}}$."
+    },
+    {
+      "question_md": "Pourquoi RandAugment a-t-il largement remplacé AutoAugment en pratique ?",
+      "choices": [
+        "Il obtient des résultats proches avec seulement deux hyperparamètres, sans recherche coûteuse",
+        "Il est toujours nettement meilleur",
+        "Il n’utilise aucune transformation géométrique",
+        "Il fonctionne sans GPU"
+      ],
+      "answer": 0,
+      "explanation_md": "La recherche d’AutoAugment demandait des milliers d’heures GPU ; RandAugment se règle par une petite grille sur $N$ et $M$."
+    },
+    {
+      "question_md": "Ta précision d’entraînement chute après l’ajout de CutMix, mais la précision de validation monte. Que se passe-t-il ?",
+      "choices": [
+        "Un bug dans le chargeur de données",
+        "Le modèle sous-apprend gravement",
+        "Le learning rate est trop élevé",
+        "C’est normal : les cibles mélangées rendent la tâche d’entraînement plus difficile, et la généralisation s’améliore"
+      ],
+      "answer": 3,
+      "explanation_md": "La précision sur des cibles mélangées n’a pas le même sens ; c’est la validation qui compte."
+    },
+    {
+      "question_md": "En segmentation, tu appliques un recadrage aléatoire aux images. Que faut-il faire des masques ?",
+      "choices": [
+        "Rien",
+        "Les recalculer avec un modèle",
+        "Leur appliquer exactement le même recadrage",
+        "Les flouter"
+      ],
+      "answer": 2,
+      "explanation_md": "Image et masque doivent rester alignés pixel par pixel."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Pourquoi l’augmentation de données améliore-t-elle la généralisation ? Donne des exemples adaptés et inadaptés.",
+      "rubric": [
+        "Plus de diversité vue : réduit le surapprentissage",
+        "Enseigne des invariances (position, éclairage, cadrage)",
+        "Condition : préserver l’étiquette, dépend de la tâche",
+        "Exemples : retournement horizontal bon pour des animaux, mauvais pour du texte ou des chiffres ; couleur mauvaise pour des fleurs"
+      ],
+      "model_answer_md": "L’augmentation fait voir au réseau, à chaque époque, une version différente de chaque image, ce qui revient à agrandir le jeu de données et réduit le surapprentissage. Surtout, elle encode des connaissances a priori sur la tâche : si l’on recadre, retourne ou change l’éclairage d’une photo de chat sans changer son étiquette, le modèle apprend que la classe ne dépend pas de ces facteurs. La condition est que la transformation préserve l’étiquette, ce qui dépend du problème. Le retournement horizontal convient à des photos d’animaux, mais pas à du texte ni à des chiffres, où un 6 retourné peut devenir un 9. Modifier fortement les couleurs aide pour reconnaître des objets, mais détruit l’information quand la couleur est discriminante, par exemple pour distinguer des espèces de fleurs ou lire un feu de circulation."
+    },
+    {
+      "question_md": "Explique mixup et CutMix, et pourquoi mélanger des images peut aider alors que les images mélangées ne ressemblent à rien de réel.",
+      "rubric": [
+        "Formules : combinaison convexe (mixup) ou collage d’une région (CutMix), étiquettes mélangées",
+        "Régularise : comportement linéaire entre exemples, frontières de décision plus douces",
+        "Améliore calibration et robustesse (étiquettes bruitées, exemples adverses)",
+        "CutMix garde des images localement naturelles et pousse à utiliser tout l’objet"
+      ],
+      "model_answer_md": "mixup prend deux images et forme leur moyenne pondérée par $\\lambda$, et fait de même avec leurs étiquettes : la cible devient par exemple 70 % chat et 30 % chien. CutMix colle plutôt un rectangle d’une image dans l’autre, avec des étiquettes proportionnelles aux surfaces. Ces images ne sont pas réalistes, mais elles imposent une contrainte utile : entre deux exemples, les prédictions doivent varier progressivement. Le modèle ne peut plus tracer des frontières de décision abruptes collées aux exemples d’entraînement, ce qui régularise, améliore la calibration et rend plus robuste aux étiquettes bruitées. CutMix a un avantage supplémentaire : chaque région reste localement naturelle, et comme une partie de l’objet peut être masquée, le modèle apprend à s’appuyer sur l’ensemble de l’objet plutôt que sur un seul détail."
+    }
+  ]
+}

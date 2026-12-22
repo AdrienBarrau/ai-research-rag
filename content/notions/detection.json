@@ -1,0 +1,144 @@
+{
+  "id": "detection",
+  "domain": "vision",
+  "title": "Détection d'objets",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 18,
+  "summary": "Des propositions de régions (Faster R-CNN) à la prédiction d'ensemble (DETR).",
+  "sheet": {
+    "intuition_md": "Classer une image répond à « qu’y a-t-il ? ». La **détection** répond à « **quoi** et **où** ? » : pour chaque objet, une **boîte englobante** et une **classe**. La difficulté : on ne sait pas à l’avance **combien** d’objets il y a, ni à quelle taille.\n\n**Faster R-CNN** (2015) est l’aboutissement de l’approche **en deux étapes** :\n1. un **réseau de propositions de régions** (*RPN*) parcourt la carte de caractéristiques d’un CNN et, à chaque position, évalue des **ancres**, des boîtes de référence de plusieurs tailles et proportions : contient-elle un objet ? comment l’ajuster ?\n2. les meilleures propositions sont découpées dans la carte (*RoI pooling*), puis **classées** et **affinées**.\n\nComme le réseau prédit beaucoup de boîtes qui se recouvrent pour un même objet, on les filtre par **suppression des non-maxima** (*NMS*) : on garde la plus sûre et on supprime celles qui la chevauchent trop.\n\nLes détecteurs **en une étape** comme **YOLO** prédisent directement boîtes et classes sur une grille, plus vite, ce qui les a imposés en temps réel.\n\n**DETR** (2020) change de point de vue : la détection est une **prédiction d’ensemble**. Un CNN extrait des caractéristiques, un Transformer encodeur-décodeur les traite, et **100 requêtes d’objets** apprises produisent chacune une boîte ou « pas d’objet ». À l’entraînement, un **appariement hongrois** associe chaque objet réel à exactement une prédiction. Plus d’ancres, plus de NMS : un pipeline entièrement de bout en bout. Ses défauts initiaux (convergence lente, petits objets) ont été corrigés par ses successeurs (Deformable DETR, DINO, RT-DETR).",
+    "formalism_md": "**IoU** (*intersection over union*) entre deux boîtes $A$ et $B$ :\n$$\\mathrm{IoU}(A, B) = \\frac{|A \\cap B|}{|A \\cup B|}$$\nUne détection est un vrai positif si sa classe est juste et son IoU avec un objet réel dépasse un seuil (0,5 par exemple). La métrique standard de COCO est la **mAP** moyennée sur les seuils d’IoU de 0,5 à 0,95.\n\n**Régression de boîte** dans Faster R-CNN, relativement à une ancre $(x_a, y_a, w_a, h_a)$ :\n$$t_x = \\frac{x - x_a}{w_a}, \\quad t_y = \\frac{y - y_a}{h_a}, \\quad t_w = \\log \\frac{w}{w_a}, \\quad t_h = \\log \\frac{h}{h_a}$$\nPerte totale : classification objet / fond (ou par classe) + Smooth L1 sur les $t$.\n\n**DETR** : $N$ prédictions $\\hat{y}_i$, objets réels $y_j$ complétés par « pas d’objet » $\\varnothing$. On cherche la permutation optimale :\n$$\\hat{\\sigma} = \\arg\\min_{\\sigma} \\sum_{i} \\mathcal{L}_{\\mathrm{match}}\\big(y_i, \\hat{y}_{\\sigma(i)}\\big)$$\npar l’algorithme hongrois, où le coût combine probabilité de classe, distance L1 entre boîtes et **GIoU**. La perte est ensuite calculée sur les paires appariées. Chaque objet n’ayant qu’une prédiction associée, les doublons sont pénalisés : la NMS devient inutile.",
+    "example_md": "**IoU** : $A = [0, 2] \\times [0, 2]$, $B = [1, 3] \\times [1, 3]$.\n- intersection : $[1, 2] \\times [1, 2]$, aire 1 ;\n- union : $4 + 4 - 1 = 7$ ;\n- $\\mathrm{IoU} = 1/7 \\approx 0{,}14$ : les boîtes se recouvrent peu.\n\n**NMS** avec un seuil d’IoU de 0,5, sur trois boîtes « chien » :\n\n| Boîte | Score | IoU avec la boîte 1 | Décision |\n|---|---|---|---|\n| 1 | 0,95 | — | gardée |\n| 2 | 0,90 | 0,80 | supprimée (doublon) |\n| 3 | 0,60 | 0,10 | gardée (un autre chien) |\n\n**Ancres** de Faster R-CNN : 3 tailles × 3 proportions = **9 ancres** par position. Sur une carte de $50 \\times 38$, cela fait environ 17 000 ancres évaluées par le RPN.\n\n```python\nfrom torchvision.ops import nms, box_iou\nkeep = nms(boxes, scores, iou_threshold=0.5)   # indices des boîtes gardées\n```",
+    "pitfalls": [
+      "Régler le seuil de NMS sans regarder les scènes denses : trop bas, il supprime des objets réels qui se chevauchent (une foule) ; trop haut, il laisse des doublons.",
+      "Comparer des mAP calculées différemment : mAP@0,5 et mAP@[0,5:0,95] de COCO ne sont pas comparables.",
+      "Oublier les petits objets : ils occupent peu de pixels sur les cartes de caractéristiques grossières ; des pyramides de caractéristiques (FPN) sont nécessaires.",
+      "Entraîner DETR comme un CNN classique : la version originale demande des centaines d’époques ; ses successeurs convergent bien plus vite.",
+      "Augmenter les images sans transformer les boîtes : recadrages et retournements doivent être appliqués aux annotations."
+    ],
+    "connections": [
+      { "id": "cnn", "why": "Les détecteurs s’appuient sur un CNN (ou un ViT) pour extraire les caractéristiques." },
+      { "id": "transformer-architecture", "why": "DETR utilise un Transformer encodeur-décodeur avec des requêtes d’objets." },
+      { "id": "segmentation", "why": "Mask R-CNN étend Faster R-CNN en prédisant un masque par objet." },
+      { "id": "data-augmentation", "why": "Les augmentations géométriques doivent transformer aussi les boîtes." },
+      { "id": "vit", "why": "Les détecteurs modernes utilisent souvent des ViT comme dorsale." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1506.01497",
+        "title": "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+        "year": 2015,
+        "why": "Le réseau de propositions de régions à ancres, partagé avec le détecteur."
+      },
+      {
+        "arxiv_id": "2005.12872",
+        "title": "End-to-End Object Detection with Transformers",
+        "year": 2020,
+        "why": "DETR : détection comme prédiction d’ensemble, appariement hongrois, sans ancres ni NMS."
+      },
+      {
+        "arxiv_id": "1506.02640",
+        "title": "You Only Look Once: Unified, Real-Time Object Detection",
+        "year": 2015,
+        "why": "YOLO : détection en une seule passe, en temps réel."
+      },
+      {
+        "arxiv_id": "2010.04159",
+        "title": "Deformable DETR: Deformable Transformers for End-to-End Object Detection",
+        "year": 2020,
+        "why": "Attention déformable : DETR converge environ 10 fois plus vite et gère mieux les petits objets."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Que prédit un détecteur d’objets ?", "back_md": "Pour chaque objet, une boîte englobante et une classe (avec un score)." },
+    { "front_md": "Définition de l’IoU ?", "back_md": "L’aire de l’intersection de deux boîtes divisée par l’aire de leur union." },
+    { "front_md": "Les deux étapes de Faster R-CNN ?", "back_md": "Propositions de régions par le RPN, puis classification et affinage de chaque région." },
+    { "front_md": "Qu’est-ce qu’une ancre ?", "back_md": "Une boîte de référence de taille et proportion fixées, que le réseau classe et ajuste." },
+    { "front_md": "À quoi sert la NMS ?", "back_md": "À supprimer les détections en double qui chevauchent fortement une détection plus sûre." },
+    { "front_md": "Idée centrale de DETR ?", "back_md": "Prédire un ensemble de boîtes avec des requêtes d’objets, apparié aux objets réels par l’algorithme hongrois." },
+    { "front_md": "Pourquoi DETR n’a-t-il pas besoin de NMS ?", "back_md": "L’appariement un à un pénalise les doublons pendant l’entraînement." },
+    { "front_md": "Qu’est-ce que la mAP de COCO ?", "back_md": "La précision moyenne, moyennée sur les classes et sur les seuils d’IoU de 0,5 à 0,95." },
+    { "front_md": "Principal avantage des détecteurs en une étape comme YOLO ?", "back_md": "La vitesse, adaptée au temps réel." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Deux boîtes de même taille se recouvrent sur la moitié de leur aire. Quel est leur IoU ?",
+      "choices": [
+        "0,5",
+        "Environ 0,33",
+        "0,25",
+        "0,67"
+      ],
+      "answer": 1,
+      "explanation_md": "Aires 1 et 1, intersection 0,5, union $1 + 1 - 0{,}5 = 1{,}5$ : $\\mathrm{IoU} = 0{,}5 / 1{,}5 \\approx 0{,}33$."
+    },
+    {
+      "question_md": "Ton détecteur de piétons rate des personnes dans les foules denses. Quel réglage de post-traitement examiner ?",
+      "choices": [
+        "Le seuil d’IoU de la NMS, trop bas, qui supprime des piétons voisins",
+        "Le learning rate",
+        "La taille du batch",
+        "Le nombre de classes"
+      ],
+      "answer": 0,
+      "explanation_md": "Quand des objets réels se chevauchent fortement, une NMS agressive les prend pour des doublons."
+    },
+    {
+      "question_md": "Dans DETR, que se passe-t-il pour une requête d’objet qui n’est appariée à aucun objet réel ?",
+      "choices": [
+        "Elle est supprimée du modèle",
+        "Elle est appariée au hasard",
+        "Elle est entraînée à prédire la classe « pas d’objet »",
+        "Elle est ignorée par la perte"
+      ],
+      "answer": 2,
+      "explanation_md": "Les objets réels sont complétés par $\\varnothing$ ; les requêtes en trop apprennent à ne rien prédire."
+    },
+    {
+      "question_md": "Pourquoi Faster R-CNN utilise-t-il plusieurs ancres par position ?",
+      "choices": [
+        "Pour accélérer l’inférence",
+        "Pour supprimer la NMS",
+        "Pour classer plus de catégories",
+        "Pour couvrir des objets de tailles et de proportions différentes"
+      ],
+      "answer": 3,
+      "explanation_md": "Un piéton est haut et étroit, une voiture large ; plusieurs ancres donnent un bon point de départ pour chaque forme."
+    },
+    {
+      "question_md": "Quel défaut principal de la version originale de DETR ses successeurs ont-ils corrigé ?",
+      "choices": [
+        "L’usage d’ancres",
+        "Une convergence très lente et de faibles performances sur les petits objets",
+        "La nécessité d’une NMS",
+        "L’impossibilité de détecter plusieurs objets"
+      ],
+      "answer": 1,
+      "explanation_md": "DETR demandait environ 500 époques ; Deformable DETR, avec une attention parcimonieuse et multi-échelle, converge environ 10 fois plus vite."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le fonctionnement de Faster R-CNN, de l’image aux détections finales.",
+      "rubric": [
+        "Dorsale CNN produisant une carte de caractéristiques",
+        "RPN : ancres à chaque position, score d’objet et régression de boîte",
+        "RoI pooling des meilleures propositions, puis classification et affinage",
+        "NMS pour supprimer les doublons"
+      ],
+      "model_answer_md": "L’image passe d’abord dans un CNN qui produit une carte de caractéristiques. Le réseau de propositions de régions parcourt cette carte : à chaque position, il considère plusieurs ancres de tailles et de proportions différentes, prédit pour chacune la probabilité qu’elle contienne un objet et un ajustement de ses coordonnées. On garde quelques centaines des meilleures propositions, après une première NMS. Chaque proposition est découpée dans la carte de caractéristiques et ramenée à une taille fixe par RoI pooling, puis une petite tête prédit sa classe et affine encore sa boîte. Enfin, une suppression des non-maxima par classe élimine les détections redondantes qui chevauchent trop une détection plus sûre. Le RPN partage la dorsale avec le détecteur, ce qui rend les propositions presque gratuites."
+    },
+    {
+      "question_md": "En quoi DETR change-t-il la façon de poser le problème de la détection ? Quels avantages et quels inconvénients ?",
+      "rubric": [
+        "Détection comme prédiction d’ensemble avec un nombre fixe de requêtes",
+        "Appariement hongrois un à un entre prédictions et objets réels",
+        "Avantages : pas d’ancres ni de NMS, pipeline de bout en bout, raisonnement global par l’attention",
+        "Inconvénients initiaux : convergence lente, petits objets ; corrigés par Deformable DETR et successeurs"
+      ],
+      "model_answer_md": "Les détecteurs classiques produisent un très grand nombre de boîtes candidates à partir d’ancres, puis les filtrent avec des heuristiques comme la NMS. DETR pose plutôt la détection comme la prédiction directe d’un ensemble : un Transformer décodeur reçoit un nombre fixe de requêtes d’objets apprises, et chacune prédit une boîte et une classe, ou « pas d’objet ». À l’entraînement, l’algorithme hongrois associe chaque objet réel à exactement une prédiction, ce qui pénalise les doublons. Le pipeline devient entièrement différentiable et sans réglages manuels d’ancres ou de NMS, et l’attention permet de raisonner sur les relations entre objets dans toute l’image. En revanche, la version originale convergeait très lentement et détectait mal les petits objets, car l’attention globale sur des cartes de haute résolution coûte cher. Deformable DETR et ses successeurs ont corrigé ces défauts avec une attention parcimonieuse et multi-échelle."
+    }
+  ]
+}
