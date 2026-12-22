@@ -1,0 +1,138 @@
+{
+  "id": "dqn",
+  "domain": "reinforcement-learning",
+  "title": "Q-learning profond (DQN)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Approximer la fonction Q avec un réseau — replay buffer et réseau cible.",
+  "sheet": {
+    "intuition_md": "Le **Q-learning** apprend la valeur de chaque action dans chaque état à partir de l’expérience, sans connaître les règles du jeu : après chaque transition $(s, a, r, s')$, on rapproche $Q(s, a)$ de la cible $r + \\gamma \\max_{a'} Q(s', a')$. Avec un tableau, cela marche pour quelques milliers d’états. Pour un jeu Atari, l’état est une image : il faut une **fonction** qui généralise, un réseau de neurones.\n\nMais combiner Q-learning et réseau profond est notoirement **instable** : les transitions successives sont très corrélées, et la cible bouge à chaque mise à jour puisqu’elle dépend du même réseau. **DQN** (DeepMind, 2013 puis 2015 dans *Nature*) introduit deux stabilisateurs :\n- un **replay buffer** : on stocke le dernier million de transitions et on entraîne sur des mini-lots tirés **au hasard**, ce qui casse les corrélations et réutilise chaque expérience plusieurs fois ;\n- un **réseau cible** : une copie figée du réseau, mise à jour seulement toutes les quelques milliers d’étapes, qui calcule les cibles. La cible ne poursuit plus sa propre queue.\n\nAvec 4 images empilées en entrée, un CNN et une exploration **ε-greedy** (action aléatoire avec probabilité ε), le même algorithme, avec les mêmes hyperparamètres, atteint un niveau humain sur une grande partie de 49 jeux Atari, directement depuis les pixels.\n\n**Double DQN** (2015) corrige un biais systématique : le $\\max$ sur des estimations bruitées **surestime** les valeurs. La solution : le réseau en ligne **choisit** l’action, le réseau cible l’**évalue**. D’autres améliorations (replay prioritaire, architecture *dueling*, retours multi-étapes, distributions de valeur) ont été combinées dans **Rainbow**.",
+    "formalism_md": "**Perte de DQN** sur un mini-lot tiré du buffer $\\mathcal{D}$ :\n$$\\mathcal{L}(\\theta) = \\mathbb{E}_{(s, a, r, s') \\sim \\mathcal{D}}\\Big[\\big(y - Q_\\theta(s, a)\\big)^2\\Big], \\qquad y = r + \\gamma \\max_{a'} Q_{\\theta^-}(s', a')$$\noù $\\theta^-$ sont les paramètres du réseau cible, copiés depuis $\\theta$ toutes les $C$ étapes (ou mis à jour en moyenne glissante $\\theta^- \\leftarrow \\tau \\theta + (1 - \\tau) \\theta^-$). Pour un état terminal, $y = r$. On utilise souvent la perte de Huber plutôt que le carré pour limiter l’effet des grandes erreurs.\n\n**Biais de surestimation** : si $\\hat{Q}(s', a') = Q(s', a') + \\epsilon_{a'}$ avec un bruit centré, alors\n$$\\mathbb{E}\\big[\\max_{a'} \\hat{Q}(s', a')\\big] \\geq \\max_{a'} Q(s', a')$$\net ce biais se propage par les cibles de Bellman.\n\n**Double DQN** :\n$$y = r + \\gamma\\, Q_{\\theta^-}\\Big(s',\\ \\arg\\max_{a'} Q_\\theta(s', a')\\Big)$$\n\n**Politique d’exploration** : $\\varepsilon$-greedy, avec $\\varepsilon$ décroissant linéairement de 1 à 0,1 (ou 0,01) sur le premier million d’étapes.\n\nDQN est **hors politique** (*off-policy*) : il apprend la valeur de la politique gloutonne à partir de données collectées par une autre politique, ce qui autorise le replay.",
+    "example_md": "**Une mise à jour** : transition $(s, a, r = 1, s')$, $\\gamma = 0{,}99$, le réseau cible donne $Q_{\\theta^-}(s', \\cdot) = [2{,}0;\\ 3{,}5;\\ 1{,}0]$.\n$$y = 1 + 0{,}99 \\times 3{,}5 = 4{,}465$$\nSi $Q_\\theta(s, a) = 4{,}0$, l’erreur vaut $0{,}465$ et le gradient rapproche $Q_\\theta(s, a)$ de 4,465.\n\n**Surestimation** : supposons que toutes les actions aient une vraie valeur 0 et que les estimations aient un bruit gaussien d’écart-type 1. Avec 4 actions, le maximum des estimations vaut en moyenne $\\approx 1{,}03$ : on croit gagner 1 alors qu’on ne gagne rien. Double DQN choisit l’action avec un réseau et l’évalue avec l’autre, dont le bruit est indépendant : l’estimation retombe près de 0.\n\n```python\nimport torch, torch.nn.functional as F\n\ns, a, r, s2, done = buffer.sample(32)\nq = online(s).gather(1, a.unsqueeze(1)).squeeze(1)\nwith torch.no_grad():\n    a2 = online(s2).argmax(1, keepdim=True)              # choix : réseau en ligne\n    q2 = target(s2).gather(1, a2).squeeze(1)              # évaluation : réseau cible\n    y = r + 0.99 * (1 - done) * q2                        # Double DQN\nloss = F.smooth_l1_loss(q, y)\n```",
+    "pitfalls": [
+      "Calculer la cible avec le réseau en cours d’apprentissage, sans réseau cible : la cible bouge à chaque pas et l’apprentissage diverge souvent.",
+      "Entraîner sur les transitions dans l’ordre où elles arrivent : elles sont très corrélées et le réseau oublie ce qu’il a appris ailleurs.",
+      "Oublier de couper le bootstrap aux états terminaux : la valeur d’un état de fin de partie se met à dépendre d’un état qui n’existe pas.",
+      "Ignorer la « triade mortelle » : approximation de fonction, bootstrap et apprentissage hors politique réunis peuvent faire diverger les valeurs.",
+      "Appliquer DQN à des actions continues : le $\\max_{a'}$ devient une optimisation à part entière ; on utilise plutôt des méthodes actor-critic (DDPG, SAC)."
+    ],
+    "connections": [
+      { "id": "mdp", "why": "DQN approxime la solution de l’équation de Bellman d’optimalité." },
+      { "id": "cnn", "why": "Un CNN transforme les images du jeu en valeurs d’actions." },
+      { "id": "policy-gradients", "why": "L’autre grande famille, qui optimise directement la politique." },
+      { "id": "offline-rl", "why": "Le RL hors ligne pousse à l’extrême l’apprentissage à partir d’un buffer fixe." },
+      { "id": "model-based-rl", "why": "MuZero a dépassé DQN et ses successeurs sur Atari en planifiant avec un modèle appris." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1312.5602",
+        "title": "Playing Atari with Deep Reinforcement Learning",
+        "year": 2013,
+        "why": "DQN : Q-learning avec un CNN et un replay buffer, directement depuis les pixels."
+      },
+      {
+        "arxiv_id": "1509.06461",
+        "title": "Deep Reinforcement Learning with Double Q-learning",
+        "year": 2015,
+        "why": "Double DQN : découpler choix et évaluation de l’action pour corriger la surestimation."
+      },
+      {
+        "arxiv_id": "1710.02298",
+        "title": "Rainbow: Combining Improvements in Deep Reinforcement Learning",
+        "year": 2017,
+        "why": "Combine six améliorations de DQN et mesure l’apport de chacune."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Cible de DQN ?", "back_md": "$y = r + \\gamma \\max_{a'} Q_{\\theta^-}(s', a')$, calculée avec le réseau cible." },
+    { "front_md": "À quoi sert le replay buffer ?", "back_md": "Casser les corrélations entre transitions successives et réutiliser chaque expérience plusieurs fois." },
+    { "front_md": "À quoi sert le réseau cible ?", "back_md": "Stabiliser les cibles en les calculant avec une copie figée, mise à jour rarement." },
+    { "front_md": "Qu’est-ce que l’exploration ε-greedy ?", "back_md": "Choisir une action aléatoire avec probabilité ε, sinon l’action de plus grande valeur." },
+    { "front_md": "Pourquoi DQN surestime-t-il les valeurs ?", "back_md": "Le max sur des estimations bruitées est biaisé vers le haut, et le biais se propage par les cibles." },
+    { "front_md": "Cible de Double DQN ?", "back_md": "$r + \\gamma\\, Q_{\\theta^-}(s', \\arg\\max_{a'} Q_\\theta(s', a'))$ : le réseau en ligne choisit, le réseau cible évalue." },
+    { "front_md": "Pourquoi DQN peut-il utiliser un replay buffer ?", "back_md": "Parce que le Q-learning est hors politique : il apprend la politique gloutonne à partir de données d’autres politiques." },
+    { "front_md": "Qu’est-ce que la triade mortelle ?", "back_md": "Approximation de fonction, bootstrap et apprentissage hors politique : leur combinaison peut faire diverger." },
+    { "front_md": "Pourquoi empiler 4 images dans DQN pour Atari ?", "back_md": "Pour rendre l’état approximativement markovien (vitesse et direction des objets)." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Transition avec $r = 0$, $\\gamma = 0{,}9$, et $Q_{\\theta^-}(s', \\cdot) = [1;\\ 5;\\ 2]$. Quelle est la cible de DQN ?",
+      "choices": [
+        "5",
+        "2,7",
+        "4,5",
+        "0"
+      ],
+      "answer": 2,
+      "explanation_md": "$y = 0 + 0{,}9 \\times \\max(1, 5, 2) = 4{,}5$."
+    },
+    {
+      "question_md": "Que se passe-t-il typiquement si l’on supprime le réseau cible ?",
+      "choices": [
+        "L’apprentissage devient plus stable",
+        "Les cibles bougent à chaque mise à jour et les valeurs peuvent osciller ou diverger",
+        "L’exploration disparaît",
+        "Le replay buffer devient inutile"
+      ],
+      "answer": 1,
+      "explanation_md": "La cible dépend alors des paramètres qu’on modifie : c’est une régression vers une cible mouvante."
+    },
+    {
+      "question_md": "Pourquoi tirer les mini-lots au hasard dans le buffer plutôt que d’utiliser les dernières transitions ?",
+      "choices": [
+        "Pour casser les corrélations temporelles et éviter d’oublier les autres situations",
+        "Pour accélérer le calcul GPU",
+        "Pour supprimer le besoin d’exploration",
+        "Pour rendre l’apprentissage sur politique"
+      ],
+      "answer": 0,
+      "explanation_md": "Des transitions consécutives se ressemblent ; un échantillonnage aléatoire donne des mini-lots plus proches de données i.i.d."
+    },
+    {
+      "question_md": "Ton agent DQN croit qu’un état vaut 50, alors que les retours réels observés tournent autour de 20. Quelle amélioration essayer ?",
+      "choices": [
+        "Augmenter ε",
+        "Supprimer le replay buffer",
+        "Augmenter $\\gamma$",
+        "Double DQN, pour réduire la surestimation"
+      ],
+      "answer": 3,
+      "explanation_md": "Une surestimation systématique est le symptôme classique du biais du max."
+    },
+    {
+      "question_md": "Pourquoi DQN n’est-il pas adapté au contrôle d’un bras robotique avec des couples continus ?",
+      "choices": [
+        "Parce que les récompenses sont continues",
+        "Parce que le CNN ne gère pas les nombres réels",
+        "Parce que calculer $\\max_{a'} Q(s', a')$ sur un espace d’actions continu est un problème d’optimisation à chaque pas",
+        "Parce que $\\gamma$ doit valoir 1"
+      ],
+      "answer": 2,
+      "explanation_md": "Avec des actions discrètes, le max est une simple énumération ; en continu, on préfère un acteur qui propose l’action (DDPG, SAC)."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Pourquoi combiner Q-learning et réseaux profonds est-il instable, et comment DQN y remédie-t-il ?",
+      "rubric": [
+        "Transitions successives corrélées et non i.i.d.",
+        "Cible qui dépend du réseau en cours d’apprentissage (cible mouvante), bootstrap",
+        "Replay buffer : échantillonnage aléatoire, réutilisation",
+        "Réseau cible figé, mis à jour toutes les $C$ étapes ; perte de Huber, ε-greedy"
+      ],
+      "model_answer_md": "Le Q-learning met à jour l’estimation d’une action vers une cible qui dépend elle-même de l’estimation des actions suivantes. Avec un tableau, chaque mise à jour ne touche qu’une case ; avec un réseau, chaque mise à jour modifie aussi les valeurs de nombreux autres états, y compris celles qui servent de cibles, si bien que l’on poursuit une cible mouvante. De plus, les transitions collectées en jouant se suivent et se ressemblent, ce qui viole l’hypothèse de données indépendantes de la descente de gradient et provoque l’oubli des autres situations. DQN stocke donc les transitions dans un grand buffer et entraîne sur des mini-lots tirés au hasard, ce qui casse les corrélations et réutilise chaque expérience. Il calcule les cibles avec une copie figée du réseau, mise à jour seulement toutes les quelques milliers d’étapes, ce qui stabilise la régression. S’y ajoutent une perte de Huber, qui limite l’effet des grandes erreurs, et une exploration ε-greedy décroissante."
+    },
+    {
+      "question_md": "Explique le biais de surestimation du Q-learning et la solution de Double DQN.",
+      "rubric": [
+        "Le max sur des estimations bruitées est biaisé vers le haut (espérance du max ≥ max des espérances)",
+        "Le biais se propage par les cibles de Bellman et peut dégrader la politique",
+        "Double DQN : sélection par le réseau en ligne, évaluation par le réseau cible",
+        "Bruits peu corrélés : biais fortement réduit, sans coût supplémentaire"
+      ],
+      "model_answer_md": "La cible de Q-learning prend le maximum des valeurs estimées des actions suivantes. Or ces estimations sont bruitées, et le maximum de plusieurs quantités bruitées est en moyenne supérieur au maximum de leurs vraies valeurs : si quatre actions valent toutes zéro avec un bruit d’écart-type 1, le maximum estimé vaut environ 1. Ce biais entre dans la cible, se propage d’un état à l’autre par les mises à jour de Bellman, et peut faire préférer des actions simplement mal estimées. Double DQN sépare les deux rôles du maximum : le réseau en ligne choisit l’action qui semble la meilleure, et le réseau cible évalue cette action. Comme les erreurs des deux réseaux sont en partie indépendantes, une action surestimée par hasard par le premier n’est généralement pas surestimée par le second. Le biais diminue fortement, les politiques s’améliorent, et cela ne coûte presque rien puisque les deux réseaux existent déjà."
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "id": "offline-rl",
+  "domain": "reinforcement-learning",
+  "title": "RL hors ligne",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Apprendre d'un jeu de données fixe, sans interagir.",
+  "sheet": {
+    "intuition_md": "Dans beaucoup de domaines, explorer est **impossible ou dangereux** : on ne teste pas des traitements au hasard sur des patients, ni des manœuvres aléatoires sur une voiture autonome. En revanche, on dispose souvent de **grandes quantités de données** déjà collectées : dossiers médicaux, journaux de conduite, historiques de recommandation. Le **RL hors ligne** (*offline RL*) cherche la meilleure politique possible à partir de ce **jeu de données fixe**, sans aucune nouvelle interaction.\n\nOn pourrait croire qu’il suffit de lancer un Q-learning sur ces données. C’est un échec classique, à cause du **décalage de distribution**. La cible de Bellman contient $\\max_{a'} Q(s', a')$ : elle interroge le réseau sur des actions **jamais vues** dans les données. Leurs valeurs sont arbitraires, souvent **surestimées**, et le max les choisit précisément. En ligne, l’agent essaierait ces actions et découvrirait son erreur ; hors ligne, rien ne la corrige, et l’erreur se propage.\n\nTrois familles de solutions :\n- **contraindre la politique** à rester proche des actions des données (BCQ, TD3+BC) ;\n- être **conservateur** : **CQL** pénalise les valeurs Q des actions hors des données, pour obtenir une borne inférieure de la vraie valeur ;\n- **ne jamais interroger** d’actions hors données : **IQL** n’utilise que les actions du jeu de données dans ses cibles.\n\nUne autre voie abandonne Bellman : le **Decision Transformer** (2021) traite le RL comme de la **modélisation de séquences**. Un GPT lit des trajectoires (retour restant à obtenir, état, action, …) et apprend à prédire l’action. À l’inférence, on lui donne le **retour souhaité** : « joue comme quelqu’un qui va obtenir 90 points ». Simple et stable, mais limité par la qualité des trajectoires présentes dans les données.\n\nLe RL hors ligne est proche du post-entraînement des LLM : DPO apprend aussi sur des préférences fixes, sans interagir.",
+    "formalism_md": "**Données** : $\\mathcal{D} = \\{(s, a, r, s')\\}$ collectées par une politique de comportement $\\pi_\\beta$, inconnue.\n\n**Décalage de distribution** : la cible $y = r + \\gamma \\max_{a'} Q(s', a')$ évalue des $a'$ pour lesquels $\\pi_\\beta(a' \\mid s') \\approx 0$ ; l’erreur d’estimation n’y est jamais corrigée.\n\n**CQL** (*Conservative Q-Learning*) ajoute à l’erreur de Bellman un terme qui abaisse les valeurs Q en général et remonte celles des actions des données :\n$$\\min_Q\\ \\alpha\\, \\mathbb{E}_{s \\sim \\mathcal{D}}\\Big[\\log \\sum_a \\exp Q(s, a) - \\mathbb{E}_{a \\sim \\mathcal{D}}\\big[Q(s, a)\\big]\\Big] + \\frac{1}{2}\\, \\mathbb{E}_{\\mathcal{D}}\\Big[\\big(Q(s, a) - \\hat{\\mathcal{B}} Q(s, a)\\big)^2\\Big]$$\n\n**IQL** (*Implicit Q-Learning*) estime une valeur $V(s)$ par **régression d’expectile** sur les $Q(s, a)$ des actions du jeu de données ($\\tau \\approx 0{,}7$ à $0{,}9$ : proche du maximum, mais uniquement sur des actions observées), puis $Q(s, a) \\leftarrow r + \\gamma V(s')$. La politique est extraite par régression pondérée par l’avantage : $\\max_\\pi \\mathbb{E}_{\\mathcal{D}}[e^{\\beta (Q - V)} \\log \\pi(a \\mid s)]$.\n\n**Decision Transformer** : retour restant $\\hat{R}_t = \\sum_{t' \\geq t} r_{t'}$, séquence\n$$\\big(\\hat{R}_1, s_1, a_1,\\ \\hat{R}_2, s_2, a_2,\\ \\dots\\big)$$\nmodélisée par un Transformer causal entraîné à prédire $a_t$. À l’inférence : fixer $\\hat{R}_1$ au retour visé, puis le diminuer des récompenses reçues.",
+    "example_md": "**Surestimation hors données** : dans un état donné, le jeu de données ne contient que les actions « freiner » ($Q \\approx 5$) et « tourner » ($Q \\approx 4$). Le réseau, jamais entraîné sur « accélérer », lui attribue par hasard $Q = 12$. La cible de Bellman prend $\\max = 12$, la politique apprise choisit « accélérer », et aucune donnée ne viendra contredire cette erreur. CQL abaisserait cette valeur inconnue ; IQL ne la consulterait jamais.\n\n**Retours restants** pour une trajectoire de récompenses $[1;\\ 0;\\ 2;\\ 1]$ :\n\n| $t$ | 1 | 2 | 3 | 4 |\n|---|---|---|---|---|\n| $r_t$ | 1 | 0 | 2 | 1 |\n| $\\hat{R}_t$ | 4 | 3 | 3 | 1 |\n\nÀ l’inférence, si l’on demande $\\hat{R}_1 = 4$ et que l’on reçoit 1 à la première étape, le conditionnement suivant devient 3.\n\n```python\ndef returns_to_go(rewards):\n    rtg, total = [], 0.0\n    for r in reversed(rewards):\n        total += r\n        rtg.append(total)\n    return rtg[::-1]          # [4, 3, 3, 1]\n```",
+    "pitfalls": [
+      "Appliquer DQN ou SAC tels quels sur un jeu de données fixe : les valeurs des actions hors données explosent et la politique s’effondre.",
+      "Contraindre trop fort la politique : on se contente d’imiter le comportement des données sans l’améliorer.",
+      "Espérer dépasser largement les données avec peu de couverture : on ne peut pas apprendre la valeur de situations jamais observées.",
+      "Évaluer la politique uniquement hors ligne : estimer la performance d’une nouvelle politique à partir de données anciennes est lui-même difficile (*off-policy evaluation*).",
+      "Demander à un Decision Transformer un retour bien supérieur à ceux du jeu de données : il ne sait pas les atteindre et son comportement devient imprévisible."
+    ],
+    "connections": [
+      { "id": "dqn", "why": "Le RL hors ligne pousse à l’extrême l’apprentissage hors politique à partir d’un buffer fixe." },
+      { "id": "mdp", "why": "Le problème vient de la cible de Bellman évaluée sur des actions non observées." },
+      { "id": "transformer-architecture", "why": "Le Decision Transformer reformule le RL comme de la modélisation de séquences." },
+      { "id": "dpo", "why": "DPO apprend lui aussi hors ligne, sur des préférences fixes." },
+      { "id": "policy-gradients", "why": "IQL extrait la politique par une régression pondérée par l’avantage." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2005.01643",
+        "title": "Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Open Problems",
+        "year": 2020,
+        "why": "Le panorama de référence : décalage de distribution, familles de méthodes, problèmes ouverts."
+      },
+      {
+        "arxiv_id": "2106.01345",
+        "title": "Decision Transformer: Reinforcement Learning via Sequence Modeling",
+        "year": 2021,
+        "why": "Un GPT conditionné par le retour souhaité, sans équation de Bellman."
+      },
+      {
+        "arxiv_id": "2006.04779",
+        "title": "Conservative Q-Learning for Offline Reinforcement Learning",
+        "year": 2020,
+        "why": "CQL : pénaliser les valeurs des actions hors données pour obtenir une borne inférieure."
+      },
+      {
+        "arxiv_id": "2110.06169",
+        "title": "Offline Reinforcement Learning with Implicit Q-Learning",
+        "year": 2021,
+        "why": "IQL : régression d’expectile, sans jamais évaluer d’actions absentes des données."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que le RL hors ligne ?", "back_md": "Apprendre une politique à partir d’un jeu de données fixe, sans nouvelle interaction avec l’environnement." },
+    { "front_md": "Pourquoi le Q-learning naïf échoue-t-il hors ligne ?", "back_md": "Le max de la cible interroge des actions absentes des données, souvent surestimées, et rien ne corrige l’erreur." },
+    { "front_md": "Les trois familles de méthodes hors ligne ?", "back_md": "Contraindre la politique, régulariser les valeurs de façon conservatrice (CQL), ne pas interroger d’actions hors données (IQL)." },
+    { "front_md": "Principe de CQL ?", "back_md": "Abaisser les valeurs Q en général et remonter celles des actions observées : une borne inférieure de la vraie valeur." },
+    { "front_md": "Principe d’IQL ?", "back_md": "Estimer la valeur par régression d’expectile sur les seules actions des données, puis extraire la politique par régression pondérée." },
+    { "front_md": "Qu’est-ce que le retour restant (return-to-go) ?", "back_md": "La somme des récompenses de l’instant $t$ jusqu’à la fin de la trajectoire." },
+    { "front_md": "Comment utilise-t-on un Decision Transformer à l’inférence ?", "back_md": "On le conditionne par le retour souhaité, diminué des récompenses reçues au fil de l’épisode." },
+    { "front_md": "Limite du Decision Transformer ?", "back_md": "Il peine à dépasser la qualité des trajectoires présentes dans les données." },
+    { "front_md": "Lien entre RL hors ligne et LLM ?", "back_md": "DPO apprend lui aussi sur des données de préférences fixes, sans interaction." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quels sont les retours restants pour les récompenses $[0;\\ 2;\\ 0;\\ 3]$ ?",
+      "choices": [
+        "$[0;\\ 2;\\ 2;\\ 5]$",
+        "$[5;\\ 3;\\ 3;\\ 3]$",
+        "$[5;\\ 5;\\ 3;\\ 3]$",
+        "$[3;\\ 3;\\ 5;\\ 5]$"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\hat{R}_1 = 0 + 2 + 0 + 3 = 5$, $\\hat{R}_2 = 5$, $\\hat{R}_3 = 3$, $\\hat{R}_4 = 3$."
+    },
+    {
+      "question_md": "Ton DQN entraîné sur un jeu de données fixe affiche des valeurs Q qui grimpent sans limite, et sa politique est mauvaise. Cause ?",
+      "choices": [
+        "Les cibles reposent sur des actions jamais observées, surestimées et jamais corrigées",
+        "Le replay buffer est trop petit",
+        "L’exploration ε-greedy est trop faible",
+        "Le réseau cible est mis à jour trop rarement"
+      ],
+      "answer": 0,
+      "explanation_md": "C’est le décalage de distribution : sans interaction, l’erreur sur les actions hors données se propage par Bellman."
+    },
+    {
+      "question_md": "Que cherche à garantir CQL ?",
+      "choices": [
+        "Une exploration maximale",
+        "Une politique identique à celle des données",
+        "Des valeurs Q exactes partout",
+        "Des valeurs Q qui sous-estiment plutôt que surestiment, surtout hors des données"
+      ],
+      "answer": 3,
+      "explanation_md": "Être pessimiste sur l’inconnu évite que la politique choisisse des actions dont la valeur est une illusion."
+    },
+    {
+      "question_md": "Le jeu de données contient des trajectoires dont le meilleur retour est 50. Tu demandes 200 à un Decision Transformer. Que se passe-t-il probablement ?",
+      "choices": [
+        "Il obtient 200",
+        "Il refuse de jouer",
+        "Son comportement devient imprévisible, car ce conditionnement n’a jamais été vu",
+        "Il obtient exactement 50"
+      ],
+      "answer": 2,
+      "explanation_md": "Le modèle imite des comportements associés à des retours observés ; un retour hors distribution n’a pas de sens pour lui."
+    },
+    {
+      "question_md": "Pourquoi le RL hors ligne est-il attirant en médecine ?",
+      "choices": [
+        "Parce qu’il n’a pas besoin de récompense",
+        "Parce qu’on peut apprendre de dossiers existants sans expérimenter au hasard sur des patients",
+        "Parce qu’il est toujours meilleur que le RL en ligne",
+        "Parce qu’il n’utilise pas de réseau de neurones"
+      ],
+      "answer": 1,
+      "explanation_md": "L’exploration y est inacceptable ; les données historiques sont abondantes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le problème du décalage de distribution en RL hors ligne et deux façons de le traiter.",
+      "rubric": [
+        "La cible de Bellman évalue des actions absentes des données",
+        "Ces valeurs sont arbitraires, souvent surestimées ; le max les sélectionne ; pas de correction sans interaction",
+        "Méthode conservatrice (CQL) : pénaliser les valeurs hors données",
+        "Méthode « dans les données » (IQL) ou contrainte de politique (BCQ, TD3+BC)"
+      ],
+      "model_answer_md": "En RL hors ligne, on apprend à partir de données collectées par une autre politique. La cible de Bellman demande la valeur de la meilleure action dans l’état suivant, ce qui oblige à évaluer des actions qui n’apparaissent jamais dans les données pour cet état. Le réseau leur attribue des valeurs arbitraires, et le maximum choisit précisément celles qu’il surestime. En ligne, l’agent essaierait ces actions et corrigerait son erreur ; hors ligne, rien ne la contredit, et elle se propage d’un état à l’autre. Une première solution est d’être conservateur : CQL ajoute un terme qui abaisse les valeurs de toutes les actions et remonte celles des actions observées, si bien que les actions inconnues sont sous-évaluées. Une deuxième solution évite carrément de les consulter : IQL estime la valeur d’un état uniquement à partir des actions présentes dans les données, par une régression d’expectile, puis extrait la politique par une régression pondérée par l’avantage. On peut aussi contraindre la politique à rester proche du comportement des données."
+    },
+    {
+      "question_md": "Présente le Decision Transformer, ses avantages et ses limites par rapport aux méthodes fondées sur Bellman.",
+      "rubric": [
+        "Séquences (retour restant, état, action), Transformer causal qui prédit l’action",
+        "Inférence conditionnée par le retour souhaité",
+        "Avantages : simple, stable, supervisé, profite de l’échelle",
+        "Limites : pas d’assemblage de morceaux de trajectoires sous-optimales, retours hors distribution, environnements stochastiques"
+      ],
+      "model_answer_md": "Le Decision Transformer reformule le RL comme un problème de modélisation de séquences : chaque trajectoire devient une suite de triplets formés du retour restant à obtenir, de l’état et de l’action, et un Transformer causal apprend à prédire l’action à partir de ce qui précède. À l’inférence, on fixe le retour que l’on souhaite atteindre, et on le diminue au fur et à mesure des récompenses reçues : le modèle imite le comportement d’une trajectoire qui obtiendrait ce retour. L’approche est simple et stable, c’est un apprentissage supervisé, sans équation de Bellman ni valeurs surestimées, et elle profite des progrès des Transformers. Ses limites : elle combine mal des morceaux de trajectoires médiocres pour construire une trajectoire meilleure que toutes celles des données, ce que la programmation dynamique fait naturellement ; elle se comporte de façon imprévisible si on lui demande un retour jamais observé ; et dans des environnements très aléatoires, un bon retour peut venir de la chance plutôt que des actions."
+    }
+  ]
+}

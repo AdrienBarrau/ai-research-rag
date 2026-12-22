@@ -1,0 +1,138 @@
+{
+  "id": "ppo",
+  "domain": "reinforcement-learning",
+  "title": "PPO",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 16,
+  "summary": "Des mises à jour de politique prudentes grâce au clipping.",
+  "sheet": {
+    "intuition_md": "En policy gradient, un pas trop grand peut **ruiner la politique** : elle se met à faire n’importe quoi, et comme les données suivantes sont collectées par cette mauvaise politique, il est difficile de s’en remettre. On aimerait aussi **réutiliser** chaque lot de données pour plusieurs mises à jour, alors que le policy gradient suppose des données issues de la politique actuelle.\n\n**TRPO** (2015) résout ces problèmes en contraignant chaque mise à jour par une **divergence KL** maximale entre ancienne et nouvelle politique, mais demande une optimisation du second ordre compliquée.\n\n**PPO** (*Proximal Policy Optimization*, Schulman et al., 2017) obtient l’essentiel avec une astuce de quelques lignes : le **clipping**. On mesure combien la nouvelle politique a changé la probabilité de chaque action par le **ratio** $\\rho = \\pi_\\theta / \\pi_{\\mathrm{old}}$. Tant que $\\rho$ reste dans $[1 - \\epsilon, 1 + \\epsilon]$ (avec $\\epsilon = 0{,}2$), on optimise normalement. Au-delà, l’objectif devient **plat** : plus aucun gradient ne pousse à aller plus loin dans la direction favorable. La politique ne peut pas trop s’éloigner en une itération, même après plusieurs époques sur le même lot.\n\nL’objectif prend le **minimum** entre la version normale et la version clippée : c’est une borne **pessimiste**. On ignore les améliorations trop belles pour être vraies, mais on corrige toujours les dégradations.\n\nPPO est devenu l’algorithme de RL par défaut : simple, robuste, efficace, utilisé du contrôle robotique à **OpenAI Five** (Dota 2), et dans le **RLHF** d’InstructGPT et ChatGPT. Ses performances dépendent toutefois beaucoup de **détails d’implémentation** (normalisation des avantages et des observations, clipping de la valeur, learning rate décroissant).",
+    "formalism_md": "**Ratio de probabilité** : $\\rho_t(\\theta) = \\dfrac{\\pi_\\theta(a_t \\mid s_t)}{\\pi_{\\theta_{\\mathrm{old}}}(a_t \\mid s_t)}$, avec $\\rho_t(\\theta_{\\mathrm{old}}) = 1$.\n\n**Objectif clippé** :\n$$\\mathcal{L}^{\\mathrm{CLIP}}(\\theta) = \\mathbb{E}_t\\Big[\\min\\big(\\rho_t(\\theta)\\, \\hat{A}_t,\\ \\mathrm{clip}(\\rho_t(\\theta), 1 - \\epsilon, 1 + \\epsilon)\\, \\hat{A}_t\\big)\\Big]$$\n- si $\\hat{A}_t > 0$ : l’objectif croît avec $\\rho_t$ jusqu’à $1 + \\epsilon$, puis plafonne ;\n- si $\\hat{A}_t < 0$ : l’objectif croît quand $\\rho_t$ diminue jusqu’à $1 - \\epsilon$, puis plafonne.\n\n**Objectif complet** (à maximiser), avec un critique partagé ou séparé :\n$$\\mathcal{L}(\\theta) = \\mathbb{E}_t\\big[\\mathcal{L}^{\\mathrm{CLIP}}_t - c_1 \\big(V_\\theta(s_t) - \\hat{R}_t\\big)^2 + c_2\\, \\mathcal{H}\\big(\\pi_\\theta(\\cdot \\mid s_t)\\big)\\big]$$\n\n**Algorithme** :\n1. collecter $N \\times T$ transitions avec $\\pi_{\\theta_{\\mathrm{old}}}$ ($N$ environnements parallèles) ;\n2. calculer les avantages par GAE et les normaliser ;\n3. faire $K$ époques (3 à 10) de descente de gradient par mini-lots sur ces données ;\n4. $\\theta_{\\mathrm{old}} \\leftarrow \\theta$ et recommencer.\n\n**Comparaison avec TRPO** : $\\max_\\theta \\mathbb{E}[\\rho_t \\hat{A}_t]$ sous la contrainte $\\mathbb{E}[\\mathrm{KL}(\\pi_{\\mathrm{old}} \\| \\pi_\\theta)] \\leq \\delta$. Le clipping remplace la contrainte par une modification locale de l’objectif, optimisable avec Adam.",
+    "example_md": "Valeurs de l’objectif clippé avec $\\epsilon = 0{,}2$ :\n\n| Avantage $\\hat{A}$ | Ratio $\\rho$ | $\\rho \\hat{A}$ | $\\mathrm{clip}(\\rho)\\, \\hat{A}$ | min | Gradient ? |\n|---|---|---|---|---|---|\n| $+2$ | 1,1 | 2,2 | 2,2 | 2,2 | oui |\n| $+2$ | 1,5 | 3,0 | 2,4 | 2,4 | **non** (plafond atteint) |\n| $-1$ | 0,9 | −0,9 | −0,9 | −0,9 | oui |\n| $-1$ | 0,5 | −0,5 | −0,8 | −0,8 | **non** (plafond atteint) |\n| $-1$ | 1,5 | −1,5 | −1,2 | −1,5 | **oui** (on corrige) |\n\nLa dernière ligne montre la prudence : si la politique a **augmenté** la probabilité d’une mauvaise action, le min garde le terme non clippé et le gradient corrige.\n\n```python\nimport torch\n\ndef ppo_loss(logp_new, logp_old, adv, eps=0.2):\n    ratio = torch.exp(logp_new - logp_old)\n    unclipped = ratio * adv\n    clipped = torch.clamp(ratio, 1 - eps, 1 + eps) * adv\n    return -torch.min(unclipped, clipped).mean()     # à minimiser\n```",
+    "pitfalls": [
+      "Faire trop d’époques sur le même lot : malgré le clipping, la politique finit par trop s’éloigner ; on surveille le KL approximatif et on arrête tôt s’il dépasse un seuil.",
+      "Oublier de normaliser les avantages : l’échelle effective des mises à jour varie et l’entraînement devient instable.",
+      "Croire que le clipping garantit une contrainte de KL : il supprime l’incitation à s’éloigner, mais les mises à jour d’autres états peuvent quand même faire bouger le ratio au-delà de la borne.",
+      "Négliger les détails d’implémentation : normalisation des observations, clipping de la valeur, initialisation, learning rate décroissant ; ils expliquent une grande partie des écarts de performance.",
+      "Calculer le ratio avec des log-probabilités de l’ancienne politique recalculées après mise à jour : elles doivent être figées au moment de la collecte."
+    ],
+    "connections": [
+      { "id": "policy-gradients", "why": "PPO est un actor-critic avec GAE dont les mises à jour sont bornées." },
+      { "id": "rlhf", "why": "PPO est l’algorithme de RL du pipeline RLHF d’InstructGPT." },
+      { "id": "rl-verifiable", "why": "GRPO reprend l’objectif clippé de PPO, sans fonction de valeur." },
+      { "id": "adam", "why": "Le clipping rend l’objectif optimisable par un simple optimiseur du premier ordre." },
+      { "id": "model-based-rl", "why": "Dreamer entraîne aussi un acteur et un critique, mais dans un modèle du monde." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1707.06347",
+        "title": "Proximal Policy Optimization Algorithms",
+        "year": 2017,
+        "why": "L’objectif clippé : des mises à jour prudentes et plusieurs époques par lot."
+      },
+      {
+        "arxiv_id": "1502.05477",
+        "title": "Trust Region Policy Optimization",
+        "year": 2015,
+        "why": "Le précurseur : une contrainte de KL résolue par une optimisation du second ordre."
+      },
+      {
+        "arxiv_id": "2005.12729",
+        "title": "Implementation Matters in Deep Policy Gradients: A Case Study on PPO and TRPO",
+        "year": 2020,
+        "why": "Montre que les détails d’implémentation expliquent une grande part des gains attribués à PPO."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Ratio de probabilité de PPO ?", "back_md": "$\\rho_t = \\pi_\\theta(a_t \\mid s_t) / \\pi_{\\theta_{\\mathrm{old}}}(a_t \\mid s_t)$." },
+    { "front_md": "Objectif clippé de PPO ?", "back_md": "$\\mathbb{E}[\\min(\\rho \\hat{A},\\ \\mathrm{clip}(\\rho, 1 - \\epsilon, 1 + \\epsilon) \\hat{A})]$." },
+    { "front_md": "Valeur usuelle de $\\epsilon$ ?", "back_md": "0,2." },
+    { "front_md": "Pourquoi prendre le minimum ?", "back_md": "C’est une borne pessimiste : on ignore les gains trop beaux mais on corrige toujours les dégradations." },
+    { "front_md": "Que se passe-t-il quand $\\rho > 1 + \\epsilon$ avec un avantage positif ?", "back_md": "L’objectif est plat : plus de gradient pour augmenter encore la probabilité." },
+    { "front_md": "Avantage de PPO sur TRPO ?", "back_md": "Même idée de mises à jour prudentes, mais avec un optimiseur du premier ordre et quelques lignes de code." },
+    { "front_md": "Pourquoi PPO peut-il faire plusieurs époques sur un même lot ?", "back_md": "Le clipping empêche la politique de trop s’éloigner de celle qui a collecté les données." },
+    { "front_md": "Les trois termes de la perte complète de PPO ?", "back_md": "L’objectif clippé, l’erreur du critique, le bonus d’entropie." },
+    { "front_md": "Quel indicateur surveiller pendant les époques PPO ?", "back_md": "Le KL approximatif entre ancienne et nouvelle politique (arrêt anticipé s’il est trop grand)." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $\\epsilon = 0{,}2$, $\\hat{A} = 3$ et $\\rho = 1{,}4$, que vaut le terme de l’objectif clippé ?",
+      "choices": [
+        "4,2",
+        "3",
+        "3,6",
+        "2,4"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\min(1{,}4 \\times 3,\\ 1{,}2 \\times 3) = \\min(4{,}2;\\ 3{,}6) = 3{,}6$, et le gradient est nul."
+    },
+    {
+      "question_md": "Avantage $\\hat{A} = -2$, ratio $\\rho = 1{,}6$ : la nouvelle politique favorise une mauvaise action. Que fait PPO ?",
+      "choices": [
+        "Il garde le terme non clippé ($-3{,}2$) et le gradient fait baisser $\\rho$",
+        "Il ignore cet exemple",
+        "Il augmente encore $\\rho$",
+        "Il remet la politique à zéro"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\min(-3{,}2;\\ -2{,}4) = -3{,}2$ : le terme non clippé est retenu, et la dégradation est corrigée."
+    },
+    {
+      "question_md": "Quel problème du policy gradient « vanille » PPO cherche-t-il principalement à résoudre ?",
+      "choices": [
+        "L’impossibilité de gérer des actions discrètes",
+        "Des mises à jour trop grandes qui détruisent la politique, et la difficulté de réutiliser les données",
+        "L’absence de récompense",
+        "Le besoin d’un replay buffer"
+      ],
+      "answer": 1,
+      "explanation_md": "Le clipping borne l’ampleur de chaque mise à jour et autorise plusieurs époques sur le même lot."
+    },
+    {
+      "question_md": "Pendant les époques PPO, le KL approximatif entre ancienne et nouvelle politique dépasse largement ta cible. Que faire ?",
+      "choices": [
+        "Augmenter le learning rate",
+        "Augmenter $\\epsilon$",
+        "Supprimer le critique",
+        "Arrêter les époques pour ce lot (arrêt anticipé) ou réduire le learning rate"
+      ],
+      "answer": 3,
+      "explanation_md": "Le clipping ne garantit pas une borne de KL ; un arrêt anticipé sur le KL est une protection courante."
+    },
+    {
+      "question_md": "Pourquoi PPO est-il utilisé dans le RLHF ?",
+      "choices": [
+        "Parce qu’il ne demande aucune récompense",
+        "Parce qu’il n’utilise pas de réseau de neurones",
+        "Parce qu’il est stable, simple et permet des mises à jour prudentes d’un très grand modèle",
+        "Parce qu’il est hors politique"
+      ],
+      "answer": 2,
+      "explanation_md": "Un LLM est coûteux à faire diverger ; des pas bornés, avec en plus la pénalité KL vers la référence, gardent l’optimisation sous contrôle."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique l’objectif clippé de PPO et pourquoi il produit des mises à jour prudentes.",
+      "rubric": [
+        "Ratio $\\rho$ entre nouvelle et ancienne politique",
+        "Clip dans $[1 - \\epsilon, 1 + \\epsilon]$ : plus de gradient au-delà dans la direction favorable",
+        "Min : borne pessimiste, les dégradations restent corrigées",
+        "Permet plusieurs époques sur un même lot ; alternative simple à la contrainte KL de TRPO"
+      ],
+      "model_answer_md": "PPO mesure, pour chaque action collectée, le rapport entre sa probabilité sous la politique en cours d’optimisation et sous la politique qui a collecté les données. L’objectif de base est ce ratio multiplié par l’avantage, comme dans un policy gradient corrigé par échantillonnage d’importance. PPO calcule aussi une version où le ratio est borné entre $1 - \\epsilon$ et $1 + \\epsilon$, et prend le minimum des deux. Pour une bonne action, l’objectif augmente avec la probabilité jusqu’à $1 + \\epsilon$, puis devient plat : plus rien n’incite à aller plus loin. Pour une mauvaise action, même chose en dessous de $1 - \\epsilon$. En revanche, si la politique a évolué dans la mauvaise direction, le minimum garde le terme non borné et le gradient corrige. Cette borne pessimiste empêche la politique de s’éloigner trop de celle qui a collecté les données, ce qui permet de faire plusieurs époques sur le même lot. On obtient l’esprit de la contrainte de KL de TRPO avec un simple optimiseur du premier ordre."
+    },
+    {
+      "question_md": "Décris une itération complète de PPO, de la collecte des données à la mise à jour.",
+      "rubric": [
+        "Collecte de trajectoires avec la politique actuelle, souvent en parallèle",
+        "Calcul des valeurs, avantages par GAE, normalisation ; log-probabilités figées",
+        "Plusieurs époques de mini-lots : objectif clippé, perte du critique, entropie",
+        "Mise à jour de la politique de référence ; surveillance du KL et des détails d’implémentation"
+      ],
+      "model_answer_md": "On fait d’abord tourner la politique actuelle dans plusieurs environnements en parallèle pendant un nombre fixe d’étapes, en enregistrant états, actions, récompenses et log-probabilités des actions, qui resteront figées. Le critique estime la valeur de chaque état, ce qui permet de calculer les avantages par GAE et les retours cibles ; on normalise les avantages sur le lot. On effectue ensuite plusieurs époques, typiquement trois à dix, sur ces données découpées en mini-lots : pour chacun, on calcule le ratio entre nouvelle et ancienne probabilité, l’objectif clippé, l’erreur quadratique du critique et un bonus d’entropie, et on fait un pas d’Adam. On surveille le KL approximatif pour arrêter les époques s’il devient trop grand. Enfin, la politique mise à jour devient la nouvelle politique de collecte, et on recommence. Des détails comme la normalisation des observations, le clipping de la valeur ou un learning rate décroissant pèsent beaucoup sur les résultats."
+    }
+  ]
+}

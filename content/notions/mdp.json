@@ -1,0 +1,132 @@
+{
+  "id": "mdp",
+  "domain": "reinforcement-learning",
+  "title": "MDP, valeur & équations de Bellman",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 15,
+  "summary": "Le cadre formel : états, actions, récompenses, politiques.",
+  "sheet": {
+    "intuition_md": "L’**apprentissage par renforcement** (*RL*) étudie un **agent** qui agit dans un **environnement** pour maximiser une **récompense** cumulée, sans qu’on lui dise quelle action est la bonne. Il doit découvrir par essais et erreurs, et souvent sacrifier un gain immédiat pour un gain futur : perdre une pièce aux échecs pour gagner la partie.\n\nLe cadre formel est le **processus de décision markovien** (*MDP*) :\n- des **états** $s$ (la position du jeu, l’état d’un robot) ;\n- des **actions** $a$ ;\n- des **transitions** $P(s' \\mid s, a)$, éventuellement aléatoires ;\n- une **récompense** $r$ après chaque action ;\n- un **facteur d’actualisation** $\\gamma \\in [0, 1[$ qui rend les récompenses lointaines moins précieuses.\n\n« Markovien » signifie que l’état présent résume tout ce qui compte du passé.\n\nL’agent suit une **politique** $\\pi(a \\mid s)$. Pour juger une politique, on définit des **fonctions de valeur** :\n- $V^\\pi(s)$ : la récompense cumulée actualisée attendue en partant de $s$ et en suivant $\\pi$ ;\n- $Q^\\pi(s, a)$ : la même chose, en commençant par l’action $a$.\n\nL’idée centrale est la **récursivité** : la valeur d’un état = la récompense immédiate + la valeur actualisée de l’état suivant. Ce sont les **équations de Bellman**. Elles transforment un problème sur des trajectoires infinies en une relation locale entre états voisins, que l’on peut résoudre par itérations successives quand on connaît le modèle (programmation dynamique), ou estimer à partir d’expériences quand on ne le connaît pas (Q-learning, TD).\n\nPresque tout le RL profond, de DQN au RLHF, consiste à approximer ces fonctions ou la politique avec des réseaux de neurones.",
+    "formalism_md": "Un MDP est un tuple $(\\mathcal{S}, \\mathcal{A}, P, R, \\gamma)$. **Retour** à partir de $t$ :\n$$G_t = \\sum_{k=0}^{\\infty} \\gamma^k\\, r_{t+k+1}$$\nL’horizon effectif est d’environ $1 / (1 - \\gamma)$ étapes.\n\n**Fonctions de valeur** : $V^\\pi(s) = \\mathbb{E}_\\pi[G_t \\mid s_t = s]$, $Q^\\pi(s, a) = \\mathbb{E}_\\pi[G_t \\mid s_t = s, a_t = a]$, et $V^\\pi(s) = \\sum_a \\pi(a \\mid s)\\, Q^\\pi(s, a)$.\n\n**Équation de Bellman d’espérance** :\n$$V^\\pi(s) = \\sum_a \\pi(a \\mid s) \\sum_{s'} P(s' \\mid s, a)\\big[R(s, a, s') + \\gamma\\, V^\\pi(s')\\big]$$\n\n**Équation de Bellman d’optimalité** :\n$$Q^*(s, a) = \\sum_{s'} P(s' \\mid s, a)\\big[R(s, a, s') + \\gamma \\max_{a'} Q^*(s', a')\\big]$$\net la politique optimale est gloutonne par rapport à $Q^*$ : $\\pi^*(s) = \\arg\\max_a Q^*(s, a)$.\n\n**Itération sur les valeurs** : $V_{k+1}(s) = \\max_a \\sum_{s'} P(s' \\mid s, a)[R + \\gamma V_k(s')]$. L’opérateur de Bellman est une contraction de facteur $\\gamma$, donc l’itération converge vers $V^*$.\n\n**Avantage** : $A^\\pi(s, a) = Q^\\pi(s, a) - V^\\pi(s)$, combien l’action $a$ est meilleure que la moyenne de la politique.\n\n**Différence temporelle** (sans modèle) : $V(s) \\leftarrow V(s) + \\eta\\,[r + \\gamma V(s') - V(s)]$, l’erreur entre crochets étant l’**erreur TD** $\\delta$.",
+    "example_md": "**Un MDP à deux états**, $\\gamma = 0{,}9$ :\n- en **A**, l’action « avancer » mène à **B** avec une récompense 0 ;\n- en **B**, l’action « rester » rapporte 1 à chaque étape et on reste en B.\n\nBellman donne :\n$$V(B) = 1 + 0{,}9\\, V(B) \\Rightarrow V(B) = \\frac{1}{1 - 0{,}9} = 10, \\qquad V(A) = 0 + 0{,}9 \\times 10 = 9$$\n\n**Itération sur les valeurs** à partir de $V_0 = 0$ :\n\n| $k$ | $V_k(A)$ | $V_k(B)$ |\n|---|---|---|\n| 0 | 0 | 0 |\n| 1 | 0 | 1 |\n| 2 | 0,9 | 1,9 |\n| 3 | 1,71 | 2,71 |\n| ∞ | 9 | 10 |\n\nLa valeur remonte progressivement de B vers A : l’information sur la récompense se propage d’un état à ses prédécesseurs à chaque itération.\n\n```python\nimport numpy as np\n# P[s, a, s'] probabilités, R[s, a] récompenses moyennes\ndef value_iteration(P, R, gamma=0.9, tol=1e-8):\n    V = np.zeros(P.shape[0])\n    while True:\n        Q = R + gamma * P @ V          # (S, A)\n        V_new = Q.max(axis=1)\n        if np.abs(V_new - V).max() < tol:\n            return V_new, Q.argmax(axis=1)\n        V = V_new\n```",
+    "pitfalls": [
+      "Choisir $\\gamma = 1$ dans une tâche sans fin : le retour peut être infini et les équations ne convergent plus.",
+      "Supposer l’état markovien alors qu’il ne l’est pas (une seule image d’un jeu ne donne pas la vitesse) : on empile des observations ou on utilise une mémoire.",
+      "Confondre $V$ et $Q$ : on ne peut pas choisir d’action à partir de $V$ seul sans connaître le modèle de transition.",
+      "Concevoir une récompense mal alignée avec l’objectif : l’agent l’exploite (un bateau de course qui tourne en rond pour ramasser des bonus au lieu de finir la course).",
+      "Oublier l’exploration : une politique gloutonne par rapport à des estimations imparfaites peut ne jamais découvrir les meilleures actions."
+    ],
+    "connections": [
+      { "id": "dqn", "why": "DQN approxime $Q^*$ avec un réseau en utilisant l’équation d’optimalité." },
+      { "id": "policy-gradients", "why": "Les policy gradients optimisent directement $\\pi$, avec $V$ ou $A$ comme critique." },
+      { "id": "model-based-rl", "why": "Le RL basé modèle apprend $P$ et $R$ pour planifier." },
+      { "id": "rlhf", "why": "Le RLHF formule la génération de texte comme un MDP où chaque token est une action." },
+      { "id": "agent-loop", "why": "La boucle d’un agent LLM reprend le schéma observation, action, retour de l’environnement." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1708.05866",
+        "title": "A Brief Survey of Deep Reinforcement Learning",
+        "year": 2017,
+        "why": "Panorama du RL profond, des MDP aux méthodes de valeur et de politique."
+      },
+      {
+        "arxiv_id": "1312.5602",
+        "title": "Playing Atari with Deep Reinforcement Learning",
+        "year": 2013,
+        "why": "Premier succès majeur de l’équation de Bellman combinée à un réseau profond."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les cinq éléments d’un MDP ?", "back_md": "États, actions, transitions $P(s' \\mid s, a)$, récompenses, facteur d’actualisation $\\gamma$." },
+    { "front_md": "Que signifie « markovien » ?", "back_md": "L’état présent résume tout ce qui compte du passé pour prédire la suite." },
+    { "front_md": "Définition du retour $G_t$ ?", "back_md": "$\\sum_k \\gamma^k r_{t+k+1}$, la somme actualisée des récompenses futures." },
+    { "front_md": "Différence entre $V^\\pi(s)$ et $Q^\\pi(s, a)$ ?", "back_md": "$V$ suit $\\pi$ dès l’état $s$ ; $Q$ impose d’abord l’action $a$, puis suit $\\pi$." },
+    { "front_md": "Équation de Bellman d’optimalité pour $Q^*$ ?", "back_md": "$Q^*(s, a) = \\mathbb{E}[r + \\gamma \\max_{a'} Q^*(s', a')]$." },
+    { "front_md": "Horizon effectif pour $\\gamma = 0{,}99$ ?", "back_md": "Environ $1 / (1 - 0{,}99) = 100$ étapes." },
+    { "front_md": "Qu’est-ce que l’avantage ?", "back_md": "$A(s, a) = Q(s, a) - V(s)$ : combien l’action est meilleure que la moyenne." },
+    { "front_md": "Qu’est-ce que l’erreur TD ?", "back_md": "$\\delta = r + \\gamma V(s') - V(s)$ : l’écart entre la cible à une étape et l’estimation actuelle." },
+    { "front_md": "Pourquoi l’itération sur les valeurs converge-t-elle ?", "back_md": "L’opérateur de Bellman est une contraction de facteur $\\gamma$." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Une récompense de 2 est reçue à chaque étape, indéfiniment, avec $\\gamma = 0{,}8$. Quelle est la valeur de l’état ?",
+      "choices": [
+        "2",
+        "10",
+        "1,6",
+        "Infinie"
+      ],
+      "answer": 1,
+      "explanation_md": "$V = 2 / (1 - 0{,}8) = 10$."
+    },
+    {
+      "question_md": "Pourquoi la politique optimale peut-elle se déduire de $Q^*$ sans connaître les transitions ?",
+      "choices": [
+        "Parce qu’il suffit de prendre $\\arg\\max_a Q^*(s, a)$, qui intègre déjà les conséquences futures",
+        "Parce que $Q^*$ est toujours positive",
+        "Parce que les transitions sont déterministes",
+        "Parce que $Q^* = V^*$"
+      ],
+      "answer": 0,
+      "explanation_md": "Avec $V^*$ seul, il faudrait le modèle pour anticiper l’état suivant de chaque action ; $Q^*$ donne directement la valeur de chaque action."
+    },
+    {
+      "question_md": "Un agent de jeu vidéo ne reçoit qu’une image fixe comme état et ne sait pas dans quelle direction va la balle. Quel problème ?",
+      "choices": [
+        "La récompense est trop rare",
+        "$\\gamma$ est trop faible",
+        "L’espace d’actions est trop grand",
+        "L’état n’est pas markovien ; empiler plusieurs images ou ajouter une mémoire le corrige"
+      ],
+      "answer": 3,
+      "explanation_md": "Une image ne donne pas la vitesse ; DQN empile ainsi les 4 dernières images."
+    },
+    {
+      "question_md": "Que se passe-t-il quand $\\gamma$ se rapproche de 0 ?",
+      "choices": [
+        "L’agent devient très prévoyant",
+        "L’agent devient myope : il ne s’intéresse qu’aux récompenses immédiates",
+        "Les valeurs deviennent infinies",
+        "L’exploration augmente"
+      ],
+      "answer": 1,
+      "explanation_md": "L’horizon effectif $1/(1-\\gamma)$ tend vers 1 étape."
+    },
+    {
+      "question_md": "On récompense un robot aspirateur pour chaque poussière aspirée. Il apprend à renverser la poubelle puis à l’aspirer. Quel est le problème ?",
+      "choices": [
+        "Un mauvais algorithme d’optimisation",
+        "Un $\\gamma$ trop élevé",
+        "Une récompense mal spécifiée que l’agent exploite",
+        "Un manque d’exploration"
+      ],
+      "answer": 2,
+      "explanation_md": "L’agent maximise exactement la récompense donnée, pas l’intention ; c’est le même phénomène que le reward hacking en RLHF."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique les équations de Bellman et pourquoi elles sont au cœur du RL.",
+      "rubric": [
+        "Définitions de $V^\\pi$ et $Q^\\pi$ comme retours attendus",
+        "Récursivité : récompense immédiate + valeur actualisée de l’état suivant",
+        "Équation d’optimalité avec le max, politique gloutonne",
+        "Usages : programmation dynamique avec modèle, TD / Q-learning sans modèle, cibles des réseaux de valeur"
+      ],
+      "model_answer_md": "La valeur d’un état sous une politique est la somme actualisée des récompenses qu’on peut espérer en partant de cet état et en suivant la politique ; la valeur d’une paire état-action fixe en plus la première action. Les équations de Bellman expriment ces valeurs de façon récursive : la valeur d’un état est l’espérance de la récompense immédiate plus $\\gamma$ fois la valeur de l’état suivant. Pour la politique optimale, on remplace la moyenne sur les actions par un maximum, et agir de façon gloutonne par rapport à $Q^*$ est alors optimal. Ces équations transforment un problème sur des trajectoires infinies en relations locales. Quand on connaît le modèle, on les résout par itérations successives, qui convergent car l’opérateur de Bellman est une contraction. Sans modèle, on s’en sert comme cibles à partir d’expériences réelles : c’est le principe de l’apprentissage par différence temporelle, du Q-learning, puis de DQN et des critiques des méthodes actor-critic."
+    },
+    {
+      "question_md": "Comment le choix de la récompense et de $\\gamma$ influence-t-il le comportement appris ?",
+      "rubric": [
+        "L’agent maximise exactement la récompense donnée : risques de détournement",
+        "Récompense rare contre dense (façonnage), compromis apprentissage / biais",
+        "$\\gamma$ fixe l’horizon effectif : myopie contre prévoyance, variance",
+        "Exemples concrets (bateau qui tourne en rond, aspirateur)"
+      ],
+      "model_answer_md": "Un agent de RL ne poursuit pas l’intention de son concepteur, il maximise la récompense telle qu’elle est définie. Une récompense mal pensée est donc exploitée : un bateau de course récompensé pour les bonus tourne en rond au lieu de finir la course, un aspirateur récompensé pour la poussière aspirée peut en créer. Une récompense rare, comme gagner ou perdre, est fidèle à l’objectif mais rend l’apprentissage très difficile ; une récompense dense, façonnée avec des bonus intermédiaires, accélère l’apprentissage mais introduit des biais. Le facteur $\\gamma$ fixe l’horizon effectif, environ $1/(1-\\gamma)$ étapes : trop faible, l’agent devient myope et ignore les conséquences lointaines ; proche de 1, il est prévoyant mais les estimations de valeur sont plus bruitées et plus lentes à apprendre. Ces deux choix sont souvent plus déterminants que l’algorithme lui-même."
+    }
+  ]
+}

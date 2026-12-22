@@ -1,0 +1,138 @@
+{
+  "id": "policy-gradients",
+  "domain": "reinforcement-learning",
+  "title": "Policy gradients & actor-critic",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 18,
+  "summary": "Optimiser directement la politique ; réduire la variance avec un critique.",
+  "sheet": {
+    "intuition_md": "Plutôt que d’apprendre la valeur de chaque action puis d’en déduire une politique, on peut **paramétrer directement la politique** $\\pi_\\theta(a \\mid s)$ par un réseau et faire une **montée de gradient** sur la récompense attendue. Cela marche naturellement avec des **actions continues** (un couple moteur) et des politiques **stochastiques**, et c’est la famille utilisée pour fine-tuner les LLM.\n\nL’idée de **REINFORCE** est simple : jouer un épisode ; si le retour est élevé, **augmenter la probabilité** des actions prises ; s’il est faible, la diminuer. Le **théorème du policy gradient** justifie ce geste : le gradient de la récompense attendue s’écrit comme une espérance de $\\nabla \\log \\pi_\\theta(a \\mid s)$ pondérée par le retour. Pas besoin de dériver à travers l’environnement.\n\nLe problème : une **variance énorme**. Le retour d’un épisode dépend de centaines d’actions et du hasard ; une action excellente peut se retrouver dans un mauvais épisode. Deux remèdes :\n- soustraire une **baseline** $b(s)$, typiquement la valeur de l’état : on renforce les actions **meilleures que prévu**, pas toutes celles d’un bon épisode. Le gradient reste sans biais ;\n- remplacer le retour par une estimation de l’**avantage**, calculée par un **critique** qui apprend $V(s)$. C’est l’architecture **actor-critic** : l’acteur choisit les actions, le critique les juge.\n\n**A3C** (2016) fait tourner de nombreux acteurs en parallèle, qui décorrèlent les données sans replay buffer, avec un bonus d’**entropie** qui entretient l’exploration. **GAE** (2015) fournit un réglage continu entre estimations d’avantage biaisées mais peu bruitées (une étape de TD) et non biaisées mais bruitées (retours complets), via un paramètre $\\lambda$. PPO, utilisé en RLHF, combine actor-critic, GAE et des mises à jour prudentes.",
+    "formalism_md": "**Objectif** : $J(\\theta) = \\mathbb{E}_{\\tau \\sim \\pi_\\theta}\\big[\\sum_t \\gamma^t r_t\\big]$.\n\n**Théorème du policy gradient** (forme REINFORCE avec baseline) :\n$$\\nabla_\\theta J(\\theta) = \\mathbb{E}_{\\pi_\\theta}\\Big[\\sum_{t} \\nabla_\\theta \\log \\pi_\\theta(a_t \\mid s_t)\\, \\big(G_t - b(s_t)\\big)\\Big]$$\nLa baseline ne crée pas de biais car $\\mathbb{E}_{a \\sim \\pi}[\\nabla_\\theta \\log \\pi_\\theta(a \\mid s)] = \\nabla_\\theta \\sum_a \\pi_\\theta(a \\mid s) = 0$.\n\n**Actor-critic** : on remplace $G_t - b(s_t)$ par un estimateur de l’avantage $\\hat{A}_t$, avec un critique $V_\\phi$ entraîné par régression sur les retours.\n\n**Erreur TD** : $\\delta_t = r_t + \\gamma V_\\phi(s_{t+1}) - V_\\phi(s_t)$.\n\n**GAE** :\n$$\\hat{A}_t^{\\mathrm{GAE}(\\gamma, \\lambda)} = \\sum_{l=0}^{\\infty} (\\gamma \\lambda)^l\\, \\delta_{t+l}$$\n- $\\lambda = 0$ : $\\hat{A}_t = \\delta_t$, faible variance, biaisé si $V_\\phi$ est imparfait ;\n- $\\lambda = 1$ : $\\hat{A}_t = G_t - V_\\phi(s_t)$, sans biais, forte variance ;\n- valeurs usuelles : $\\gamma = 0{,}99$, $\\lambda = 0{,}95$.\n\n**Perte totale d’un actor-critic (A2C / A3C)** :\n$$\\mathcal{L} = -\\sum_t \\log \\pi_\\theta(a_t \\mid s_t)\\, \\hat{A}_t + c_v \\sum_t \\big(V_\\phi(s_t) - \\hat{R}_t\\big)^2 - c_e \\sum_t \\mathcal{H}\\big(\\pi_\\theta(\\cdot \\mid s_t)\\big)$$",
+    "example_md": "**REINFORCE pour une politique softmax** à deux actions, $\\pi(a_1) = 0{,}5$ : on joue $a_1$ et on obtient un avantage $+2$. Pour des logits $z$, $\\nabla_z \\log \\pi(a_1) = \\mathbb{1}_{a_1} - \\pi = [0{,}5;\\ -0{,}5]$. Le pas de gradient augmente le logit de $a_1$ et baisse celui de $a_2$, proportionnellement à l’avantage. Avec un avantage $-2$, ce serait l’inverse.\n\n**Effet de la baseline** : trois épisodes de retours 100, 102 et 98 pour des actions différentes. Sans baseline, les trois sont fortement renforcés. Avec $b = 100$, les avantages sont $0$, $+2$ et $-2$ : seul ce qui distingue les épisodes compte.\n\n**GAE** avec $\\gamma = 0{,}99$, $\\lambda = 0{,}95$ ($\\gamma\\lambda = 0{,}9405$) et des erreurs TD $\\delta = [1;\\ 0{,}5;\\ -0{,}2]$ :\n$$\\hat{A}_0 = 1 + 0{,}9405 \\times 0{,}5 + 0{,}9405^2 \\times (-0{,}2) \\approx 1{,}29$$\n\n```python\ndef gae(rewards, values, gamma=0.99, lam=0.95):\n    # values contient V(s_0..s_T), avec V(s_T) = 0 si l'épisode est terminé\n    adv, last = [0.0] * len(rewards), 0.0\n    for t in reversed(range(len(rewards))):\n        delta = rewards[t] + gamma * values[t + 1] - values[t]\n        last = delta + gamma * lam * last\n        adv[t] = last\n    return adv\n```",
+    "pitfalls": [
+      "Utiliser REINFORCE sans baseline : la variance rend l’apprentissage très lent et instable.",
+      "Réutiliser des données d’anciennes politiques sans correction : le policy gradient est sur politique ; il faut un ratio d’importance (et une borne, comme dans PPO).",
+      "Laisser l’entropie s’effondrer trop tôt : la politique devient déterministe et cesse d’explorer ; un bonus d’entropie l’évite.",
+      "Faire un pas trop grand : une seule mauvaise mise à jour peut détruire la politique, et les données suivantes, collectées par cette politique, ne permettent pas de récupérer.",
+      "Oublier de normaliser les avantages par lot : leur échelle varie au cours de l’entraînement et déstabilise le learning rate effectif."
+    ],
+    "connections": [
+      { "id": "mdp", "why": "Les avantages et les critiques reposent sur les fonctions de valeur du MDP." },
+      { "id": "ppo", "why": "PPO est un actor-critic avec GAE et des mises à jour bornées." },
+      { "id": "dqn", "why": "L’autre grande famille, fondée sur les valeurs d’actions." },
+      { "id": "rlhf", "why": "Le RLHF optimise la politique d’un LLM par policy gradient." },
+      { "id": "rl-verifiable", "why": "GRPO remplace le critique par la moyenne d’un groupe de réponses." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1602.01783",
+        "title": "Asynchronous Methods for Deep Reinforcement Learning",
+        "year": 2016,
+        "why": "A3C : acteurs parallèles, actor-critic avec avantage et bonus d’entropie."
+      },
+      {
+        "arxiv_id": "1506.02438",
+        "title": "High-Dimensional Continuous Control Using Generalized Advantage Estimation",
+        "year": 2015,
+        "why": "GAE : un compromis biais-variance réglable pour estimer l’avantage."
+      },
+      {
+        "arxiv_id": "1502.05477",
+        "title": "Trust Region Policy Optimization",
+        "year": 2015,
+        "why": "TRPO : limiter chaque mise à jour par une contrainte de KL, précurseur de PPO."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Formule du policy gradient (REINFORCE) ?", "back_md": "$\\nabla J = \\mathbb{E}[\\sum_t \\nabla \\log \\pi_\\theta(a_t \\mid s_t)\\, (G_t - b(s_t))]$." },
+    { "front_md": "Pourquoi une baseline ne biaise-t-elle pas le gradient ?", "back_md": "$\\mathbb{E}_{a \\sim \\pi}[\\nabla \\log \\pi(a \\mid s)] = 0$, donc $b(s)$ disparaît en espérance." },
+    { "front_md": "Rôles de l’acteur et du critique ?", "back_md": "L’acteur est la politique ; le critique estime $V(s)$ pour calculer l’avantage." },
+    { "front_md": "Erreur TD ?", "back_md": "$\\delta_t = r_t + \\gamma V(s_{t+1}) - V(s_t)$." },
+    { "front_md": "Formule de GAE ?", "back_md": "$\\hat{A}_t = \\sum_l (\\gamma\\lambda)^l \\delta_{t+l}$." },
+    { "front_md": "Effet de $\\lambda$ dans GAE ?", "back_md": "$\\lambda = 0$ : faible variance, biaisé ; $\\lambda = 1$ : sans biais, forte variance." },
+    { "front_md": "À quoi sert le bonus d’entropie ?", "back_md": "À garder une politique stochastique pour continuer à explorer." },
+    { "front_md": "Comment A3C décorrèle-t-il les données sans replay buffer ?", "back_md": "Avec de nombreux acteurs parallèles dans des environnements différents." },
+    { "front_md": "Avantage des policy gradients sur DQN ?", "back_md": "Ils gèrent naturellement les actions continues et les politiques stochastiques." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi soustraire une baseline $V(s)$ au retour ?",
+      "choices": [
+        "Pour réduire la variance sans introduire de biais",
+        "Pour rendre la politique déterministe",
+        "Pour supprimer la nécessité d’explorer",
+        "Pour accélérer l’environnement"
+      ],
+      "answer": 0,
+      "explanation_md": "On ne renforce que ce qui est meilleur que prévu ; l’espérance du gradient est inchangée."
+    },
+    {
+      "question_md": "Avec $\\gamma = 1$, $\\lambda = 0$, $r_t = 1$, $V(s_t) = 3$ et $V(s_{t+1}) = 2{,}5$, quel avantage GAE ?",
+      "choices": [
+        "1",
+        "−0,5",
+        "0,5",
+        "3,5"
+      ],
+      "answer": 2,
+      "explanation_md": "Avec $\\lambda = 0$, $\\hat{A}_t = \\delta_t = 1 + 2{,}5 - 3 = 0{,}5$."
+    },
+    {
+      "question_md": "Ton agent devient rapidement déterministe et cesse de progresser. Que faire ?",
+      "choices": [
+        "Supprimer le critique",
+        "Augmenter $\\gamma$",
+        "Diminuer le nombre d’acteurs",
+        "Augmenter le bonus d’entropie"
+      ],
+      "answer": 3,
+      "explanation_md": "L’entropie maintient la stochasticité de la politique et donc l’exploration."
+    },
+    {
+      "question_md": "Pourquoi ne peut-on pas réutiliser librement d’anciennes trajectoires avec REINFORCE ?",
+      "choices": [
+        "Elles prennent trop de mémoire",
+        "Le gradient est une espérance sous la politique actuelle ; d’anciennes données suivent une autre distribution",
+        "Les récompenses changent",
+        "Le critique les refuse"
+      ],
+      "answer": 1,
+      "explanation_md": "Il faudrait les repondérer par un ratio d’importance, qui devient instable si la politique a beaucoup changé."
+    },
+    {
+      "question_md": "Quel réglage de GAE donne l’estimateur de plus faible variance ?",
+      "choices": [
+        "$\\lambda = 1$",
+        "$\\lambda = 0{,}95$",
+        "$\\lambda = 0$",
+        "$\\gamma = 1$"
+      ],
+      "answer": 2,
+      "explanation_md": "$\\lambda = 0$ n’utilise qu’une étape de récompense et la valeur estimée, au prix d’un biais si le critique est imparfait."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le principe des policy gradients et pourquoi on leur ajoute un critique.",
+      "rubric": [
+        "Politique paramétrée, montée de gradient sur la récompense attendue",
+        "Théorème : $\\nabla \\log \\pi$ pondéré par le retour, sans dériver à travers l’environnement",
+        "Forte variance ; baseline sans biais",
+        "Critique $V(s)$ pour estimer l’avantage (actor-critic), compromis biais-variance (GAE)"
+      ],
+      "model_answer_md": "Les policy gradients paramètrent directement la politique par un réseau et ajustent ses paramètres pour maximiser la récompense attendue. Le théorème du policy gradient montre que le gradient de cette récompense est l’espérance du gradient de la log-probabilité des actions prises, multiplié par le retour obtenu : on augmente la probabilité des actions suivies de bons résultats, sans avoir besoin de dériver à travers l’environnement. Mais le retour d’un épisode dépend de nombreuses actions et du hasard, et cet estimateur est très bruité. Soustraire une baseline qui dépend de l’état, typiquement sa valeur, réduit fortement la variance sans biaiser le gradient : on renforce les actions meilleures que prévu. On apprend cette valeur avec un second réseau, le critique, qui permet aussi d’estimer l’avantage à partir d’erreurs de différence temporelle, avec un compromis réglable entre biais et variance par GAE. C’est l’architecture actor-critic, à la base d’A3C et de PPO."
+    },
+    {
+      "question_md": "Explique GAE et le rôle du paramètre $\\lambda$.",
+      "rubric": [
+        "Erreur TD $\\delta_t$ comme estimateur d’avantage à une étape",
+        "GAE = somme des $\\delta$ futurs pondérés par $(\\gamma\\lambda)^l$",
+        "$\\lambda = 0$ : TD, biais du critique, faible variance ; $\\lambda = 1$ : retour Monte-Carlo, sans biais, forte variance",
+        "Valeur usuelle 0,95 ; calcul récursif en arrière"
+      ],
+      "model_answer_md": "L’erreur de différence temporelle $\\delta_t = r_t + \\gamma V(s_{t+1}) - V(s_t)$ estime l’avantage d’une action à partir d’une seule étape réelle et de la valeur prédite de l’état suivant. Elle est peu bruitée, mais biaisée si le critique se trompe. À l’autre extrême, le retour complet moins la valeur est sans biais, mais très bruité car il additionne tout le hasard de la suite de l’épisode. GAE fait une moyenne exponentielle de ces estimateurs : l’avantage est la somme des erreurs TD futures, pondérées par $(\\gamma\\lambda)^l$. Avec $\\lambda = 0$, on retrouve l’erreur TD à une étape ; avec $\\lambda = 1$, le retour Monte-Carlo moins la baseline. Entre les deux, $\\lambda$ règle continûment le compromis entre biais et variance ; 0,95 est une valeur courante. On le calcule efficacement en parcourant la trajectoire à l’envers, avec la récurrence $\\hat{A}_t = \\delta_t + \\gamma\\lambda \\hat{A}_{t+1}$."
+    }
+  ]
+}

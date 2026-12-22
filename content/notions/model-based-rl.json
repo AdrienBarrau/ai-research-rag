@@ -1,0 +1,144 @@
+{
+  "id": "model-based-rl",
+  "domain": "reinforcement-learning",
+  "title": "RL basé modèle (MuZero, Dreamer)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 20,
+  "summary": "Apprendre un modèle du monde et planifier dedans.",
+  "sheet": {
+    "intuition_md": "Les méthodes sans modèle (DQN, PPO) apprennent par essais et erreurs dans l’environnement réel, et demandent des millions d’interactions. Un humain, lui, **imagine** les conséquences de ses actions avant d’agir. Le **RL basé modèle** apprend un **modèle du monde**, qui prédit ce qui va se passer, puis s’en sert pour **planifier** ou pour **s’entraîner en imagination**.\n\nDeux grandes réussites illustrent deux façons de faire.\n\n**MuZero** (DeepMind, 2019) apprend à jouer au go, aux échecs, au shogi et aux jeux Atari **sans connaître les règles**. Il ne cherche pas à prédire les observations (les pixels), seulement ce qui compte pour décider : à partir d’un état latent, son modèle prédit l’**état latent suivant**, la **récompense**, la **politique** et la **valeur**. Il planifie avec une **recherche arborescente Monte-Carlo** (MCTS) dans cet espace latent appris. Il égale AlphaZero, qui connaissait les règles, aux jeux de plateau, et dépasse l’état de l’art sur Atari.\n\n**DreamerV3** (2023) apprend un modèle du monde à partir des images (avec reconstruction) dans un espace latent compact, puis entraîne un **acteur** et un **critique** entièrement sur des **trajectoires imaginées** par ce modèle. Avec un même jeu d’hyperparamètres sur plus de 150 tâches, il est le premier algorithme à **collecter des diamants dans Minecraft** à partir de zéro, sans données humaines.\n\nLe grand risque est l’**erreur de modèle** : une petite erreur de prédiction s’accumule au fil des étapes imaginées, et la politique apprend à exploiter les failles du modèle plutôt que le vrai monde. On limite l’horizon d’imagination et on réentraîne le modèle en continu sur des données réelles.",
+    "formalism_md": "**MuZero** : trois fonctions apprises.\n- représentation $s^0 = h_\\theta(o_1, \\dots, o_t)$ ;\n- dynamique $(r^k, s^k) = g_\\theta(s^{k-1}, a^k)$ ;\n- prédiction $(p^k, v^k) = f_\\theta(s^k)$.\n\nEntraînement en déroulant le modèle sur $K = 5$ actions réelles :\n$$\\mathcal{L} = \\sum_{k=0}^{K} \\Big[\\ell^r\\big(u_{t+k}, r^k\\big) + \\ell^v\\big(z_{t+k}, v^k\\big) + \\ell^p\\big(\\pi_{t+k}, p^k\\big)\\Big]$$\noù $u$ sont les récompenses observées, $z$ des retours à $n$ étapes, et $\\pi$ les distributions de visites de la MCTS (la recherche sert de professeur à la politique). L’état latent n’est jamais contraint à reconstruire l’observation.\n\n**Sélection dans la MCTS** (variante PUCT) :\n$$a^* = \\arg\\max_a \\Big[Q(s, a) + c\\, P(s, a) \\frac{\\sqrt{\\sum_b N(s, b)}}{1 + N(s, a)}\\Big]$$\n\n**DreamerV3** : modèle d’état récurrent (*RSSM*) avec un état déterministe $h_t$ et un état stochastique $z_t$ discret ; il est entraîné à reconstruire les observations, prédire récompenses et fin d’épisode, avec un terme KL entre prior $p(z_t \\mid h_t)$ et postérieur $q(z_t \\mid h_t, o_t)$. L’acteur et le critique s’entraînent sur des trajectoires imaginées de $H = 15$ étapes, avec des retours $\\lambda$. Pour fonctionner sans réglage d’un domaine à l’autre, les prédictions utilisent la transformation $\\mathrm{symlog}(x) = \\mathrm{sign}(x) \\ln(1 + |x|)$, qui gère des échelles de récompense très différentes.",
+    "example_md": "**Accumulation des erreurs** : si chaque étape imaginée a 2 % de chances de s’écarter significativement de la réalité, la probabilité qu’une trajectoire reste fidèle vaut $0{,}98^H$ :\n\n| Horizon $H$ | Trajectoire fidèle |\n|---|---|\n| 10 | ≈ 82 % |\n| 50 | ≈ 36 % |\n\nD’où des horizons d’imagination courts (15 étapes pour Dreamer, 5 pas déroulés pour MuZero), complétés par une fonction de valeur qui résume la suite.\n\n**Comparaison** :\n\n| | MuZero | DreamerV3 |\n|---|---|---|\n| Modèle | latent, sans reconstruction | latent, avec reconstruction |\n| Utilisation | planification par MCTS à chaque décision | entraînement d’un acteur-critique en imagination |\n| Points forts | jeux de plateau, Atari | contrôle continu, Minecraft, réglages universels |\n\n**Boucle de Dreamer** :\n```text\nrépéter :\n  1. agir dans l'environnement réel avec l'acteur, stocker les données\n  2. entraîner le modèle du monde sur des séquences réelles\n  3. imaginer des trajectoires de 15 étapes depuis des états réels\n  4. entraîner critique puis acteur sur ces trajectoires imaginées\n```",
+    "pitfalls": [
+      "Imaginer sur de longs horizons : les erreurs du modèle s’accumulent et la politique apprend dans un monde qui n’existe pas.",
+      "Laisser la politique exploiter les failles du modèle : elle trouve des actions que le modèle surestime ; on réentraîne le modèle sur des données réelles collectées par cette politique.",
+      "Croire que reconstruire les pixels est indispensable : MuZero montre qu’un modèle qui ne prédit que récompense, valeur et politique suffit pour planifier.",
+      "Sous-estimer le coût de la planification : une MCTS de centaines de simulations par coup est coûteuse à l’inférence.",
+      "Confondre efficacité en données et en calcul : le RL basé modèle économise les interactions réelles, pas forcément le calcul."
+    ],
+    "connections": [
+      { "id": "mdp", "why": "Le modèle du monde approxime les transitions et récompenses du MDP." },
+      { "id": "dqn", "why": "MuZero a dépassé DQN et ses successeurs sur Atari." },
+      { "id": "policy-gradients", "why": "Dreamer entraîne un acteur-critique sur des trajectoires imaginées." },
+      { "id": "vae", "why": "Le modèle du monde de Dreamer est un modèle latent variationnel séquentiel." },
+      { "id": "planning", "why": "Planifier avant d’agir est aussi un enjeu central des agents LLM." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1911.08265",
+        "title": "Mastering Atari, Go, Chess and Shogi by Planning with a Learned Model",
+        "year": 2019,
+        "why": "MuZero : MCTS dans un modèle latent appris, sans connaître les règles."
+      },
+      {
+        "arxiv_id": "2301.04104",
+        "title": "Mastering Diverse Domains through World Models",
+        "year": 2023,
+        "why": "DreamerV3 : apprentissage en imagination, mêmes hyperparamètres partout, diamants dans Minecraft."
+      },
+      {
+        "arxiv_id": "1803.10122",
+        "title": "World Models",
+        "year": 2018,
+        "why": "Ha et Schmidhuber : un agent entraîné dans le « rêve » de son modèle du monde."
+      },
+      {
+        "arxiv_id": "1712.01815",
+        "title": "Mastering Chess and Shogi by Self-Play with a General Reinforcement Learning Algorithm",
+        "year": 2017,
+        "why": "AlphaZero : MCTS et réseau politique-valeur, avec les règles connues ; le prédécesseur de MuZero."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Principe du RL basé modèle ?", "back_md": "Apprendre un modèle qui prédit les conséquences des actions, puis planifier ou s’entraîner dedans." },
+    { "front_md": "Les trois fonctions de MuZero ?", "back_md": "Représentation (observation → état latent), dynamique (état, action → état suivant, récompense), prédiction (état → politique, valeur)." },
+    { "front_md": "MuZero reconstruit-il les observations ?", "back_md": "Non : il ne prédit que récompense, valeur et politique." },
+    { "front_md": "Comment MuZero planifie-t-il ?", "back_md": "Par une recherche arborescente Monte-Carlo dans l’espace latent appris." },
+    { "front_md": "Comment Dreamer entraîne-t-il sa politique ?", "back_md": "Avec un acteur-critique sur des trajectoires imaginées par le modèle du monde." },
+    { "front_md": "Exploit marquant de DreamerV3 ?", "back_md": "Collecter des diamants dans Minecraft à partir de zéro, sans données humaines." },
+    { "front_md": "Principal risque du RL basé modèle ?", "back_md": "L’accumulation des erreurs du modèle et leur exploitation par la politique." },
+    { "front_md": "À quoi sert la transformation symlog dans DreamerV3 ?", "back_md": "À gérer des récompenses et valeurs d’échelles très différentes sans réglage." },
+    { "front_md": "Avantage principal du RL basé modèle ?", "back_md": "L’efficacité en données : beaucoup moins d’interactions réelles." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Qu’est-ce qui distingue MuZero d’AlphaZero ?",
+      "choices": [
+        "MuZero n’utilise pas de MCTS",
+        "MuZero apprend son propre modèle de la dynamique au lieu de connaître les règles",
+        "MuZero ne fonctionne qu’aux échecs",
+        "MuZero n’a pas de fonction de valeur"
+      ],
+      "answer": 1,
+      "explanation_md": "AlphaZero planifie avec un simulateur exact du jeu ; MuZero planifie dans un modèle latent appris."
+    },
+    {
+      "question_md": "Ton agent obtient d’excellentes récompenses dans les trajectoires imaginées mais échoue dans l’environnement réel. Cause probable ?",
+      "choices": [
+        "La politique exploite des erreurs du modèle du monde",
+        "Le learning rate est trop faible",
+        "$\\gamma$ est trop faible",
+        "Le critique est trop précis"
+      ],
+      "answer": 0,
+      "explanation_md": "La politique a trouvé des actions que le modèle surestime ; il faut des données réelles pour corriger le modèle et des horizons plus courts."
+    },
+    {
+      "question_md": "Avec une probabilité d’erreur de 5 % par étape imaginée, quelle est environ la probabilité qu’une trajectoire de 20 étapes reste fidèle ?",
+      "choices": [
+        "95 %",
+        "80 %",
+        "5 %",
+        "36 %"
+      ],
+      "answer": 3,
+      "explanation_md": "$0{,}95^{20} \\approx 0{,}36$."
+    },
+    {
+      "question_md": "Pourquoi MuZero n’a-t-il pas besoin de reconstruire les images ?",
+      "choices": [
+        "Parce que les images Atari sont trop petites",
+        "Parce que la MCTS lit directement les pixels",
+        "Parce que seules la récompense, la valeur et la politique sont nécessaires pour planifier",
+        "Parce qu’il utilise un VAE séparé"
+      ],
+      "answer": 2,
+      "explanation_md": "Prédire chaque pixel est coûteux et inutile pour décider ; l’état latent ne garde que ce qui compte pour l’objectif."
+    },
+    {
+      "question_md": "Quel est le principal avantage du RL basé modèle sur PPO dans un environnement où chaque interaction est coûteuse (un vrai robot) ?",
+      "choices": [
+        "Il demande beaucoup moins d’interactions réelles",
+        "Il ne demande aucun calcul",
+        "Il garantit une politique optimale",
+        "Il n’a pas besoin de récompense"
+      ],
+      "answer": 0,
+      "explanation_md": "Une grande partie de l’apprentissage se fait dans le modèle, à partir de peu de données réelles."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare MuZero et DreamerV3 : ce que leur modèle apprend et comment il est utilisé.",
+      "rubric": [
+        "MuZero : modèle latent entraîné à prédire récompense, valeur, politique ; pas de reconstruction",
+        "MuZero : planification par MCTS à chaque décision, la recherche sert de cible à la politique",
+        "Dreamer : modèle du monde latent avec reconstruction (RSSM)",
+        "Dreamer : acteur-critique entraîné sur des trajectoires imaginées ; forces respectives"
+      ],
+      "model_answer_md": "MuZero apprend un modèle latent orienté vers la décision : une fonction encode l’observation en état latent, une fonction de dynamique prédit l’état latent suivant et la récompense après une action, et une fonction de prédiction donne politique et valeur. Il n’essaie jamais de reconstruire l’observation. À chaque décision, il lance une recherche arborescente Monte-Carlo dans cet espace latent, et les fréquences de visite de la recherche servent de cible à la politique. Dreamer apprend un modèle du monde plus complet, un modèle récurrent avec états latents stochastiques, entraîné à reconstruire les images et à prédire les récompenses. Il ne planifie pas à chaque décision : il imagine des trajectoires courtes depuis des états réels et entraîne un acteur et un critique sur ces trajectoires, ce qui rend l’action très rapide. MuZero brille dans les jeux de plateau et Atari, où la recherche paie ; Dreamer dans le contrôle continu et les mondes ouverts comme Minecraft, avec des réglages universels."
+    },
+    {
+      "question_md": "Quels sont les avantages et les risques du RL basé modèle ?",
+      "rubric": [
+        "Efficacité en données ; réutilisation du modèle pour plusieurs objectifs ; planification",
+        "Erreurs de modèle qui s’accumulent avec l’horizon",
+        "Exploitation des failles du modèle par la politique",
+        "Remèdes : horizons courts plus fonction de valeur, réentraînement continu sur données réelles, incertitude du modèle"
+      ],
+      "model_answer_md": "Le principal avantage est l’efficacité en données : une fois le modèle du monde appris, l’agent peut planifier ou s’entraîner sur des expériences imaginées, ce qui réduit fortement le nombre d’interactions réelles, crucial pour un robot ou un système coûteux. Le modèle peut aussi servir à plusieurs objectifs et permet de raisonner sur les conséquences avant d’agir. Le risque majeur est l’erreur de modèle : chaque prédiction est un peu fausse, ces erreurs s’accumulent au fil des étapes imaginées, et au-delà de quelques dizaines d’étapes la trajectoire ne ressemble plus à la réalité. Pire, la politique optimise contre le modèle et apprend à exploiter ses failles, comme un agent RLHF exploite un modèle de récompense. On limite l’horizon d’imagination en s’appuyant sur une fonction de valeur pour la suite, on réentraîne régulièrement le modèle sur des données collectées par la politique actuelle, et on peut estimer l’incertitude du modèle pour éviter les zones mal connues."
+    }
+  ]
+}
