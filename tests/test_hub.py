@@ -164,3 +164,23 @@ def test_hosted_index_read_only_never_pushes(fake_hub, monkeypatch) -> None:
     with hosted.hosted_index(write=False):
         pass
     assert fake_hub == [("pull", "me/index")]
+
+
+def test_relative_binary_path_is_resolved_before_launch(tmp_path: Path, monkeypatch) -> None:
+    # QDRANT_BIN=data/bin/qdrant.exe : Qdrant est lancé avec cwd=data/, le chemin doit rester valide.
+    from ai_rag.index import server as server_mod
+    from ai_rag.index.server import QdrantServer
+
+    (tmp_path / "data" / "bin").mkdir(parents=True)
+    (tmp_path / "data" / "bin" / "qdrant").write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    launched: list[str] = []
+
+    def fake_popen(args, **kw):
+        launched.append(args[0])
+        raise OSError("stop")
+
+    monkeypatch.setattr(server_mod.subprocess, "Popen", fake_popen)
+    with pytest.raises(OSError):
+        QdrantServer("data/bin/qdrant", Path("data/qdrant-storage")).start()
+    assert Path(launched[0]).is_absolute() and Path(launched[0]).is_file()

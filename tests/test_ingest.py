@@ -5,6 +5,7 @@ from fakes import DIM, FakeDense, FakeLLM, FakeSparse
 from qdrant_client import QdrantClient
 
 from ai_rag import llm as llm_mod
+from ai_rag.config import settings
 from ai_rag.extraction import ExtractionError
 from ai_rag.index.store import Store
 from ai_rag.ingest import jobs
@@ -145,6 +146,7 @@ def test_daily_without_llm_still_indexes(store, monkeypatch) -> None:
 def test_cli_exit_code_and_summary(monkeypatch, tmp_path) -> None:
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(settings, "qdrant_path", str(tmp_path / "qdrant"))
     bad = IngestReport(job="daily", attempted=10, indexed=7, failed=[("x", "e")] * 3)
     monkeypatch.setattr(jobs, "run", lambda name, **kw: bad)
     assert cli_main(["daily"]) == 1
@@ -225,6 +227,16 @@ def test_cli_does_not_restart_space_when_job_crashes(hosted_calls, monkeypatch) 
     with pytest.raises(RuntimeError):
         cli_main(["daily"])
     assert ("restart", "me/space") not in hosted_calls
+
+
+def test_cli_refuses_to_ingest_into_a_throwaway_memory_index(monkeypatch, capsys) -> None:
+    # Sans HF_DATASET, QDRANT_URL ni QDRANT_PATH, tout le travail serait perdu à la fin du job.
+    def must_not_run(name, **kw):
+        raise AssertionError("job lancé sur un index en mémoire")
+
+    monkeypatch.setattr(jobs, "run", must_not_run)
+    assert cli_main(["foundations"]) == 2
+    assert "HF_DATASET" in capsys.readouterr().err
 
 
 def test_cli_survives_a_failed_space_restart(hosted_calls, monkeypatch) -> None:

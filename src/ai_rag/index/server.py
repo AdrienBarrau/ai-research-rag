@@ -35,8 +35,10 @@ class QdrantServer:
             "QDRANT__SERVICE__ENABLE_STATIC_CONTENT": "false",
             "QDRANT__LOG_LEVEL": "WARN",
         }
+        # Chemin relatif (QDRANT_BIN=data/bin/qdrant.exe) : rendu absolu, car cwd change ci-dessous.
+        binary = str(Path(self.binary).resolve()) if Path(self.binary).is_file() else self.binary
         # cwd : Qdrant y écrit un fichier .qdrant-initialized, on le garde hors du stockage.
-        self.proc = subprocess.Popen([self.binary], env=env, cwd=home)
+        self.proc = subprocess.Popen([binary], env=env, cwd=home)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:

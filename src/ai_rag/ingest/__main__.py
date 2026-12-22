@@ -28,6 +28,14 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
 
+    if not (settings.hf_dataset or settings.qdrant_url or settings.qdrant_path):
+        print(
+            "ERREUR : aucun index persistant configuré, tout serait perdu à la fin du job.\n"
+            "Renseigne HF_DATASET (+ HF_TOKEN, QDRANT_BIN) dans .env, ou QDRANT_URL / QDRANT_PATH.",
+            file=sys.stderr,
+        )
+        return 2
+
     # Avec HF_DATASET : index téléchargé, servi par Qdrant pendant le job, puis republié.
     with hosted_index(write=True):
         report = jobs.run(args.job, day=args.date, days=args.days)

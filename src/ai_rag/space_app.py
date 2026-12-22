@@ -58,7 +58,9 @@ def build_app(services_factory: Callable | None = None):
         )
         info = gr.Markdown()
         demo.load(status, outputs=info)
-    return gr.mount_gradio_app(app, demo, path="/")
+    # ssr_mode=False : sinon (GRADIO_SSR_MODE=true sur les Spaces) Gradio lance un serveur Node
+    # qui prend le port 7860 avant uvicorn → « address already in use ».
+    return gr.mount_gradio_app(app, demo, path="/", ssr_mode=False)
 
 
 def main() -> None:

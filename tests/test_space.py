@@ -74,6 +74,23 @@ def test_space_app_serves_api_and_status_page(monkeypatch) -> None:
         assert r.status_code == 200 and "text/html" in r.headers["content-type"]
 
 
+def test_space_app_never_starts_gradio_node_server(monkeypatch) -> None:
+    # Sur les Spaces, GRADIO_SSR_MODE=true : monté dans FastAPI, Gradio lancerait un serveur Node
+    # qui prend le premier port libre dès 7860, avant uvicorn → « address already in use ».
+    pytest.importorskip("gradio")
+    import gradio.routes
+
+    from ai_rag import space_app
+    from ai_rag.api.fake import fake_services
+
+    def node_server_started(*_a, **_k):
+        raise AssertionError("serveur Node SSR démarré")
+
+    monkeypatch.setenv("GRADIO_SSR_MODE", "true")
+    monkeypatch.setattr(gradio.routes, "start_node_server", node_server_started)
+    space_app.build_app(fake_services)
+
+
 def test_space_defaults_cpu_and_fewer_rerank_candidates(monkeypatch) -> None:
     from ai_rag import space_app
 
