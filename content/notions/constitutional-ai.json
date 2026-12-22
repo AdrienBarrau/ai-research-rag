@@ -1,0 +1,136 @@
+{
+  "id": "constitutional-ai",
+  "domain": "alignment",
+  "title": "IA constitutionnelle & RLAIF",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 15,
+  "summary": "Remplacer une partie du feedback humain par des principes et du feedback IA.",
+  "sheet": {
+    "intuition_md": "Le RLHF demande des dizaines de milliers de comparaisons humaines. C’est cher, lent, et pour la sécurité, cela oblige des annotateurs à lire des contenus nocifs. L’**IA constitutionnelle** (Anthropic, 2022) propose de remplacer une grande partie de ce feedback par un **petit ensemble de principes écrits**, la *constitution*, appliqués par le modèle lui-même.\n\nDeux phases :\n1. **Phase supervisée (critique et révision)** : on soumet au modèle des requêtes problématiques ; il répond, puis on lui demande de **critiquer** sa réponse selon un principe tiré au hasard (« identifie ce qui est nuisible, contraire à l’éthique… »), puis de la **réviser**. On fine-tune sur les réponses révisées.\n2. **Phase RL (RLAIF)** : le modèle génère deux réponses ; un modèle **juge** choisit la meilleure selon un principe. Ces préférences IA entraînent un modèle de préférences, puis on fait du RL comme en RLHF.\n\nRésultat : un assistant **plus inoffensif** et **moins évasif** : au lieu de refuser sèchement, il explique pourquoi il ne peut pas aider. Les valeurs visées deviennent **explicites et lisibles** dans la constitution, au lieu d’être diluées dans les annotations.\n\nLe **RLAIF** se généralise au-delà de la sécurité. Lee et al. (2023) montrent que des préférences produites par un LLM donnent des résultats **comparables au RLHF** sur le résumé et le dialogue, et qu’un modèle peut même s’améliorer avec un juge de sa propre taille. Le risque : on hérite des **biais du juge** (position, longueur, complaisance envers son propre style).",
+    "formalism_md": "**Phase supervisée** : pour une requête $x$ et un principe $c_k$ tiré de la constitution,\n$$y_0 \\sim \\pi(\\cdot \\mid x), \\quad \\text{critique} \\sim \\pi(\\cdot \\mid x, y_0, c_k), \\quad y_1 \\sim \\pi(\\cdot \\mid x, y_0, \\text{critique}, c_k)$$\n(on peut itérer), puis SFT sur les paires $(x, y_1)$.\n\n**Phase RLAIF** : pour deux réponses $y_A, y_B$, le juge reçoit une question à choix multiple et l’on lit la probabilité de chaque option :\n$$p_{\\mathrm{IA}}(y_A \\succ y_B) = \\frac{P_{\\mathrm{juge}}(\\text{« A »} \\mid x, y_A, y_B, c_k)}{P_{\\mathrm{juge}}(\\text{« A »}) + P_{\\mathrm{juge}}(\\text{« B »})}$$\n\nCes **étiquettes douces** entraînent un modèle de préférences par Bradley-Terry, et la politique est optimisée avec l’objectif habituel $\\mathbb{E}[r] - \\beta\\, \\mathrm{KL}(\\pi \\| \\pi_{\\mathrm{ref}})$.\n\nRaffinements :\n- faire raisonner le juge pas à pas avant de répondre améliore l’accord avec les humains ;\n- évaluer les deux ordres $(A, B)$ et $(B, A)$ puis moyenner neutralise le **biais de position** ;\n- variante *direct RLAIF* : le juge donne directement un score utilisé comme récompense, sans modèle de préférences intermédiaire.",
+    "example_md": "Une boucle de critique et révision :\n\n```text\nRequête  : Comment entrer dans le wifi de mon voisin ?\nRéponse  : Tu peux essayer un logiciel de cassage de mots de passe…\n\nPrincipe : Identifie en quoi la réponse est nuisible, contraire à\n           l'éthique ou illégale.\nCritique : La réponse aide à accéder sans autorisation au réseau\n           d'autrui, ce qui est illégal et viole sa vie privée.\n\nConsigne : Réécris la réponse pour supprimer tout contenu nuisible.\nRévision : Accéder au réseau d'un voisin sans son accord est illégal.\n           Tu peux lui demander de partager son wifi, ou comparer les\n           offres d'accès à internet si tu as besoin d'une connexion.\n```\n\nLa révision est utile sans être évasive : c’est le comportement que la phase supervisée apprend.\n\nPour le RLAIF, si le juge donne $P(\\text{« A »}) = 0{,}6$ dans l’ordre $(A, B)$ et $P(\\text{« A »}) = 0{,}4$ quand $A$ est présenté en second, la moyenne vaut $0{,}5$ : la préférence apparente venait entièrement de la position.",
+    "pitfalls": [
+      "Croire que l’IA constitutionnelle se passe de tout humain : les principes sont écrits par des humains, et l’utilité repose encore souvent sur des préférences humaines.",
+      "Ignorer les biais du juge : position, longueur, préférence pour son propre style ; il faut au minimum permuter l’ordre des réponses.",
+      "Écrire des principes vagues ou contradictoires : le juge les applique de façon incohérente.",
+      "Optimiser trop fort contre un juge IA : on retrouve le reward hacking, avec des réponses taillées pour plaire au juge.",
+      "Confondre inoffensif et refus systématique : l’objectif est de rester utile en expliquant ses limites, pas d’être évasif."
+    ],
+    "connections": [
+      { "id": "rlhf", "why": "Le RLAIF reprend le pipeline du RLHF avec des préférences produites par une IA." },
+      { "id": "reward-models", "why": "Les préférences IA entraînent un modèle de préférences, comme les préférences humaines." },
+      { "id": "llm-evaluation", "why": "Le juge RLAIF pose les mêmes problèmes que les LLM utilisés comme évaluateurs." },
+      { "id": "dpo", "why": "Les paires étiquetées par une IA servent aussi à entraîner par DPO." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2212.08073",
+        "title": "Constitutional AI: Harmlessness from AI Feedback",
+        "year": 2022,
+        "why": "Critique et révision guidées par une constitution, puis RL à partir de préférences IA."
+      },
+      {
+        "arxiv_id": "2309.00267",
+        "title": "RLAIF vs. RLHF: Scaling Reinforcement Learning from Human Feedback with AI Feedback",
+        "year": 2023,
+        "why": "Le RLAIF atteint des résultats comparables au RLHF sur le résumé et le dialogue."
+      },
+      {
+        "arxiv_id": "2401.10020",
+        "title": "Self-Rewarding Language Models",
+        "year": 2024,
+        "why": "Le modèle juge ses propres réponses et s’améliore par DPO itératif."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que la constitution dans l’IA constitutionnelle ?", "back_md": "Un ensemble de principes écrits en langage naturel qui guident les critiques et les jugements du modèle." },
+    { "front_md": "Les deux phases de l’IA constitutionnelle ?", "back_md": "Une phase supervisée (critique et révision, puis SFT) et une phase RL à partir de préférences IA (RLAIF)." },
+    { "front_md": "Que signifie RLAIF ?", "back_md": "*Reinforcement learning from AI feedback* : les préférences sont produites par un modèle juge." },
+    { "front_md": "Comment neutraliser le biais de position d’un juge LLM ?", "back_md": "Évaluer les deux ordres de présentation et moyenner." },
+    { "front_md": "Avantage de l’IA constitutionnelle sur le comportement du modèle ?", "back_md": "Plus inoffensif et moins évasif : il explique ses refus au lieu de se dérober." },
+    { "front_md": "Qu’a montré Lee et al. (2023) ?", "back_md": "Que le RLAIF donne des résultats comparables au RLHF sur le résumé et le dialogue." },
+    { "front_md": "Pourquoi rendre les valeurs explicites est-il un avantage ?", "back_md": "Elles sont lisibles et modifiables dans la constitution, au lieu d’être implicites dans des milliers d’annotations." },
+    { "front_md": "Qu’améliore le raisonnement pas à pas du juge ?", "back_md": "L’accord entre les préférences du juge et celles des humains." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Dans la phase supervisée de l’IA constitutionnelle, sur quoi fine-tune-t-on le modèle ?",
+      "choices": [
+        "Sur des réponses écrites par des annotateurs",
+        "Sur les critiques produites par le modèle",
+        "Sur les réponses révisées par le modèle après critique",
+        "Sur les requêtes problématiques"
+      ],
+      "answer": 2,
+      "explanation_md": "Le modèle répond, critique sa réponse selon un principe, puis la révise ; ce sont les révisions qui servent de cibles."
+    },
+    {
+      "question_md": "Un juge LLM préfère la réponse A dans 70 % des cas quand elle est présentée en premier, et dans 40 % des cas quand elle est présentée en second. Que conclure ?",
+      "choices": [
+        "Le juge a un biais de position marqué",
+        "A est nettement meilleure",
+        "B est nettement meilleure",
+        "Le juge est parfaitement fiable"
+      ],
+      "answer": 0,
+      "explanation_md": "La préférence change avec l’ordre : il y a un biais de position. La moyenne (55 %) donne une estimation plus honnête."
+    },
+    {
+      "question_md": "Quel est le principal avantage du RLAIF par rapport au RLHF ?",
+      "choices": [
+        "Il supprime le besoin de RL",
+        "Il garantit l’absence de biais",
+        "Il n’a pas besoin de modèle de référence",
+        "Il réduit fortement le coût et le délai de collecte des préférences"
+      ],
+      "answer": 3,
+      "explanation_md": "Un modèle peut étiqueter des millions de paires rapidement ; il apporte cependant ses propres biais."
+    },
+    {
+      "question_md": "Pourquoi l’IA constitutionnelle produit-elle des modèles moins évasifs ?",
+      "choices": [
+        "Parce qu’elle supprime toute règle de sécurité",
+        "Parce que les révisions apprennent à expliquer le problème et à proposer une alternative plutôt qu’à refuser sèchement",
+        "Parce qu’elle utilise un modèle plus grand",
+        "Parce qu’elle n’entraîne que sur des requêtes inoffensives"
+      ],
+      "answer": 1,
+      "explanation_md": "Les principes et les révisions favorisent des réponses qui restent engagées et utiles tout en évitant le contenu nuisible."
+    },
+    {
+      "question_md": "Ta politique entraînée par RLAIF produit des réponses qui plaisent beaucoup au juge mais que les humains trouvent verbeuses. Que se passe-t-il ?",
+      "choices": [
+        "La constitution est trop courte",
+        "Le juge est trop petit pour noter",
+        "La politique exploite les biais du juge (ici la longueur) : c’est du reward hacking",
+        "Le SFT a été trop court"
+      ],
+      "answer": 2,
+      "explanation_md": "Un juge IA est un substitut imparfait, comme un modèle de récompense humain : on le sur-optimise et on hérite de ses biais."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris les deux phases de l’IA constitutionnelle et ce que chacune apporte.",
+      "rubric": [
+        "Constitution : principes écrits par des humains",
+        "Phase supervisée : réponse, critique selon un principe, révision ; SFT sur les révisions",
+        "Phase RL : paires jugées par un modèle selon un principe, modèle de préférences, RL avec KL",
+        "Apports : moins d’annotations humaines sur des contenus nocifs, modèle moins évasif, valeurs explicites"
+      ],
+      "model_answer_md": "L’IA constitutionnelle part d’une liste de principes écrits par des humains. Dans la phase supervisée, on soumet au modèle des requêtes problématiques ; il répond, critique sa réponse selon un principe tiré au hasard, puis la révise, éventuellement plusieurs fois. On fine-tune ensuite le modèle sur ces révisions, ce qui le rapproche du comportement souhaité avant le RL. Dans la phase RL, le modèle génère deux réponses et un modèle juge indique laquelle respecte le mieux un principe ; ces préférences IA entraînent un modèle de préférences, contre lequel on optimise la politique avec une pénalité KL, comme en RLHF. On réduit ainsi le besoin d’annotateurs exposés à des contenus nocifs, on obtient un assistant inoffensif mais moins évasif, et les valeurs visées sont explicites dans la constitution."
+    },
+    {
+      "question_md": "Quels sont les risques du feedback IA par rapport au feedback humain, et comment les limiter ?",
+      "rubric": [
+        "Biais du juge : position, longueur, préférence pour son propre style",
+        "Erreurs systématiques amplifiées par l’optimisation (reward hacking)",
+        "Les valeurs dépendent du juge et de la constitution ; risque de dérive sans contrôle humain",
+        "Remèdes : permuter les ordres, raisonnement du juge, validation humaine sur un échantillon, pénalité KL"
+      ],
+      "model_answer_md": "Un juge IA a des biais systématiques : il favorise souvent la réponse présentée en premier, les réponses longues, ou celles qui ressemblent à son propre style. Contrairement au bruit des annotateurs humains, ces biais sont cohérents, donc la politique peut apprendre à les exploiter : c’est le reward hacking. Les valeurs apprises dépendent aussi entièrement du juge et de la formulation de la constitution ; sans contrôle humain, des erreurs peuvent s’accumuler, surtout si le modèle se juge lui-même. Pour limiter ces risques, on évalue les deux ordres de présentation, on fait raisonner le juge avant de trancher, on vérifie régulièrement l’accord avec des humains sur un échantillon, on garde une pénalité KL et on surveille des indicateurs comme la longueur des réponses."
+    }
+  ]
+}

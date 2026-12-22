@@ -1,0 +1,144 @@
+{
+  "id": "rl-verifiable",
+  "domain": "alignment",
+  "title": "RL à récompenses vérifiables (GRPO)",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 20,
+  "summary": "Entraîner le raisonnement sur des tâches dont la réponse se vérifie automatiquement.",
+  "sheet": {
+    "intuition_md": "Pour les mathématiques ou le code, on n’a pas besoin d’un modèle de récompense appris : on peut **vérifier** la réponse. Le résultat final est-il égal à la bonne réponse ? Le programme passe-t-il les tests ? Cette récompense binaire, souvent appelée **RLVR** (*RL with verifiable rewards*), est **difficile à pirater** et ne coûte presque rien.\n\n**GRPO** (*Group Relative Policy Optimization*), introduit avec DeepSeekMath (2024), est l’algorithme qui a rendu cette approche praticable à grande échelle. Il simplifie PPO :\n- pour chaque problème, on échantillonne un **groupe** de réponses (par exemple 8 à 64) ;\n- chacune reçoit sa récompense (1 si juste, 0 sinon) ;\n- l’**avantage** d’une réponse est sa récompense **comparée à la moyenne du groupe** : on renforce les réponses meilleures que leurs « sœurs » et on décourage les autres.\n\nPlus besoin de **fonction de valeur**, ce réseau aussi grand que la politique que PPO doit entraîner : on économise mémoire et instabilité.\n\n**DeepSeek-R1** (2025) a montré la puissance de la méthode. **R1-Zero** applique GRPO directement au modèle de base, sans aucun SFT, avec une récompense de justesse et une récompense de format (raisonnement entre balises). Au fil de l’entraînement, les réponses s’**allongent** spontanément et des comportements émergent : vérification, retour en arrière, le fameux « aha moment ». R1 ajoute un petit SFT de démarrage pour la lisibilité, puis plusieurs étapes de RL et de SFT.\n\nLimite importante : le RL renforce surtout des raisonnements que le modèle de base sait **déjà parfois** produire. Si aucune réponse du groupe n’est juste, il n’y a aucun signal.",
+    "formalism_md": "Pour une question $q$, on échantillonne $G$ réponses $o_1, \\dots, o_G \\sim \\pi_{\\theta_{\\mathrm{old}}}$, de récompenses $r_1, \\dots, r_G$. **Avantage relatif au groupe**, partagé par tous les tokens de $o_i$ :\n$$\\hat{A}_i = \\frac{r_i - \\mathrm{mean}(r_1, \\dots, r_G)}{\\mathrm{std}(r_1, \\dots, r_G)}$$\n\n**Objectif GRPO**, avec $\\rho_{i,t} = \\pi_\\theta(o_{i,t} \\mid q, o_{i,<t}) / \\pi_{\\theta_{\\mathrm{old}}}(o_{i,t} \\mid q, o_{i,<t})$ :\n$$\\mathcal{J}(\\theta) = \\mathbb{E}\\Big[\\frac{1}{G} \\sum_{i=1}^{G} \\frac{1}{|o_i|} \\sum_{t} \\Big(\\min\\big(\\rho_{i,t} \\hat{A}_i,\\ \\mathrm{clip}(\\rho_{i,t}, 1 - \\epsilon, 1 + \\epsilon) \\hat{A}_i\\big) - \\beta\\, \\mathbb{D}_{\\mathrm{KL}}\\big[\\pi_\\theta \\| \\pi_{\\mathrm{ref}}\\big]\\Big)\\Big]$$\n\nLe KL est estimé par token avec l’estimateur sans biais et toujours positif :\n$$\\mathbb{D}_{\\mathrm{KL}} \\approx \\frac{\\pi_{\\mathrm{ref}}}{\\pi_\\theta} - \\log \\frac{\\pi_{\\mathrm{ref}}}{\\pi_\\theta} - 1$$\n\nRemarques :\n- le KL est **ajouté à la perte** au lieu d’être intégré dans la récompense comme en RLHF ;\n- des variantes corrigent des biais : **Dr. GRPO** retire la normalisation par $|o_i|$ et par l’écart-type, qui favorisent les réponses fausses longues et les questions trop faciles ou trop dures ; **DAPO** filtre les groupes sans signal et découple les bornes de clipping.",
+    "example_md": "Un problème, un groupe de $G = 4$ réponses vérifiées :\n\n| Réponse | Juste ? | $r_i$ | $\\hat{A}_i$ |\n|---|---|---|---|\n| $o_1$ | oui | 1 | $+1$ |\n| $o_2$ | non | 0 | $-1$ |\n| $o_3$ | non | 0 | $-1$ |\n| $o_4$ | oui | 1 | $+1$ |\n\nMoyenne $0{,}5$, écart-type $0{,}5$ : les deux réponses justes sont renforcées, les deux fausses découragées.\n\nAvec un groupe $[1, 0, 0, 0]$ : moyenne $0{,}25$, écart-type $\\approx 0{,}433$, avantages $\\approx +1{,}73$ et $-0{,}58$ : une réussite rare reçoit un signal fort.\n\nAvec $[0, 0, 0, 0]$ ou $[1, 1, 1, 1]$ : tous les avantages sont nuls, **aucun apprentissage** sur ce problème. D’où l’importance de choisir des problèmes de difficulté adaptée.\n\nUne récompense typique :\n```python\ndef reward(completion: str, answer: str) -> float:\n    ok_format = \"<think>\" in completion and \"</think>\" in completion\n    final = extract_boxed(completion)        # contenu de \\boxed{...}\n    return float(final == answer) + 0.1 * ok_format\n```",
+    "pitfalls": [
+      "Choisir des problèmes trop faciles ou trop difficiles : si toutes les réponses d’un groupe ont la même récompense, l’avantage est nul et le calcul est perdu.",
+      "Écrire un vérificateur trop laxiste ou mal analysé (format de la réponse, équivalences mathématiques) : la politique exploite ses failles, par exemple en énumérant plusieurs réponses.",
+      "Croire que le RL crée des capacités ex nihilo : il amplifie surtout des raisonnements que le modèle de base produit déjà parfois.",
+      "Prendre l’allongement des réponses pour un progrès en soi : une partie peut venir des biais de normalisation (corrigés par Dr. GRPO).",
+      "Appliquer RLVR à des tâches ouvertes sans vérité vérifiable : il faut alors revenir à un modèle de récompense ou à un juge."
+    ],
+    "connections": [
+      { "id": "ppo", "why": "GRPO reprend l’objectif clippé de PPO, sans fonction de valeur." },
+      { "id": "rlhf", "why": "Même cadre de RL sur un LLM, mais avec une récompense vérifiée au lieu d’apprise." },
+      { "id": "reasoning-models", "why": "GRPO et RLVR sont la recette d’entraînement des modèles de raisonnement comme DeepSeek-R1." },
+      { "id": "sft", "why": "R1 utilise un petit SFT de démarrage avant le RL pour la lisibilité." },
+      { "id": "reward-models", "why": "La récompense vérifiable remplace le modèle de récompense appris, plus facile à pirater." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2402.03300",
+        "title": "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models",
+        "year": 2024,
+        "why": "Introduit GRPO : avantage relatif au groupe, sans fonction de valeur."
+      },
+      {
+        "arxiv_id": "2501.12948",
+        "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+        "year": 2025,
+        "why": "R1-Zero : le raisonnement long émerge du seul RL à récompenses vérifiables."
+      },
+      {
+        "arxiv_id": "2411.15124",
+        "title": "Tulu 3: Pushing Frontiers in Open Language Model Post-Training",
+        "year": 2024,
+        "why": "Formalise le RLVR dans une recette de post-entraînement ouverte."
+      },
+      {
+        "arxiv_id": "2503.20783",
+        "title": "Understanding R1-Zero-Like Training: A Critical Perspective",
+        "year": 2025,
+        "why": "Dr. GRPO : identifie les biais de normalisation de GRPO."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce qu’une récompense vérifiable ?", "back_md": "Une récompense calculée automatiquement en vérifiant la réponse : résultat exact, tests unitaires réussis…" },
+    { "front_md": "Comment GRPO calcule-t-il l’avantage ?", "back_md": "$\\hat{A}_i = (r_i - \\mathrm{mean}(r)) / \\mathrm{std}(r)$ sur un groupe de réponses à la même question." },
+    { "front_md": "Que supprime GRPO par rapport à PPO ?", "back_md": "La fonction de valeur (le critique)." },
+    { "front_md": "Où GRPO place-t-il le terme KL ?", "back_md": "Directement dans la perte, pas dans la récompense." },
+    { "front_md": "Qu’est-ce que DeepSeek-R1-Zero ?", "back_md": "Un modèle entraîné par GRPO directement depuis le modèle de base, sans SFT, avec récompenses de justesse et de format." },
+    { "front_md": "Que se passe-t-il si toutes les réponses d’un groupe sont fausses ?", "back_md": "Tous les avantages sont nuls : aucun signal d’apprentissage sur ce problème." },
+    { "front_md": "Quels comportements émergent pendant l’entraînement de R1-Zero ?", "back_md": "Des réponses plus longues, de l’auto-vérification et des retours en arrière." },
+    { "front_md": "Qu’a corrigé Dr. GRPO ?", "back_md": "Les biais dus à la normalisation par la longueur et par l’écart-type du groupe." },
+    { "front_md": "Limite principale du RLVR ?", "back_md": "Il exige une réponse vérifiable et amplifie surtout ce que le modèle sait déjà parfois faire." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Un groupe de 4 réponses obtient les récompenses $[1, 1, 0, 0]$. Quel avantage GRPO attribue-t-il à une réponse juste ?",
+      "choices": [
+        "$+1$",
+        "$+0{,}5$",
+        "$0$",
+        "$+2$"
+      ],
+      "answer": 0,
+      "explanation_md": "Moyenne $0{,}5$, écart-type $0{,}5$ : $(1 - 0{,}5) / 0{,}5 = 1$."
+    },
+    {
+      "question_md": "Pourquoi GRPO économise-t-il beaucoup de mémoire par rapport à PPO ?",
+      "choices": [
+        "Il n’utilise pas de modèle de référence",
+        "Il n’a pas de fonction de valeur à entraîner",
+        "Il génère moins de réponses",
+        "Il quantifie la politique"
+      ],
+      "answer": 1,
+      "explanation_md": "La baseline vient de la moyenne du groupe, ce qui supprime un réseau aussi grand que la politique."
+    },
+    {
+      "question_md": "Ton jeu d’entraînement contient surtout des problèmes que le modèle résout déjà à 100 %. Conséquence ?",
+      "choices": [
+        "L’apprentissage est très rapide",
+        "Le modèle oublie les mathématiques",
+        "Le KL explose",
+        "Presque aucun apprentissage : les groupes ont tous la même récompense, donc des avantages nuls"
+      ],
+      "answer": 3,
+      "explanation_md": "GRPO apprend des différences au sein d’un groupe. Il faut des problèmes où le modèle réussit parfois, pas toujours."
+    },
+    {
+      "question_md": "Pourquoi une récompense vérifiable est-elle plus robuste qu’un modèle de récompense appris ?",
+      "choices": [
+        "Elle est plus rapide à calculer sur GPU",
+        "Elle donne des notes plus fines",
+        "Elle mesure directement la justesse, sans failles statistiques à exploiter (si le vérificateur est correct)",
+        "Elle ne demande pas de données"
+      ],
+      "answer": 2,
+      "explanation_md": "Un modèle appris a des zones mal estimées que la politique exploite ; un vérificateur exact n’en a pas, à condition d’être bien écrit."
+    },
+    {
+      "question_md": "Qu’a montré DeepSeek-R1-Zero ?",
+      "choices": [
+        "Qu’un SFT massif est nécessaire avant tout RL",
+        "Que des comportements de raisonnement long peuvent émerger du seul RL avec des récompenses de justesse et de format",
+        "Que GRPO ne fonctionne qu’avec un modèle de récompense appris",
+        "Que la longueur des réponses diminue pendant le RL"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans démonstrations, le modèle apprend à raisonner plus longuement, à se vérifier et à revenir en arrière, simplement parce que cela rapporte."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le fonctionnement de GRPO et en quoi il diffère de PPO tel qu’utilisé en RLHF.",
+      "rubric": [
+        "Groupe de $G$ réponses par question, récompense vérifiable pour chacune",
+        "Avantage = récompense normalisée par la moyenne et l’écart-type du groupe, partagé par tous les tokens",
+        "Objectif clippé de PPO ; KL dans la perte avec un estimateur par token",
+        "Pas de fonction de valeur : moins de mémoire, plus simple ; pas de signal si le groupe est homogène"
+      ],
+      "model_answer_md": "Pour chaque question, GRPO échantillonne un groupe de réponses avec la politique actuelle, puis calcule la récompense de chacune, souvent 1 si la réponse finale est juste et 0 sinon. L’avantage d’une réponse est sa récompense moins la moyenne du groupe, divisée par l’écart-type, et il s’applique à tous ses tokens. On maximise ensuite l’objectif clippé de PPO avec ces avantages, en ajoutant directement dans la perte une pénalité KL envers le modèle de référence, estimée token par token. La grande différence avec PPO est l’absence de fonction de valeur : la moyenne du groupe sert de baseline, ce qui économise un réseau entier et une source d’instabilité. En contrepartie, il faut générer plusieurs réponses par question, et un groupe où toutes les réponses ont la même récompense ne donne aucun signal."
+    },
+    {
+      "question_md": "Le RL à récompenses vérifiables crée-t-il de nouvelles capacités de raisonnement ? Discute.",
+      "rubric": [
+        "Le signal n’existe que si le modèle réussit parfois : il amplifie des comportements déjà présents",
+        "Observations : meilleure réussite au premier essai, réponses plus longues, auto-vérification (R1-Zero)",
+        "Débat : à grand nombre d’essais, le modèle de base résout souvent autant de problèmes",
+        "Limites : domaines vérifiables seulement, risque de failles du vérificateur"
+      ],
+      "model_answer_md": "Le RL à récompenses vérifiables n’apprend que sur des problèmes où au moins une réponse du groupe est juste : il renforce donc des raisonnements que le modèle de base sait déjà produire de temps en temps. Les gains observés sont réels : la réussite au premier essai augmente fortement, et des comportements utiles comme la vérification et le retour en arrière deviennent systématiques, au point de sembler émerger, comme avec R1-Zero. Mais plusieurs travaux montrent que si l’on laisse au modèle de base un grand nombre d’essais, il résout souvent une part comparable des problèmes : le RL rend fiable ce qui était possible plutôt que de créer des capacités entièrement nouvelles. La question reste débattue, et la réponse dépend de la durée de l’entraînement et de la diversité des problèmes. La méthode est en outre limitée aux domaines où l’on sait vérifier une réponse, et elle suppose un vérificateur sans failles."
+    }
+  ]
+}

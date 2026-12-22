@@ -1,0 +1,137 @@
+{
+  "id": "peft",
+  "domain": "alignment",
+  "title": "Fine-tuning efficace (LoRA, QLoRA)",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Adapter un grand modèle en n'entraînant qu'une infime fraction de paramètres.",
+  "sheet": {
+    "intuition_md": "Fine-tuner tous les poids d’un modèle de 7 milliards de paramètres avec Adam demande de stocker les poids, les gradients et deux moments d’optimiseur : plus de 100 Go de mémoire. Et chaque tâche produit une copie complète du modèle.\n\nLe **fine-tuning efficace en paramètres** (*PEFT*) gèle le modèle et n’entraîne qu’un petit nombre de paramètres ajoutés. La méthode dominante est **LoRA** (*Low-Rank Adaptation*, 2021). L’idée : la **modification** utile d’une matrice de poids pendant le fine-tuning a un **rang faible**. Au lieu d’apprendre une mise à jour $\\Delta W$ de taille $d \\times k$, on apprend deux matrices fines $B$ ($d \\times r$) et $A$ ($r \\times k$) avec $r$ petit (4 à 64), et $\\Delta W = BA$.\n\nAvantages :\n- **moins de 1 %** des paramètres sont entraînés, donc beaucoup moins de mémoire pour les gradients et l’optimiseur ;\n- après l’entraînement, on peut **fusionner** $BA$ dans $W$ : aucun coût à l’inférence ;\n- un adaptateur pèse quelques dizaines de Mo : on garde **un modèle de base et plusieurs adaptateurs** interchangeables.\n\n**QLoRA** (2023) va plus loin : le modèle de base gelé est stocké en **4 bits** (format NF4), et les gradients traversent ces poids quantifiés jusqu’aux adaptateurs LoRA, gardés en 16 bits. On fine-tune ainsi un modèle de 65 milliards de paramètres sur un seul GPU de 48 Go, avec une qualité proche du fine-tuning complet en 16 bits.",
+    "formalism_md": "Pour une couche linéaire de poids gelés $W_0 \\in \\mathbb{R}^{d \\times k}$ :\n$$h = W_0 x + \\frac{\\alpha}{r} B A x, \\qquad B \\in \\mathbb{R}^{d \\times r},\\ A \\in \\mathbb{R}^{r \\times k},\\ r \\ll \\min(d, k)$$\n\n- **Initialisation** : $A$ aléatoire (gaussienne), $B = 0$, donc $\\Delta W = 0$ au départ : le modèle commence exactement là où était le modèle de base.\n- **Facteur d’échelle** $\\alpha / r$ : il découple l’ampleur de la mise à jour du choix de $r$, ce qui évite de réajuster le learning rate quand on change de rang.\n- **Paramètres entraînés** : $r(d + k)$ au lieu de $dk$.\n- **Fusion** à l’inférence : $W = W_0 + \\frac{\\alpha}{r} BA$.\n\n**QLoRA** ajoute trois ingrédients :\n1. **NF4** (*NormalFloat 4 bits*) : 16 niveaux de quantification placés aux quantiles d’une loi normale, adaptés à la distribution des poids ;\n2. **double quantification** : les constantes d’échelle par bloc sont elles-mêmes quantifiées ;\n3. **optimiseurs paginés** : les états de l’optimiseur passent en mémoire CPU lors des pics de mémoire.\n\nLe calcul se fait en déquantifiant $W_0$ à la volée en bf16 : $h = \\mathrm{dequant}(W_0^{\\mathrm{NF4}})\\, x + \\frac{\\alpha}{r} BAx$.",
+    "example_md": "Une projection d’attention de taille $4096 \\times 4096$ avec LoRA de rang $r = 8$ :\n\n| | Paramètres entraînés |\n|---|---|\n| Fine-tuning complet | $4096 \\times 4096 = 16\\,777\\,216$ |\n| LoRA $r = 8$ | $8 \\times (4096 + 4096) = 65\\,536$ |\n\nSoit environ **0,39 %** des paramètres de cette matrice.\n\nMémoire approximative pour un modèle de 7 milliards de paramètres :\n- fine-tuning complet en précision mixte avec Adam (≈ 16 octets par paramètre) : ≈ **112 Go** ;\n- QLoRA : poids en 4 bits ≈ **3,5 Go**, plus les adaptateurs, leur optimiseur et les activations : tient sur un GPU grand public de 16 à 24 Go.\n\n```python\nfrom transformers import AutoModelForCausalLM, BitsAndBytesConfig\nfrom peft import LoraConfig, get_peft_model\nimport torch\n\nbnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type=\"nf4\",\n                         bnb_4bit_use_double_quant=True,\n                         bnb_4bit_compute_dtype=torch.bfloat16)\nmodel = AutoModelForCausalLM.from_pretrained(\"meta-llama/Llama-3.1-8B\",\n                                             quantization_config=bnb)\nlora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05,\n                  target_modules=\"all-linear\", task_type=\"CAUSAL_LM\")\nmodel = get_peft_model(model, lora)\nmodel.print_trainable_parameters()   # bien moins de 1 %\n```",
+    "pitfalls": [
+      "N’appliquer LoRA qu’aux projections de requêtes et de valeurs : l’adapter à toutes les couches linéaires (attention et MLP) donne en général de meilleurs résultats, comme l’a montré QLoRA.",
+      "Oublier le facteur $\\alpha / r$ en changeant de rang : l’ampleur effective des mises à jour change et le learning rate optimal aussi.",
+      "Utiliser le learning rate du fine-tuning complet : LoRA tolère et demande souvent un learning rate plus élevé (de l’ordre de 1e-4 à 2e-4).",
+      "Croire que LoRA égale toujours le fine-tuning complet : sur des tâches qui exigent beaucoup de connaissances nouvelles (pré-entraînement continu, code), il apprend moins, mais il oublie aussi moins.",
+      "Fusionner un adaptateur QLoRA dans des poids 4 bits : il faut fusionner dans le modèle en 16 bits, sinon la quantification introduit des erreurs."
+    ],
+    "connections": [
+      { "id": "sft", "why": "LoRA et QLoRA sont la façon la plus courante de faire un SFT avec peu de moyens." },
+      { "id": "quantization", "why": "QLoRA repose sur la quantification 4 bits du modèle gelé." },
+      { "id": "mixed-precision", "why": "Adaptateurs et calculs restent en bf16 pendant que la base est quantifiée." },
+      { "id": "dpo", "why": "DPO se combine bien avec LoRA : le modèle de référence est simplement le modèle sans adaptateur." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2106.09685",
+        "title": "LoRA: Low-Rank Adaptation of Large Language Models",
+        "year": 2021,
+        "why": "Mises à jour de rang faible : jusqu’à 10 000 fois moins de paramètres entraînés sur GPT-3, sans coût à l’inférence."
+      },
+      {
+        "arxiv_id": "2305.14314",
+        "title": "QLoRA: Efficient Finetuning of Quantized LLMs",
+        "year": 2023,
+        "why": "LoRA sur un modèle quantifié en NF4 : 65 milliards de paramètres sur un seul GPU de 48 Go."
+      },
+      {
+        "arxiv_id": "1902.00751",
+        "title": "Parameter-Efficient Transfer Learning for NLP",
+        "year": 2019,
+        "why": "Les adaptateurs : petits modules insérés dans un modèle gelé, ancêtres de LoRA."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Hypothèse clé de LoRA ?", "back_md": "La mise à jour des poids pendant le fine-tuning a un rang faible : $\\Delta W \\approx BA$ avec $r$ petit." },
+    { "front_md": "Comment initialise-t-on $A$ et $B$ dans LoRA ?", "back_md": "$A$ aléatoire, $B = 0$ : la mise à jour est nulle au départ." },
+    { "front_md": "Nombre de paramètres entraînés par LoRA pour une matrice $d \\times k$ ?", "back_md": "$r(d + k)$ au lieu de $dk$." },
+    { "front_md": "Pourquoi LoRA n’a-t-il aucun coût à l’inférence ?", "back_md": "On peut fusionner $BA$ dans $W_0$ après l’entraînement." },
+    { "front_md": "Rôle du facteur $\\alpha / r$ ?", "back_md": "Découpler l’ampleur de la mise à jour du choix du rang, pour ne pas réajuster le learning rate." },
+    { "front_md": "Qu’est-ce que NF4 ?", "back_md": "Un format 4 bits dont les 16 niveaux sont placés aux quantiles d’une loi normale, adapté aux poids des réseaux." },
+    { "front_md": "Les trois ingrédients de QLoRA ?", "back_md": "Quantification NF4, double quantification des constantes d’échelle, optimiseurs paginés." },
+    { "front_md": "Mémoire approximative d’un fine-tuning complet avec Adam ?", "back_md": "Environ 16 octets par paramètre : ≈ 112 Go pour 7 milliards." },
+    { "front_md": "Avantage pratique des adaptateurs pour plusieurs tâches ?", "back_md": "Un seul modèle de base et un petit adaptateur (quelques dizaines de Mo) par tâche." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de paramètres LoRA entraîne-t-il pour une matrice $1024 \\times 1024$ avec $r = 4$ ?",
+      "choices": [
+        "$4\\,096$",
+        "$1\\,048\\,576$",
+        "$8\\,192$",
+        "$262\\,144$"
+      ],
+      "answer": 2,
+      "explanation_md": "$r(d + k) = 4 \\times (1024 + 1024) = 8\\,192$, contre $1\\,048\\,576$ pour la matrice complète."
+    },
+    {
+      "question_md": "Pourquoi initialise-t-on $B$ à zéro ?",
+      "choices": [
+        "Pour que le modèle démarre exactement comme le modèle de base",
+        "Pour réduire la mémoire",
+        "Pour que $A$ ne reçoive jamais de gradient",
+        "Pour accélérer la fusion"
+      ],
+      "answer": 0,
+      "explanation_md": "Avec $B = 0$, $BA = 0$ : le fine-tuning part du comportement du modèle pré-entraîné, sans perturbation aléatoire initiale."
+    },
+    {
+      "question_md": "Dans QLoRA, quels paramètres reçoivent des mises à jour ?",
+      "choices": [
+        "Les poids quantifiés en 4 bits",
+        "Les constantes de quantification",
+        "Tous les paramètres, en 4 bits",
+        "Seulement les adaptateurs LoRA, en 16 bits"
+      ],
+      "answer": 3,
+      "explanation_md": "La base reste gelée en NF4 ; les gradients la traversent mais seuls les adaptateurs LoRA, en bf16, sont mis à jour."
+    },
+    {
+      "question_md": "Tu sers 20 clients avec un modèle adapté à chacun. Quel est l’intérêt de LoRA ?",
+      "choices": [
+        "Les réponses sont plus rapides qu’avec le modèle de base",
+        "Un seul modèle de base en mémoire et 20 petits adaptateurs chargés à la demande",
+        "Il n’y a plus besoin de GPU",
+        "Les 20 modèles fusionnent automatiquement"
+      ],
+      "answer": 1,
+      "explanation_md": "Les adaptateurs ne pèsent que quelques dizaines de Mo : on peut en servir beaucoup avec une seule copie du modèle de base."
+    },
+    {
+      "question_md": "Sur quelle tâche LoRA risque-t-il le plus de rester en dessous du fine-tuning complet ?",
+      "choices": [
+        "Apprendre un format de réponse",
+        "Adopter un ton particulier",
+        "Le pré-entraînement continu sur un gros corpus d’un nouveau domaine",
+        "Une classification de sentiment simple"
+      ],
+      "answer": 2,
+      "explanation_md": "Absorber beaucoup de connaissances nouvelles demande des mises à jour de grande ampleur ; la contrainte de rang faible limite ce qu’on peut apprendre (mais réduit aussi l’oubli)."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique le principe de LoRA, pourquoi il économise de la mémoire, et pourquoi il n’a pas de coût à l’inférence.",
+      "rubric": [
+        "Poids gelés ; mise à jour de rang faible $\\Delta W = BA$ avec $r$ petit",
+        "Initialisation $B = 0$ et facteur $\\alpha / r$",
+        "Économie sur les gradients et les états de l’optimiseur, proportionnelle aux paramètres entraînés",
+        "Fusion de $BA$ dans $W_0$ : même architecture et même coût qu’avant"
+      ],
+      "model_answer_md": "LoRA gèle les poids pré-entraînés et ajoute, à chaque couche linéaire visée, une mise à jour de rang faible $\\Delta W = BA$, avec $B$ de taille $d \\times r$, $A$ de taille $r \\times k$ et $r$ de l’ordre de 8 à 64. $B$ est initialisé à zéro pour démarrer exactement au modèle de base, et la mise à jour est multipliée par $\\alpha / r$ pour que son ampleur ne dépende pas du rang choisi. Comme seuls $r(d + k)$ paramètres par matrice sont entraînés, souvent moins de 1 % du total, on n’a besoin de stocker les gradients et les moments d’Adam que pour eux : la mémoire est dominée par les poids gelés, qu’on peut même quantifier en 4 bits avec QLoRA. Après l’entraînement, on ajoute $\\frac{\\alpha}{r}BA$ à $W_0$ : le modèle a la même architecture qu’avant, donc la même vitesse d’inférence."
+    },
+    {
+      "question_md": "Comment QLoRA permet-il de fine-tuner un modèle de 65 milliards de paramètres sur un seul GPU ? Quelles sont les limites ?",
+      "rubric": [
+        "Base gelée quantifiée en NF4 (4 bits), déquantifiée à la volée pour le calcul",
+        "Adaptateurs LoRA en 16 bits sur toutes les couches linéaires",
+        "Double quantification et optimiseurs paginés pour gagner encore de la mémoire",
+        "Limites : calcul plus lent (déquantification), légère perte possible, fusion à faire dans le modèle 16 bits"
+      ],
+      "model_answer_md": "QLoRA stocke le modèle de base gelé en 4 bits au format NF4, dont les niveaux sont placés aux quantiles d’une loi normale pour coller à la distribution des poids : 65 milliards de paramètres tiennent alors dans environ 33 Go. Les constantes d’échelle de chaque bloc sont elles-mêmes quantifiées (double quantification), et les états de l’optimiseur peuvent être déplacés en mémoire CPU lors des pics (optimiseurs paginés). Pendant le calcul, chaque matrice est déquantifiée à la volée en bf16 ; les gradients la traversent jusqu’aux adaptateurs LoRA, placés sur toutes les couches linéaires et seuls entraînés. Les limites : la déquantification ralentit l’entraînement, la quantification peut coûter un peu de qualité, et il faut fusionner l’adaptateur dans le modèle en 16 bits plutôt que dans les poids 4 bits."
+    }
+  ]
+}

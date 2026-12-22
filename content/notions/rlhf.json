@@ -1,0 +1,139 @@
+{
+  "id": "rlhf",
+  "domain": "alignment",
+  "title": "RLHF avec PPO",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 20,
+  "summary": "Optimiser le modèle contre une récompense apprise, sous contrainte KL.",
+  "sheet": {
+    "intuition_md": "Le SFT apprend à **imiter** de bonnes réponses ; il n’apprend pas à **préférer** une réponse à une autre, ni à éviter les erreurs que les démonstrations ne montrent pas. Le **RLHF** (*reinforcement learning from human feedback*) traite la génération comme un problème de renforcement : le modèle produit une réponse, un **modèle de récompense** appris sur des préférences humaines la note, et on met à jour le modèle pour obtenir de meilleures notes.\n\nLe pipeline d’**InstructGPT** (2022) compte trois étapes :\n1. **SFT** sur des démonstrations humaines ;\n2. **modèle de récompense** entraîné sur des comparaisons de réponses ;\n3. **PPO** : on optimise la politique (le LLM) contre ce modèle de récompense.\n\nRésultat marquant : les annotateurs préfèrent les réponses d’InstructGPT **1,3 milliard** de paramètres à celles de GPT-3 **175 milliards**.\n\nL’ingrédient indispensable est une **pénalité KL** envers le modèle SFT de départ. Sans elle, la politique dérive vers des textes qui trompent le modèle de récompense (répétitions, flatterie, charabia bien noté). La pénalité garde la politique dans la zone où le modèle de récompense est fiable et préserve la fluidité du langage.\n\nLe RLHF classique est **lourd** : quatre modèles en mémoire (politique, référence, récompense, fonction de valeur), de la génération en boucle, et une optimisation instable. C’est ce qui a motivé DPO et, pour le raisonnement, GRPO.",
+    "formalism_md": "**Objectif** : pour une consigne $x$ et une réponse $y \\sim \\pi_\\theta(\\cdot \\mid x)$,\n$$\\max_\\theta\\ \\mathbb{E}_{x,\\, y \\sim \\pi_\\theta}\\big[r_\\phi(x, y)\\big] - \\beta\\, \\mathbb{D}_{\\mathrm{KL}}\\big(\\pi_\\theta(\\cdot \\mid x)\\,\\|\\,\\pi_{\\mathrm{ref}}(\\cdot \\mid x)\\big)$$\n\nEn pratique, la pénalité est appliquée **par token** : la récompense du token $t$ vaut\n$$r_t = -\\beta \\log \\frac{\\pi_\\theta(y_t \\mid x, y_{<t})}{\\pi_{\\mathrm{ref}}(y_t \\mid x, y_{<t})} \\quad (+\\ r_\\phi(x, y) \\text{ au dernier token})$$\n\n**PPO** maximise l’objectif clippé, avec $\\rho_t = \\pi_\\theta(y_t \\mid \\cdot) / \\pi_{\\theta_{\\mathrm{old}}}(y_t \\mid \\cdot)$ :\n$$\\mathcal{L}^{\\mathrm{CLIP}} = \\mathbb{E}_t\\Big[\\min\\big(\\rho_t \\hat{A}_t,\\ \\mathrm{clip}(\\rho_t, 1 - \\epsilon, 1 + \\epsilon)\\, \\hat{A}_t\\big)\\Big]$$\noù l’avantage $\\hat{A}_t$ est estimé par **GAE** à partir d’une **fonction de valeur** $V_\\psi$, une tête apprise en parallèle.\n\nInstructGPT ajoute une variante **PPO-ptx** : un terme de log-vraisemblance sur des données de pré-entraînement, pour limiter l’« impôt d’alignement » (la baisse sur certains benchmarks).",
+    "example_md": "Une réponse obtient $r_\\phi(x, y) = 2{,}0$. La somme des log-ratios par rapport au modèle de référence, $\\sum_t \\log \\frac{\\pi_\\theta}{\\pi_{\\mathrm{ref}}}$, vaut 5 nats. Avec $\\beta = 0{,}1$ :\n$$R = 2{,}0 - 0{,}1 \\times 5 = 1{,}5$$\n\nUne autre réponse obtient une meilleure note $r_\\phi = 3{,}0$, mais en s’éloignant beaucoup de la référence (35 nats) :\n$$R = 3{,}0 - 0{,}1 \\times 35 = -0{,}5$$\n\nLa pénalité KL fait préférer la première : un gain de récompense obtenu en dérivant loin de la référence est suspect.\n\nUne itération de RLHF :\n```text\n1. échantillonner un lot de consignes x\n2. générer y ~ π_θ(·|x)                       (politique)\n3. noter : r_φ(x, y)                          (modèle de récompense)\n4. calculer log π_ref(y_t|·) par token        (référence gelée)\n5. estimer V_ψ et les avantages par GAE       (fonction de valeur)\n6. quelques époques de PPO sur ce lot, puis recommencer\n```",
+    "pitfalls": [
+      "Supprimer ou trop réduire la pénalité KL : la politique exploite le modèle de récompense et produit des textes bien notés mais mauvais.",
+      "Mettre un β trop élevé : la politique ne s’éloigne presque pas du modèle SFT et le RLHF n’apporte rien.",
+      "Sous-estimer le coût mémoire : quatre modèles (politique, référence, récompense, valeur) doivent coexister, plus la génération.",
+      "Ne pas normaliser les récompenses ni surveiller le KL et la longueur des réponses : ce sont les premiers signaux d’instabilité ou de hacking.",
+      "Croire que le RLHF ajoute des connaissances : il réorganise surtout les préférences du modèle, et peut dégrader la calibration."
+    ],
+    "connections": [
+      { "id": "reward-models", "why": "Le RLHF optimise la politique contre un modèle de récompense appris." },
+      { "id": "ppo", "why": "PPO est l’algorithme de RL utilisé pour la mise à jour de la politique." },
+      { "id": "sft", "why": "Le modèle SFT sert de point de départ et de référence pour la pénalité KL." },
+      { "id": "dpo", "why": "DPO optimise le même objectif sans RL ni modèle de récompense explicite." },
+      { "id": "constitutional-ai", "why": "Le RLAIF reprend ce pipeline avec des préférences produites par une IA." },
+      { "id": "rl-verifiable", "why": "GRPO simplifie PPO en supprimant la fonction de valeur." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2203.02155",
+        "title": "Training language models to follow instructions with human feedback",
+        "year": 2022,
+        "why": "InstructGPT : le pipeline SFT, modèle de récompense, PPO qui a mené à ChatGPT."
+      },
+      {
+        "arxiv_id": "1707.06347",
+        "title": "Proximal Policy Optimization Algorithms",
+        "year": 2017,
+        "why": "L’algorithme PPO, avec son objectif clippé."
+      },
+      {
+        "arxiv_id": "2009.01325",
+        "title": "Learning to summarize from human feedback",
+        "year": 2020,
+        "why": "Premier RLHF à grande échelle sur un LLM, avec la pénalité KL par token."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Les trois étapes du pipeline InstructGPT ?", "back_md": "SFT, entraînement d’un modèle de récompense, optimisation par PPO." },
+    { "front_md": "Objectif du RLHF ?", "back_md": "$\\max\\ \\mathbb{E}[r_\\phi(x, y)] - \\beta\\, \\mathrm{KL}(\\pi_\\theta \\| \\pi_{\\mathrm{ref}})$." },
+    { "front_md": "Rôle de la pénalité KL ?", "back_md": "Garder la politique proche du modèle SFT, là où le modèle de récompense est fiable, et préserver la fluidité." },
+    { "front_md": "Quels modèles sont en mémoire pendant le RLHF avec PPO ?", "back_md": "Politique, référence gelée, modèle de récompense, fonction de valeur." },
+    { "front_md": "Résultat marquant d’InstructGPT ?", "back_md": "Un modèle de 1,3 milliard de paramètres préféré à GPT-3 175 milliards." },
+    { "front_md": "Qu’est-ce que PPO-ptx ?", "back_md": "PPO avec un terme de vraisemblance sur des données de pré-entraînement, pour limiter l’impôt d’alignement." },
+    { "front_md": "À quoi sert la fonction de valeur en PPO ?", "back_md": "À estimer les avantages (via GAE) pour réduire la variance du gradient." },
+    { "front_md": "Comment applique-t-on la pénalité KL en pratique ?", "back_md": "Par token : $-\\beta \\log(\\pi_\\theta / \\pi_{\\mathrm{ref}})$, la récompense du modèle étant ajoutée au dernier token." },
+    { "front_md": "Qu’est-ce que l’impôt d’alignement ?", "back_md": "La baisse de performance sur certains benchmarks après le RLHF." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que se passe-t-il typiquement si l’on met $\\beta = 0$ dans l’objectif du RLHF ?",
+      "choices": [
+        "L’entraînement devient plus stable",
+        "La politique exploite le modèle de récompense et produit des textes dégénérés mais bien notés",
+        "Le modèle reste identique au modèle SFT",
+        "La fonction de valeur devient inutile"
+      ],
+      "answer": 1,
+      "explanation_md": "Sans contrainte, la politique sort de la zone où le modèle de récompense est fiable et trouve ses failles."
+    },
+    {
+      "question_md": "Avec $\\beta = 0{,}2$, une réponse a $r_\\phi = 1{,}0$ et un KL cumulé de 4 nats. Quelle est la récompense totale ?",
+      "choices": [
+        "$1{,}8$",
+        "$0{,}8$",
+        "$0{,}2$",
+        "$-3{,}0$"
+      ],
+      "answer": 2,
+      "explanation_md": "$R = 1{,}0 - 0{,}2 \\times 4 = 0{,}2$."
+    },
+    {
+      "question_md": "Quel composant du RLHF avec PPO est supprimé par GRPO ?",
+      "choices": [
+        "La fonction de valeur",
+        "La politique",
+        "Le modèle de récompense ou le vérificateur",
+        "La génération de réponses"
+      ],
+      "answer": 0,
+      "explanation_md": "GRPO estime l’avantage en comparant plusieurs réponses à la même consigne, sans réseau de valeur."
+    },
+    {
+      "question_md": "Pourquoi le RLHF peut-il faire mieux que le SFT seul ?",
+      "choices": [
+        "Il utilise plus de données de pré-entraînement",
+        "Il est moins coûteux",
+        "Il ne demande pas d’annotateurs",
+        "Il apprend à partir des propres réponses du modèle et de préférences relatives, pas seulement par imitation"
+      ],
+      "answer": 3,
+      "explanation_md": "Le modèle explore ses propres réponses et reçoit un signal sur ce qui est meilleur ou pire, y compris sur des erreurs absentes des démonstrations."
+    },
+    {
+      "question_md": "Pendant un RLHF, le KL avec la référence explose et la longueur des réponses double. Que faire en premier ?",
+      "choices": [
+        "Augmenter le learning rate",
+        "Retirer la pénalité KL",
+        "Augmenter $\\beta$ ou réduire le learning rate, et vérifier le biais de longueur du modèle de récompense",
+        "Passer à un modèle plus grand"
+      ],
+      "answer": 2,
+      "explanation_md": "Ce sont les signes classiques du reward hacking : il faut resserrer la contrainte et corriger la source du biais."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris le pipeline RLHF d’InstructGPT et le rôle de chacun des modèles impliqués.",
+      "rubric": [
+        "SFT sur démonstrations humaines",
+        "Modèle de récompense entraîné sur des comparaisons (Bradley-Terry)",
+        "PPO : politique générée, notée, mise à jour avec objectif clippé et fonction de valeur",
+        "Pénalité KL envers le modèle SFT ; éventuellement PPO-ptx"
+      ],
+      "model_answer_md": "On fine-tune d’abord le modèle pré-entraîné sur des démonstrations humaines (SFT). On génère ensuite plusieurs réponses par consigne, des annotateurs les comparent, et on entraîne un modèle de récompense, un LLM avec une tête scalaire, à reproduire ces préférences. Enfin, on optimise par PPO une politique initialisée au modèle SFT : elle génère des réponses, le modèle de récompense les note, une fonction de valeur estime les avantages token par token, et l’objectif clippé de PPO fait des pas prudents. Un modèle de référence gelé, copie du modèle SFT, sert à calculer une pénalité KL qui empêche la politique de dériver vers des textes qui trompent le modèle de récompense. InstructGPT ajoute aussi un terme de vraisemblance sur des données de pré-entraînement (PPO-ptx) pour limiter la baisse sur les benchmarks."
+    },
+    {
+      "question_md": "Quels sont les principaux inconvénients du RLHF avec PPO, et quelles alternatives y répondent ?",
+      "rubric": [
+        "Coût : quatre modèles en mémoire et génération en boucle",
+        "Instabilité et nombreux hyperparamètres (β, clipping, GAE…)",
+        "Reward hacking contre un modèle de récompense imparfait",
+        "Alternatives : DPO (pas de RL ni de modèle de récompense), GRPO (pas de fonction de valeur), RLAIF (moins d’annotations)"
+      ],
+      "model_answer_md": "Le RLHF avec PPO est coûteux : il faut garder en mémoire la politique, un modèle de référence, le modèle de récompense et une fonction de valeur, et générer des réponses à chaque itération. Il est aussi instable et sensible à de nombreux hyperparamètres, comme le coefficient KL, le clipping ou les paramètres de GAE. Enfin, il optimise contre un modèle de récompense imparfait, que la politique peut exploiter. DPO répond aux deux premiers problèmes en transformant l’objectif en une simple perte de classification sur des paires de préférences, sans RL ni modèle de récompense explicite. GRPO garde le RL mais supprime la fonction de valeur en comparant plusieurs réponses à la même consigne, et s’appuie souvent sur des récompenses vérifiables, plus difficiles à pirater. Le RLAIF réduit le coût des annotations humaines en faisant produire les préférences par un modèle."
+    }
+  ]
+}

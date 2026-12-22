@@ -1,0 +1,137 @@
+{
+  "id": "reward-models",
+  "domain": "alignment",
+  "title": "Modèles de récompense & préférences",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 15,
+  "summary": "Apprendre ce que les humains préfèrent à partir de comparaisons.",
+  "sheet": {
+    "intuition_md": "Il est difficile pour un humain de donner une note absolue à une réponse (« 7 sur 10 ? »), mais facile de dire laquelle de **deux réponses** il préfère. Les **modèles de récompense** exploitent cette asymétrie : on collecte des **comparaisons** et on entraîne un réseau à prédire un score scalaire tel que la réponse préférée obtienne le score le plus élevé.\n\nL’idée vient de **Christiano et al. (2017)**, qui entraînent un agent à faire un salto dans un simulateur à partir de moins de 1 000 comparaisons humaines entre de courtes vidéos, une tâche pour laquelle écrire une récompense à la main serait très difficile. **Stiennon et al. (2020)** l’appliquent au résumé de texte : un modèle optimisé contre un modèle de récompense appris produit des résumés préférés à ceux écrits par des humains de référence.\n\nEn pratique pour un LLM :\n1. on part du modèle SFT et on remplace la tête de langage par une **tête scalaire** ;\n2. pour chaque consigne, on génère plusieurs réponses et des annotateurs indiquent leur préférence ;\n3. on entraîne le modèle à classer correctement chaque paire.\n\nLe modèle de récompense est un **substitut imparfait** du jugement humain. Si on optimise trop fort contre lui, la politique trouve ses failles : réponses plus longues, ton flatteur, formules qui plaisent au modèle sans être meilleures. C’est la **loi de Goodhart** appliquée à l’alignement (*reward hacking*).",
+    "formalism_md": "**Modèle de Bradley-Terry** : la probabilité que la réponse $y_w$ soit préférée à $y_l$ pour la consigne $x$ est\n$$P(y_w \\succ y_l \\mid x) = \\sigma\\big(r_\\phi(x, y_w) - r_\\phi(x, y_l)\\big)$$\noù $\\sigma$ est la sigmoïde et $r_\\phi$ le modèle de récompense.\n\n**Perte** (log-vraisemblance négative des préférences observées) :\n$$\\mathcal{L}(\\phi) = -\\mathbb{E}_{(x, y_w, y_l)} \\big[\\log \\sigma\\big(r_\\phi(x, y_w) - r_\\phi(x, y_l)\\big)\\big]$$\n\nPropriétés :\n- seules les **différences** de récompense comptent : $r$ est défini à une constante près par consigne, d’où la normalisation (moyenne nulle) avant l’usage en RL ;\n- InstructGPT classe $K$ réponses (de 4 à 9) et en tire les $\\binom{K}{2}$ paires, traitées ensemble pour éviter le surapprentissage ;\n- la **précision** sur un jeu de paires de test mesure la qualité ; l’accord entre annotateurs humains plafonne souvent vers 70 à 77 %.",
+    "example_md": "Deux réponses à « Explique la photosynthèse à un enfant de 8 ans » :\n- $y_w$ : explication simple avec une image (« les plantes mangent de la lumière ») ;\n- $y_l$ : paragraphe technique sur la chlorophylle et le cycle de Calvin.\n\nSi le modèle donne $r(x, y_w) = 1{,}2$ et $r(x, y_l) = -0{,}3$ :\n$$P(y_w \\succ y_l) = \\sigma(1{,}5) \\approx 0{,}82, \\qquad \\mathcal{L} = -\\log 0{,}82 \\approx 0{,}20$$\n\nS’il se trompait d’ordre, avec $r(x, y_w) = -0{,}3$ et $r(x, y_l) = 1{,}2$, on aurait $\\sigma(-1{,}5) \\approx 0{,}18$ et une perte $\\approx 1{,}70$ : le gradient pousse fort à corriger.\n\n```python\nimport torch.nn.functional as F\n\ndef reward_loss(r_chosen, r_rejected):\n    # r_* : scores scalaires du modèle, forme (batch,)\n    return -F.logsigmoid(r_chosen - r_rejected).mean()\n```",
+    "pitfalls": [
+      "Optimiser sans limite contre le modèle de récompense : la vraie qualité monte puis redescend pendant que la récompense prédite continue de grimper (sur-optimisation).",
+      "Ignorer le biais de longueur : les annotateurs et donc les modèles de récompense préfèrent souvent les réponses longues, que la politique apprend alors à allonger.",
+      "Comparer des récompenses entre consignes différentes : seules les différences pour une même consigne ont un sens.",
+      "Négliger la qualité des annotations : un accord inter-annotateurs faible plafonne la précision atteignable.",
+      "Utiliser un modèle de récompense plus petit ou plus faible que la politique : elle trouve plus facilement ses failles."
+    ],
+    "connections": [
+      { "id": "sft", "why": "Le modèle de récompense est initialisé à partir du modèle SFT." },
+      { "id": "rlhf", "why": "Le RLHF optimise la politique contre ce modèle de récompense." },
+      { "id": "dpo", "why": "DPO utilise la même hypothèse de Bradley-Terry, mais sans modèle de récompense explicite." },
+      { "id": "constitutional-ai", "why": "Le RLAIF remplace les comparaisons humaines par des comparaisons faites par un modèle." },
+      { "id": "llm-evaluation", "why": "Les juges LLM et les modèles de récompense posent le même problème de biais et de fiabilité." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1706.03741",
+        "title": "Deep reinforcement learning from human preferences",
+        "year": 2017,
+        "why": "Apprendre une récompense à partir de comparaisons humaines entre trajectoires : la naissance du RLHF."
+      },
+      {
+        "arxiv_id": "2009.01325",
+        "title": "Learning to summarize from human feedback",
+        "year": 2020,
+        "why": "Modèle de récompense appliqué au résumé : les résumés obtenus battent les références humaines."
+      },
+      {
+        "arxiv_id": "2210.10760",
+        "title": "Scaling Laws for Reward Model Overoptimization",
+        "year": 2022,
+        "why": "Mesure comment la vraie qualité se dégrade quand on sur-optimise contre un modèle de récompense."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Pourquoi collecter des comparaisons plutôt que des notes ?", "back_md": "Comparer deux réponses est plus facile et plus cohérent entre annotateurs que noter dans l’absolu." },
+    { "front_md": "Formule de Bradley-Terry ?", "back_md": "$P(y_w \\succ y_l \\mid x) = \\sigma(r(x, y_w) - r(x, y_l))$." },
+    { "front_md": "Perte d’un modèle de récompense ?", "back_md": "$-\\log \\sigma(r(x, y_w) - r(x, y_l))$, moyennée sur les paires." },
+    { "front_md": "Architecture typique d’un modèle de récompense pour LLM ?", "back_md": "Le modèle SFT avec une tête scalaire à la place de la tête de langage." },
+    { "front_md": "Pourquoi la récompense est-elle définie à une constante près ?", "back_md": "Seules les différences de récompense pour une même consigne apparaissent dans la perte." },
+    { "front_md": "Qu’est-ce que le reward hacking ?", "back_md": "La politique exploite les failles du modèle de récompense : score prédit élevé, vraie qualité faible." },
+    { "front_md": "Un biais classique des modèles de récompense ?", "back_md": "La préférence pour les réponses longues." },
+    { "front_md": "Qu’ont montré Christiano et al. (2017) ?", "back_md": "Qu’on peut apprendre un comportement complexe (un salto) à partir de moins de 1 000 comparaisons humaines." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Avec $r(x, y_w) = 2$ et $r(x, y_l) = 2$, quelle probabilité le modèle attribue-t-il à $y_w \\succ y_l$ ?",
+      "choices": [
+        "0",
+        "0,5",
+        "1",
+        "0,88"
+      ],
+      "answer": 1,
+      "explanation_md": "$\\sigma(0) = 0{,}5$ : à récompenses égales, le modèle est indécis."
+    },
+    {
+      "question_md": "Pendant le RLHF, la récompense prédite monte toujours, mais les évaluateurs humains trouvent les réponses moins bonnes. Que se passe-t-il ?",
+      "choices": [
+        "Le learning rate est trop faible",
+        "Les annotateurs se sont trompés",
+        "Le modèle de récompense est trop grand",
+        "La politique sur-optimise le modèle de récompense et exploite ses failles"
+      ],
+      "answer": 3,
+      "explanation_md": "C’est la loi de Goodhart : le modèle de récompense n’est qu’un substitut, et l’optimiser trop fort finit par dégrader la vraie qualité."
+    },
+    {
+      "question_md": "Pourquoi peut-on ajouter une constante $c(x)$ à toutes les récompenses d’une consigne sans rien changer à la perte ?",
+      "choices": [
+        "Parce que la perte ne dépend que de différences de récompense pour la même consigne",
+        "Parce que la sigmoïde est bornée",
+        "Parce que $c(x)$ est toujours nulle",
+        "Parce que le modèle est gelé"
+      ],
+      "answer": 0,
+      "explanation_md": "$\\sigma((r_w + c) - (r_l + c)) = \\sigma(r_w - r_l)$. C’est pourquoi on normalise les récompenses avant le RL."
+    },
+    {
+      "question_md": "Quel indicateur suit-on pour évaluer un modèle de récompense ?",
+      "choices": [
+        "La perplexité sur un corpus de texte",
+        "La valeur moyenne de la récompense",
+        "La précision sur des paires de préférences de test",
+        "Le nombre de paramètres"
+      ],
+      "answer": 2,
+      "explanation_md": "On mesure la part des paires de test où la réponse préférée par les humains obtient le score le plus élevé."
+    },
+    {
+      "question_md": "Ta politique RLHF produit des réponses de plus en plus longues. Quelle mesure est la plus pertinente ?",
+      "choices": [
+        "Augmenter la température",
+        "Contrôler le biais de longueur du modèle de récompense (données équilibrées, pénalité ou normalisation)",
+        "Supprimer la pénalité KL",
+        "Entraîner plus longtemps"
+      ],
+      "answer": 1,
+      "explanation_md": "Le modèle de récompense a probablement appris que long = mieux. Il faut corriger ce biais dans les données ou la récompense ; supprimer la pénalité KL aggraverait le problème."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris comment on entraîne un modèle de récompense à partir de préférences humaines.",
+      "rubric": [
+        "Collecte : plusieurs réponses par consigne, comparaisons par des annotateurs",
+        "Architecture : modèle SFT avec tête scalaire",
+        "Modèle de Bradley-Terry et perte $-\\log \\sigma(r_w - r_l)$",
+        "Évaluation par précision sur des paires de test ; récompense définie à une constante près"
+      ],
+      "model_answer_md": "On commence par générer plusieurs réponses à chaque consigne avec le modèle SFT, puis des annotateurs indiquent laquelle ils préfèrent, ou les classent. Le modèle de récompense part du modèle SFT, dont on remplace la tête de langage par une tête qui sort un score scalaire. On suppose le modèle de Bradley-Terry : la probabilité que la réponse $y_w$ soit préférée à $y_l$ vaut $\\sigma(r(x, y_w) - r(x, y_l))$, et on minimise la log-vraisemblance négative des préférences observées. Seules les différences comptent, donc les récompenses sont définies à une constante près par consigne et on les normalise avant de s’en servir. On évalue le modèle par sa précision sur des paires de test, en gardant en tête que l’accord entre humains plafonne souvent vers 70 à 77 %."
+    },
+    {
+      "question_md": "Pourquoi un modèle de récompense peut-il être « piraté » par la politique, et comment s’en prémunir ?",
+      "rubric": [
+        "Le modèle de récompense est un substitut imparfait, entraîné sur une distribution limitée",
+        "La politique s’éloigne de cette distribution et trouve des réponses surévaluées (longueur, flatterie)",
+        "Loi de Goodhart : la vraie qualité monte puis baisse",
+        "Remèdes : pénalité KL, arrêt précoce, ensembles de modèles, modèles plus grands, données renouvelées"
+      ],
+      "model_answer_md": "Le modèle de récompense n’a vu qu’un nombre limité de comparaisons, sur des réponses produites par le modèle SFT. Quand on optimise la politique contre lui, elle s’éloigne de cette distribution et finit par trouver des réponses qu’il surévalue : plus longues, plus flatteuses, avec des formulations qui lui plaisent sans être meilleures. C’est la loi de Goodhart : la récompense prédite continue de monter alors que la vraie qualité, mesurée par des humains, monte puis redescend, comme l’ont quantifié Gao et al. (2022). On s’en protège en limitant l’écart à la politique de départ avec une pénalité KL, en arrêtant l’optimisation tôt, en utilisant des modèles de récompense plus grands ou des ensembles de modèles, et en collectant régulièrement de nouvelles comparaisons sur les réponses de la politique actuelle."
+    }
+  ]
+}

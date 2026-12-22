@@ -1,0 +1,136 @@
+{
+  "id": "dpo",
+  "domain": "alignment",
+  "title": "DPO — optimisation directe des préférences",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Se passer du modèle de récompense et du RL grâce à une perte de classification.",
+  "sheet": {
+    "intuition_md": "Le RLHF fait un détour : on apprend un modèle de récompense à partir des préférences, puis on optimise la politique contre lui par renforcement. **DPO** (*Direct Preference Optimization*, 2023) montre qu’on peut **sauter le détour**.\n\nL’observation clé : l’objectif du RLHF (maximiser la récompense moins une pénalité KL) a une **solution exacte** en fonction de la récompense. En inversant cette relation, on exprime la récompense **à partir de la politique elle-même** : une réponse a une récompense élevée si le modèle lui donne plus de probabilité que le modèle de référence. D’où le sous-titre de l’article : *« ton modèle de langage est secrètement un modèle de récompense »*.\n\nOn injecte cette récompense implicite dans la perte de Bradley-Terry, et on obtient une simple **perte de classification** sur des paires (réponse préférée, réponse rejetée) :\n- augmenter la probabilité relative de la réponse préférée ;\n- diminuer celle de la réponse rejetée ;\n- le tout mesuré **par rapport au modèle de référence**, ce qui joue le rôle de la pénalité KL.\n\nPlus de génération pendant l’entraînement, plus de modèle de récompense, plus de fonction de valeur : seulement deux modèles (politique et référence) et un entraînement aussi stable qu’un SFT. DPO est devenu la méthode de préférences la plus utilisée dans les modèles ouverts (Zephyr, Tülu, Llama 3…).\n\nSa limite principale : il est **hors ligne**. Il apprend sur des paires fixes, souvent générées par un autre modèle, et n’explore pas ses propres réponses comme le fait le RL en ligne.",
+    "formalism_md": "L’objectif du RLHF $\\max_\\pi \\mathbb{E}[r(x, y)] - \\beta\\, \\mathrm{KL}(\\pi \\| \\pi_{\\mathrm{ref}})$ a pour solution\n$$\\pi^*(y \\mid x) = \\frac{1}{Z(x)}\\, \\pi_{\\mathrm{ref}}(y \\mid x) \\exp\\Big(\\frac{r(x, y)}{\\beta}\\Big)$$\n\nOn inverse :\n$$r(x, y) = \\beta \\log \\frac{\\pi^*(y \\mid x)}{\\pi_{\\mathrm{ref}}(y \\mid x)} + \\beta \\log Z(x)$$\n\nDans Bradley-Terry, seule la différence $r(x, y_w) - r(x, y_l)$ intervient : la fonction de partition $Z(x)$, incalculable, **s’annule**. D’où la perte DPO :\n$$\\mathcal{L}_{\\mathrm{DPO}}(\\theta) = -\\mathbb{E}\\Big[\\log \\sigma\\Big(\\beta \\log \\frac{\\pi_\\theta(y_w \\mid x)}{\\pi_{\\mathrm{ref}}(y_w \\mid x)} - \\beta \\log \\frac{\\pi_\\theta(y_l \\mid x)}{\\pi_{\\mathrm{ref}}(y_l \\mid x)}\\Big)\\Big]$$\n\nLe gradient pondère chaque paire par $\\sigma(\\hat r_l - \\hat r_w)$, où $\\hat r = \\beta \\log \\frac{\\pi_\\theta}{\\pi_{\\mathrm{ref}}}$ : les paires que le modèle **classe mal** pèsent le plus.\n\n$\\beta$ (souvent 0,1 à 0,5) règle la force de la contrainte : plus il est petit, plus la politique peut s’écarter de la référence.",
+    "example_md": "Log-probabilités (sommées sur les tokens) pour une paire :\n\n| | $\\log \\pi_\\theta$ | $\\log \\pi_{\\mathrm{ref}}$ | log-ratio |\n|---|---|---|---|\n| $y_w$ (préférée) | $-50$ | $-52$ | $+2$ |\n| $y_l$ (rejetée) | $-60$ | $-59$ | $-1$ |\n\nAvec $\\beta = 0{,}1$, la marge vaut $0{,}1 \\times (2 - (-1)) = 0{,}3$ :\n$$\\mathcal{L} = -\\log \\sigma(0{,}3) \\approx -\\log 0{,}574 \\approx 0{,}55$$\n\nLe modèle classe déjà la paire dans le bon sens, mais avec une faible marge : le gradient continue de pousser.\n\n```python\nimport torch.nn.functional as F\n\ndef dpo_loss(pi_w, pi_l, ref_w, ref_l, beta=0.1):\n    # log-probabilités sommées sur les tokens de chaque réponse, forme (batch,)\n    margin = beta * ((pi_w - ref_w) - (pi_l - ref_l))\n    return -F.logsigmoid(margin).mean()\n```",
+    "pitfalls": [
+      "Partir d’un modèle non fine-tuné : DPO suppose que les réponses sont plausibles pour le modèle de référence ; on fait d’abord un SFT, idéalement sur les réponses préférées.",
+      "Croire que DPO augmente la probabilité des bonnes réponses : il augmente la **marge** ; souvent, les deux probabilités baissent, la rejetée plus vite, ce qui peut dégrader la génération.",
+      "Entraîner trop longtemps sur des paires fixes : DPO surapprend vite, car rien ne borne la marge quand les préférences sont déterministes (motivation d’IPO).",
+      "Utiliser des paires générées par un tout autre modèle : l’écart de distribution réduit l’efficacité ; les paires produites par la politique elle-même (DPO itératif ou en ligne) marchent mieux.",
+      "Oublier le biais de longueur : DPO tend aussi à allonger les réponses ; certaines variantes normalisent par la longueur (SimPO)."
+    ],
+    "connections": [
+      { "id": "reward-models", "why": "DPO repose sur le même modèle de Bradley-Terry, avec une récompense implicite." },
+      { "id": "rlhf", "why": "DPO optimise le même objectif KL-régularisé, en forme fermée." },
+      { "id": "sft", "why": "Le modèle SFT sert de point de départ et de référence." },
+      { "id": "peft", "why": "Avec LoRA, la référence est le même modèle sans adaptateur : un seul modèle en mémoire." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2305.18290",
+        "title": "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+        "year": 2023,
+        "why": "Dérive la perte DPO de la solution exacte de l’objectif du RLHF."
+      },
+      {
+        "arxiv_id": "2310.12036",
+        "title": "A General Theoretical Paradigm to Understand Learning from Human Preferences",
+        "year": 2023,
+        "why": "IPO : analyse le surapprentissage de DPO et propose une perte bornée."
+      },
+      {
+        "arxiv_id": "2405.14734",
+        "title": "SimPO: Simple Preference Optimization with a Reference-Free Reward",
+        "year": 2024,
+        "why": "Supprime le modèle de référence et normalise par la longueur."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Idée centrale de DPO ?", "back_md": "Exprimer la récompense à partir de la politique, $r = \\beta \\log(\\pi / \\pi_{\\mathrm{ref}}) + \\mathrm{cte}$, et l’injecter dans Bradley-Terry." },
+    { "front_md": "Perte DPO ?", "back_md": "$-\\log \\sigma\\big(\\beta[\\log \\frac{\\pi_\\theta(y_w)}{\\pi_{\\mathrm{ref}}(y_w)} - \\log \\frac{\\pi_\\theta(y_l)}{\\pi_{\\mathrm{ref}}(y_l)}]\\big)$." },
+    { "front_md": "Pourquoi la fonction de partition $Z(x)$ disparaît-elle ?", "back_md": "Elle apparaît dans les deux récompenses et s’annule dans leur différence." },
+    { "front_md": "Solution exacte de l’objectif RLHF ?", "back_md": "$\\pi^* \\propto \\pi_{\\mathrm{ref}} \\exp(r / \\beta)$." },
+    { "front_md": "Combien de modèles en mémoire pour DPO ?", "back_md": "Deux : la politique et la référence (un seul avec LoRA)." },
+    { "front_md": "Rôle de $\\beta$ dans DPO ?", "back_md": "Régler la force de la contrainte vers la référence : petit β = plus de liberté." },
+    { "front_md": "Principale limite de DPO face au RL en ligne ?", "back_md": "Il est hors ligne : il apprend sur des paires fixes, sans explorer ses propres réponses." },
+    { "front_md": "Quelles paires pèsent le plus dans le gradient de DPO ?", "back_md": "Celles que le modèle classe mal (poids $\\sigma(\\hat r_l - \\hat r_w)$)." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Que supprime DPO par rapport au RLHF avec PPO ?",
+      "choices": [
+        "Les données de préférences",
+        "Le modèle de récompense explicite et la boucle de RL",
+        "Le modèle de référence",
+        "La contrainte de proximité avec la référence"
+      ],
+      "answer": 1,
+      "explanation_md": "DPO garde les préférences et la référence (qui joue le rôle du KL), mais remplace le modèle de récompense et PPO par une perte de classification."
+    },
+    {
+      "question_md": "Avec $\\beta = 0{,}1$, log-ratio de $y_w$ = $+1$ et log-ratio de $y_l$ = $+1$, que vaut la perte DPO ?",
+      "choices": [
+        "$0$",
+        "$\\log 2 \\approx 0{,}69$",
+        "$0{,}1$",
+        "$1$"
+      ],
+      "answer": 1,
+      "explanation_md": "La marge est nulle, $\\sigma(0) = 0{,}5$, et $-\\log 0{,}5 = \\log 2$."
+    },
+    {
+      "question_md": "Après un DPO, la marge entre réponses préférées et rejetées est grande mais le modèle génère moins bien. Explication plausible ?",
+      "choices": [
+        "β est trop grand",
+        "Le SFT était trop long",
+        "La probabilité des réponses préférées a aussi baissé : DPO a creusé la marge en faisant chuter les deux",
+        "Le modèle de récompense est biaisé"
+      ],
+      "answer": 2,
+      "explanation_md": "DPO optimise une différence : il peut l’augmenter en faisant baisser la réponse rejetée plus vite que la préférée, en s’éloignant des deux. Il n’y a pas de modèle de récompense explicite ici."
+    },
+    {
+      "question_md": "Pourquoi fait-on un SFT avant DPO ?",
+      "choices": [
+        "Pour que les réponses des paires soient probables sous le modèle de référence",
+        "Parce que DPO ne fonctionne qu’avec LoRA",
+        "Pour entraîner le modèle de récompense",
+        "Pour calculer $Z(x)$"
+      ],
+      "answer": 0,
+      "explanation_md": "Si les réponses sont très improbables pour la référence, les log-ratios sont instables et l’écart de distribution nuit à l’apprentissage."
+    },
+    {
+      "question_md": "Quelle approche réduit le plus le défaut « hors ligne » de DPO ?",
+      "choices": [
+        "Augmenter β",
+        "Utiliser un modèle de référence plus petit",
+        "Supprimer le SFT",
+        "Générer de nouvelles paires avec la politique courante et les faire classer, puis réitérer"
+      ],
+      "answer": 3,
+      "explanation_md": "Le DPO itératif ou en ligne réintroduit l’exploration : les paires viennent de la politique elle-même, comme en RL."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique comment on dérive la perte DPO à partir de l’objectif du RLHF.",
+      "rubric": [
+        "Objectif : récompense moins β KL envers la référence",
+        "Solution exacte $\\pi^* \\propto \\pi_{\\mathrm{ref}} \\exp(r / \\beta)$",
+        "Inversion : $r = \\beta \\log(\\pi^* / \\pi_{\\mathrm{ref}}) + \\beta \\log Z$",
+        "Substitution dans Bradley-Terry : $Z$ s’annule, perte de classification sur des paires"
+      ],
+      "model_answer_md": "Le RLHF maximise l’espérance de la récompense moins $\\beta$ fois le KL entre la politique et la référence. Cet objectif a une solution exacte : la politique optimale est la référence repondérée par $\\exp(r / \\beta)$, normalisée par une fonction de partition $Z(x)$. On peut donc inverser la relation et écrire la récompense en fonction de la politique : $r(x, y) = \\beta \\log \\frac{\\pi(y \\mid x)}{\\pi_{\\mathrm{ref}}(y \\mid x)} + \\beta \\log Z(x)$. Dans le modèle de Bradley-Terry, seule la différence de récompense entre la réponse préférée et la réponse rejetée compte, et le terme en $Z(x)$, commun aux deux, disparaît. On obtient une perte qu’on minimise directement sur la politique : $-\\log \\sigma$ de $\\beta$ fois l’écart entre les log-ratios des deux réponses. C’est une classification binaire, sans modèle de récompense ni RL."
+    },
+    {
+      "question_md": "Compare DPO et RLHF avec PPO : avantages, limites, et quand préférer l’un ou l’autre.",
+      "rubric": [
+        "DPO : simple, stable, deux modèles, pas de génération pendant l’entraînement",
+        "DPO : hors ligne, surapprentissage possible, baisse des deux probabilités",
+        "RLHF : exploration en ligne, peut dépasser les données, mais coûteux et instable",
+        "Choix : DPO pour l’alignement de style et un budget limité ; RL en ligne quand l’exploration compte (raisonnement, récompenses vérifiables)"
+      ],
+      "model_answer_md": "DPO est beaucoup plus simple : un seul entraînement supervisé sur des paires, deux modèles en mémoire, aucune génération, et une stabilité proche d’un SFT. Il est aussi moins coûteux et a peu d’hyperparamètres. Ses limites viennent de son caractère hors ligne : il apprend sur des paires fixes, souvent produites par un autre modèle, n’explore pas ses propres réponses, peut surapprendre et peut creuser la marge en faisant baisser les deux probabilités. Le RLHF avec PPO génère et note ses propres réponses : il explore et peut aller au-delà des données, mais au prix de quatre modèles, de la génération en boucle et d’une optimisation instable. En pratique, DPO convient bien pour aligner le style et les préférences avec un budget limité ; le RL en ligne reste préférable quand l’exploration est essentielle, par exemple pour le raisonnement avec des récompenses vérifiables. Des versions itératives de DPO comblent une partie de l’écart."
+    }
+  ]
+}

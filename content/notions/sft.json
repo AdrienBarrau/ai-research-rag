@@ -1,0 +1,137 @@
+{
+  "id": "sft",
+  "domain": "alignment",
+  "title": "Instruction tuning (SFT)",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 12,
+  "summary": "Apprendre au modèle à suivre des instructions par apprentissage supervisé.",
+  "sheet": {
+    "intuition_md": "Un modèle pré-entraîné sait beaucoup de choses mais ne sait pas **qu’on lui parle** : il continue le texte. L’**instruction tuning**, ou **SFT** (*supervised fine-tuning*), lui apprend le comportement d’un assistant en le fine-tunant sur des paires **consigne → réponse souhaitée**.\n\n**FLAN** (2021) reformule des dizaines de jeux de données existants (traduction, résumé, questions…) en consignes en langage naturel. Résultat : le modèle généralise à des **tâches qu’il n’a jamais vues** en zero-shot. **InstructGPT** (2022) utilise des démonstrations écrites par des annotateurs humains comme première étape de son pipeline, avant le RLHF.\n\nCe qui compte le plus :\n- la **qualité** et la **diversité** des exemples plus que leur nombre : quelques milliers de démonstrations soignées suffisent souvent (c’est la thèse de LIMA, avec 1 000 exemples) ;\n- le **format de conversation**, avec des rôles (système, utilisateur, assistant) marqués par des tokens spéciaux (*chat template*) ;\n- le **masquage de la perte** : on n’entraîne le modèle que sur les tokens de la réponse, pas sur ceux de la consigne.\n\nUne idée importante, souvent appelée *hypothèse de l’alignement superficiel* : le SFT n’ajoute pas de connaissances, il apprend surtout un **format** et un **style**, et révèle des capacités acquises au pré-entraînement. À l’inverse, fine-tuner sur des faits nouveaux que le modèle ignore tend à augmenter les hallucinations.",
+    "formalism_md": "Données : paires $(x, y)$ où $x$ est la consigne (avec le contexte de conversation) et $y$ la réponse souhaitée. On minimise la log-vraisemblance négative **sur les seuls tokens de la réponse** :\n$$\\mathcal{L}_{\\mathrm{SFT}}(\\theta) = -\\mathbb{E}_{(x, y)} \\sum_{t=1}^{|y|} \\log \\pi_\\theta(y_t \\mid x, y_{<t})$$\n\nEn pratique, c’est la même perte que le pré-entraînement, avec un **masque** $m_t = 0$ sur les tokens de la consigne :\n$$\\mathcal{L} = -\\frac{\\sum_t m_t \\log \\pi_\\theta(s_t \\mid s_{<t})}{\\sum_t m_t}$$\noù $s = [x; y]$ est la séquence complète formatée par le chat template.\n\nHyperparamètres typiques : learning rate 10 à 100 fois plus faible qu’au pré-entraînement, 1 à 3 époques, séquences regroupées (*packing*) en veillant à ce que l’attention ne traverse pas les frontières entre exemples.",
+    "example_md": "Un exemple au format conversation (chat template de type ChatML) :\n\n```text\n<|im_start|>system\nTu es un assistant concis.<|im_end|>\n<|im_start|>user\nDonne trois conseils pour bien dormir.<|im_end|>\n<|im_start|>assistant\n1. Couche-toi à heure fixe.\n2. Évite les écrans une heure avant.\n3. Garde ta chambre fraîche.<|im_end|>\n```\n\nSeuls les tokens de la réponse de l’assistant (et son `<|im_end|>`) comptent dans la perte.\n\n```python\nfrom trl import SFTTrainer, SFTConfig\ntrainer = SFTTrainer(\n    model=\"Qwen/Qwen2.5-0.5B\",\n    train_dataset=dataset,                       # colonne \"messages\"\n    args=SFTConfig(learning_rate=2e-5, num_train_epochs=2,\n                   assistant_only_loss=True),   # perte sur les réponses seulement\n)\ntrainer.train()\n```",
+    "pitfalls": [
+      "Entraîner sur les tokens de la consigne : le modèle apprend à générer des questions plutôt qu’à y répondre, et la perte est diluée.",
+      "Utiliser un chat template différent à l’entraînement et à l’inférence : le modèle ne reconnaît plus les rôles et dégénère.",
+      "Privilégier la quantité sur la qualité : quelques milliers d’exemples soignés valent mieux que des millions d’exemples bruités.",
+      "Croire que le SFT enseigne de nouvelles connaissances de façon fiable : il apprend surtout un format ; des faits nouveaux augmentent les hallucinations.",
+      "Fine-tuner trop longtemps ou avec un learning rate trop élevé : le modèle oublie des capacités du pré-entraînement (*catastrophic forgetting*)."
+    ],
+    "connections": [
+      { "id": "language-modeling", "why": "Le SFT reprend la même perte, appliquée aux réponses d’un assistant." },
+      { "id": "peft", "why": "LoRA et QLoRA rendent le SFT abordable sur un seul GPU." },
+      { "id": "reward-models", "why": "Le modèle SFT sert de point de départ au modèle de récompense." },
+      { "id": "rlhf", "why": "Le SFT est la première étape du pipeline RLHF." },
+      { "id": "dpo", "why": "DPO part du modèle SFT comme modèle de référence." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2109.01652",
+        "title": "Finetuned Language Models Are Zero-Shot Learners",
+        "year": 2021,
+        "why": "FLAN : fine-tuner sur de nombreuses tâches reformulées en consignes améliore le zero-shot."
+      },
+      {
+        "arxiv_id": "2203.02155",
+        "title": "Training language models to follow instructions with human feedback",
+        "year": 2022,
+        "why": "InstructGPT : démonstrations humaines (SFT), puis modèle de récompense et RLHF."
+      },
+      {
+        "arxiv_id": "2305.11206",
+        "title": "LIMA: Less Is More for Alignment",
+        "year": 2023,
+        "why": "1 000 exemples soignés suffisent à un bon alignement : l’hypothèse de l’alignement superficiel."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que le SFT ?", "back_md": "Fine-tuner un modèle pré-entraîné sur des paires consigne → réponse souhaitée." },
+    { "front_md": "Sur quels tokens calcule-t-on la perte du SFT ?", "back_md": "Seulement sur ceux de la réponse de l’assistant, pas sur la consigne." },
+    { "front_md": "Qu’a montré FLAN ?", "back_md": "Fine-tuner sur de nombreuses tâches formulées en consignes améliore la généralisation zero-shot à des tâches nouvelles." },
+    { "front_md": "Qu’est-ce qu’un chat template ?", "back_md": "Le format qui marque les rôles (système, utilisateur, assistant) par des tokens spéciaux." },
+    { "front_md": "Hypothèse de l’alignement superficiel ?", "back_md": "Le SFT apprend surtout un format et un style ; les connaissances viennent du pré-entraînement." },
+    { "front_md": "Qualité ou quantité pour le SFT ?", "back_md": "La qualité et la diversité : LIMA obtient un bon alignement avec 1 000 exemples." },
+    { "front_md": "Risque d’un SFT trop long ou trop agressif ?", "back_md": "L’oubli catastrophique de capacités acquises au pré-entraînement." },
+    { "front_md": "Effet d’un fine-tuning sur des faits nouveaux pour le modèle ?", "back_md": "Il tend à augmenter les hallucinations." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi masque-t-on la perte sur les tokens de la consigne pendant le SFT ?",
+      "choices": [
+        "Pour accélérer le calcul",
+        "Pour que le modèle apprenne à produire des réponses, pas à reproduire des consignes",
+        "Parce que les consignes sont confidentielles",
+        "Pour réduire la longueur des séquences"
+      ],
+      "answer": 1,
+      "explanation_md": "On veut modéliser $p(y \\mid x)$, pas $p(x)$. Entraîner sur la consigne dilue la perte et apprend au modèle à générer des questions."
+    },
+    {
+      "question_md": "Un modèle fine-tuné avec un chat template donne des réponses incohérentes en production. Cause la plus probable ?",
+      "choices": [
+        "Un learning rate trop faible",
+        "Un modèle trop petit",
+        "Un format de prompt différent de celui de l’entraînement",
+        "Une température trop basse"
+      ],
+      "answer": 2,
+      "explanation_md": "Si les tokens de rôle ne correspondent pas, le modèle ne reconnaît plus la structure de la conversation. Il faut appliquer exactement le même template."
+    },
+    {
+      "question_md": "Que suggère le résultat de LIMA ?",
+      "choices": [
+        "Qu’un petit nombre d’exemples de grande qualité suffit pour l’alignement de base",
+        "Qu’il faut des millions d’exemples pour aligner un modèle",
+        "Que le RLHF est toujours indispensable",
+        "Que le pré-entraînement est inutile"
+      ],
+      "answer": 0,
+      "explanation_md": "Avec 1 000 exemples soignés, un grand modèle pré-entraîné devient un assistant compétent : l’essentiel des capacités vient du pré-entraînement."
+    },
+    {
+      "question_md": "Tu veux que ton assistant connaisse les produits de ton entreprise, sortis après le pré-entraînement. Quel est le risque d’un SFT sur ces faits ?",
+      "choices": [
+        "Aucun risque",
+        "Le modèle refusera de répondre",
+        "Le modèle oubliera la langue française",
+        "Une augmentation des hallucinations ; le RAG est souvent plus adapté"
+      ],
+      "answer": 3,
+      "explanation_md": "Le fine-tuning apprend mal les connaissances nouvelles et pousse le modèle à affirmer avec assurance. Fournir l’information à l’inférence (RAG) est plus fiable et plus facile à mettre à jour."
+    },
+    {
+      "question_md": "Quelle différence entre FLAN et InstructGPT pour la phase SFT ?",
+      "choices": [
+        "FLAN reformule des jeux de données existants en consignes ; InstructGPT utilise des démonstrations écrites par des annotateurs",
+        "FLAN utilise du RL, InstructGPT non",
+        "InstructGPT n’utilise pas de SFT",
+        "Il n’y a aucune différence"
+      ],
+      "answer": 0,
+      "explanation_md": "FLAN convertit des tâches académiques en consignes à grande échelle ; InstructGPT part de réponses rédigées par des humains à de vraies requêtes, puis ajoute un modèle de récompense et du RLHF."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique ce que fait l’instruction tuning, comment on l’entraîne, et ce qu’il n’est pas capable de faire.",
+      "rubric": [
+        "Fine-tuning supervisé sur des paires consigne → réponse, au format conversation",
+        "Perte de log-vraisemblance sur les seuls tokens de la réponse",
+        "Apprend un format et un comportement d’assistant ; qualité et diversité des données essentielles",
+        "N’ajoute pas de connaissances de façon fiable ; peut faire oublier des capacités ; ne règle pas les préférences fines (rôle du RLHF / DPO)"
+      ],
+      "model_answer_md": "L’instruction tuning transforme un modèle qui continue du texte en assistant qui répond à des consignes. On le fine-tune sur des conversations où chaque consigne est suivie d’une réponse souhaitée, formatées avec un chat template qui marque les rôles, en minimisant la log-vraisemblance des seuls tokens de la réponse. Quelques milliers d’exemples de qualité et variés suffisent souvent, car le modèle apprend surtout un format et un comportement en s’appuyant sur ses connaissances du pré-entraînement. Le SFT n’est pas une bonne façon d’ajouter des connaissances nouvelles : cela tend à augmenter les hallucinations. Il peut aussi provoquer l’oubli de capacités si on l’entraîne trop. Enfin, il imite des démonstrations mais n’apprend pas à préférer une bonne réponse à une moins bonne ; c’est le rôle des méthodes de préférences comme le RLHF ou DPO."
+    },
+    {
+      "question_md": "Pourquoi la qualité des données compte-t-elle plus que leur quantité pour le SFT ?",
+      "rubric": [
+        "Le modèle imite exactement les réponses : erreurs et style médiocre sont appris",
+        "Les capacités viennent du pré-entraînement ; le SFT sert à les révéler et à fixer un format",
+        "Diversité des tâches nécessaire à la généralisation",
+        "Exemple : LIMA, 1 000 exemples soignés"
+      ],
+      "model_answer_md": "Le SFT est de l’imitation : le modèle apprend à reproduire les réponses telles qu’elles sont, avec leurs erreurs, leur verbosité ou leurs approximations. Des données bruitées enseignent donc de mauvais comportements, quelle que soit leur quantité. Comme les connaissances et les compétences viennent pour l’essentiel du pré-entraînement, le SFT n’a besoin que de montrer le format attendu et le niveau de qualité visé sur un éventail varié de tâches. LIMA l’illustre : 1 000 exemples soigneusement choisis donnent un assistant compétitif. La diversité compte aussi, car c’est elle qui permet de généraliser à des consignes nouvelles, comme l’a montré FLAN."
+    }
+  ]
+}
