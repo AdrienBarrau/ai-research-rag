@@ -1,0 +1,132 @@
+{
+  "id": "pretraining-data",
+  "domain": "llm",
+  "title": "Données de pré-entraînement",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 14,
+  "summary": "Filtrage, déduplication, mélange — les données comptent autant que le modèle.",
+  "sheet": {
+    "intuition_md": "Deux modèles de même architecture et de même taille, entraînés avec le même calcul, peuvent avoir des performances très différentes : la différence vient souvent des **données**. Elles sont devenues l’un des secrets les mieux gardés des laboratoires.\n\nLa source principale est le **web**, via **Common Crawl** : des milliards de pages archivées chaque mois. Mais le web brut est de piètre qualité : menus de navigation, publicités, spam, texte généré automatiquement, doublons massifs, contenus toxiques. Le pipeline type :\n1. **extraction** du texte principal depuis le HTML ;\n2. **filtrage de la langue** ;\n3. **filtres heuristiques** : longueur, proportion de symboles, lignes répétées, mots de la liste noire ;\n4. **déduplication** exacte et approximative (MinHash) ;\n5. **filtrage par qualité** avec un classifieur ;\n6. **retrait** des données personnelles et décontamination des benchmarks.\n\n**RefinedWeb** (Falcon, 2023) montre qu’un web **seul**, mais bien filtré et dédupliqué, rivalise avec des corpus soigneusement assemblés. **FineWeb** (Hugging Face, 2024) publie 15 000 milliards de tokens et documente chaque choix par des ablations ; sa variante **FineWeb-Edu** filtre les pages selon leur **valeur éducative**, notée par un LLM puis par un petit classifieur, et améliore nettement les benchmarks de connaissances et de raisonnement.\n\nEnfin, le **mélange** compte : proportion de web, de code, d’articles scientifiques, de livres, de mathématiques, de langues. On l’ajuste souvent en fin d’entraînement (*annealing*) en augmentant la part des données de meilleure qualité.",
+    "formalism_md": "**Déduplication approximative par MinHash.** Chaque document est représenté par l’ensemble de ses $n$-grammes $S$. La similarité de Jaccard est $J(A, B) = |A \\cap B| / |A \\cup B|$. Pour une fonction de hachage aléatoire $h$ :\n$$\\Pr\\big[\\min_{s \\in A} h(s) = \\min_{s \\in B} h(s)\\big] = J(A, B)$$\nAvec $k$ fonctions, la signature MinHash estime $J$. Le **LSH** groupe les signatures en $b$ bandes de $r$ valeurs ; deux documents sont candidats s’ils coïncident sur au moins une bande, avec une probabilité $1 - (1 - J^r)^b$, une courbe en S autour du seuil voulu.\n\n**Filtre de qualité par classifieur** : on entraîne $f(x) \\in [0, 1]$ à distinguer des textes de référence (Wikipedia, pages notées par un LLM…) du web brut, et on garde les documents tels que $f(x) > \\tau$. Pour FineWeb-Edu : un LLM note 450 000 pages de 0 à 5, un classifieur léger apprend ces notes, et on garde les pages notées au moins 3.\n\n**Mélange** : la perte d’entraînement est $\\mathcal{L} = \\sum_k w_k\\, \\mathcal{L}_k$ sur les domaines $k$ (web, code, maths…) ; les poids $w_k$ sont réglés par ablations sur de petits modèles.\n\n**Décontamination** : retirer les documents qui partagent de longs $n$-grammes (par exemple 13-grammes) avec les jeux de test.",
+    "example_md": "Un document Common Crawl typique, avant et après filtrage :\n\n```text\nAvant :\n  Accueil | Produits | Contact | Panier (0)\n  © 2019 Tous droits réservés. Accepter les cookies.\n  Les meilleures chaussures pas cher !!! Achetez maintenant !!!\n\nAprès extraction + filtres :\n  (document rejeté : texte principal trop court, ratio de mots en majuscules\n   et de ponctuation répétée trop élevé)\n```\n\nFiltrer un corpus avec le classifieur éducatif de FineWeb-Edu :\n\n```python\nfrom transformers import pipeline\nclf = pipeline(\"text-classification\", model=\"HuggingFaceFW/fineweb-edu-classifier\")\nscore = clf(texte, function_to_apply=\"none\")[0][\"score\"]   # note de 0 à 5\ngarder = score >= 3\n```",
+    "pitfalls": [
+      "Croire que plus de données est toujours mieux : des données de mauvaise qualité ou très dupliquées peuvent dégrader le modèle.",
+      "Négliger la déduplication : les doublons favorisent la mémorisation, gaspillent du calcul et faussent les évaluations.",
+      "Oublier la contamination : si des benchmarks se trouvent dans le corpus, les scores mesurent la mémoire, pas la capacité.",
+      "Filtrer trop agressivement avec un classifieur de « qualité » : on perd en diversité et on peut introduire des biais (dialectes, sujets sous-représentés).",
+      "Comparer des corpus sans ablation contrôlée : il faut entraîner de petits modèles identiques sur chaque variante et évaluer."
+    ],
+    "connections": [
+      { "id": "scaling-laws", "why": "De meilleures données déplacent la courbe des lois d’échelle." },
+      { "id": "language-modeling", "why": "Le modèle de langage apprend la distribution des données qu’on lui fournit." },
+      { "id": "small-models", "why": "Les données synthétiques de qualité « manuel » rendent les petits modèles compétitifs." },
+      { "id": "llm-evaluation", "why": "La contamination des données fausse les benchmarks." },
+      { "id": "tokenization", "why": "Le tokenizer est appris sur le corpus, et le mélange de langues l’influence." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2306.01116",
+        "title": "The RefinedWeb Dataset for Falcon LLM: Outperforming Curated Corpora with Web Data, and Web Data Only",
+        "year": 2023,
+        "why": "Un corpus web seul, filtré et dédupliqué à grande échelle, rivalise avec des corpus assemblés."
+      },
+      {
+        "arxiv_id": "2406.17557",
+        "title": "The FineWeb Datasets: Decanting the Web for the Finest Text Data at Scale",
+        "year": 2024,
+        "why": "15 000 milliards de tokens documentés par ablations, et le filtrage éducatif FineWeb-Edu."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Principale source de données des LLM ?", "back_md": "Le web, via les archives de Common Crawl." },
+    { "front_md": "Étapes d’un pipeline de données web ?", "back_md": "Extraction du texte, filtre de langue, heuristiques, déduplication, filtre de qualité, retrait des données personnelles et décontamination." },
+    { "front_md": "Que montre RefinedWeb ?", "back_md": "Qu’un corpus de web seul, bien filtré et dédupliqué, rivalise avec des corpus soigneusement assemblés." },
+    { "front_md": "Principe de FineWeb-Edu ?", "back_md": "Un LLM note la valeur éducative de pages, un classifieur apprend ces notes, et on garde les pages les mieux notées." },
+    { "front_md": "Propriété clé de MinHash ?", "back_md": "La probabilité que deux documents aient le même minimum de hachage est égale à leur similarité de Jaccard." },
+    { "front_md": "Pourquoi dédupliquer ?", "back_md": "Pour limiter la mémorisation, ne pas gaspiller de calcul et ne pas fausser les évaluations." },
+    { "front_md": "Qu’est-ce que la contamination ?", "back_md": "La présence de données de benchmarks dans le corpus d’entraînement, qui gonfle artificiellement les scores." },
+    { "front_md": "Qu’est-ce que l’annealing des données ?", "back_md": "Augmenter la part des données de haute qualité en fin d’entraînement, pendant la décroissance du learning rate." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quelle technique permet de détecter efficacement des documents **presque** identiques parmi des milliards ?",
+      "choices": [
+        "Comparer chaque paire de documents mot à mot",
+        "Un hachage SHA-256 du document entier",
+        "MinHash avec LSH",
+        "Un tri alphabétique"
+      ],
+      "answer": 2,
+      "explanation_md": "Un hachage exact ne détecte que les copies parfaites, et la comparaison par paires est quadratique. MinHash estime la similarité de Jaccard, et LSH ne compare que les candidats probables."
+    },
+    {
+      "question_md": "Un modèle obtient un score étonnamment élevé sur un benchmark publié avant la collecte de ses données. Quelle hypothèse vérifier en priorité ?",
+      "choices": [
+        "La contamination du corpus par le benchmark",
+        "Un learning rate trop bas",
+        "Un tokenizer trop petit",
+        "L’absence de RLHF"
+      ],
+      "answer": 0,
+      "explanation_md": "Si les questions et réponses figurent dans les données, le modèle peut les avoir mémorisées. On vérifie le recouvrement de longs n-grammes avec le jeu de test."
+    },
+    {
+      "question_md": "Comment FineWeb-Edu sélectionne-t-il ses pages ?",
+      "choices": [
+        "En ne gardant que Wikipedia",
+        "Par des annotateurs humains page par page",
+        "En gardant les pages les plus longues",
+        "Par un classifieur entraîné sur des notes de valeur éducative attribuées par un LLM"
+      ],
+      "answer": 3,
+      "explanation_md": "Un LLM note un échantillon de pages, puis un classifieur léger généralise ces notes à des milliards de pages pour un coût raisonnable."
+    },
+    {
+      "question_md": "Quel risque présente un filtrage de qualité trop agressif ?",
+      "choices": [
+        "Un modèle plus grand",
+        "Une perte de diversité et l’introduction de biais dans le corpus",
+        "Une contamination accrue",
+        "Un tokenizer moins efficace"
+      ],
+      "answer": 1,
+      "explanation_md": "Un classifieur de « qualité » reflète les préférences de ses données de référence : il peut écarter des dialectes, des registres ou des sujets entiers."
+    },
+    {
+      "question_md": "Pour décider entre deux versions d’un pipeline de filtrage, quelle méthode est la plus fiable ?",
+      "choices": [
+        "Lire quelques documents au hasard",
+        "Choisir le corpus le plus gros",
+        "Entraîner de petits modèles identiques sur chaque version et comparer leurs évaluations",
+        "Comparer les tailles de fichiers compressés"
+      ],
+      "answer": 2,
+      "explanation_md": "C’est la méthode des ablations de FineWeb : seul l’effet sur un modèle entraîné mesure réellement l’utilité des données."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Décris les étapes principales de la construction d’un corpus de pré-entraînement à partir du web, et le rôle de chacune.",
+      "rubric": [
+        "Extraction du texte principal (retirer menus, publicités, boilerplate)",
+        "Filtre de langue et filtres heuristiques (longueur, symboles, répétitions)",
+        "Déduplication exacte et approximative (MinHash)",
+        "Filtre de qualité par classifieur",
+        "Retrait des données personnelles et décontamination des benchmarks ; réglage du mélange"
+      ],
+      "model_answer_md": "On part des archives de Common Crawl et on extrait d’abord le texte principal du HTML, en éliminant menus, publicités et pieds de page. On identifie la langue et on applique des filtres heuristiques : textes trop courts, trop de symboles ou de majuscules, lignes répétées, mots interdits. On déduplique ensuite, exactement puis approximativement avec MinHash, car le web contient d’énormes quantités de quasi-copies qui encouragent la mémorisation et gaspillent le calcul. Un classifieur de qualité, par exemple entraîné sur des notes de valeur éducative, permet de ne garder que les documents utiles. On retire les données personnelles, on supprime les documents qui recoupent les benchmarks, puis on fixe le mélange final entre web, code, sciences et langues, en validant chaque choix par des ablations sur de petits modèles."
+    },
+    {
+      "question_md": "Pourquoi dit-on que les données comptent autant que l’architecture pour la qualité d’un LLM ?",
+      "rubric": [
+        "À architecture et calcul égaux, la qualité des données change fortement les résultats (ex. FineWeb-Edu)",
+        "Les lois d’échelle dépendent de la distribution des données",
+        "Doublons et bruit gaspillent le calcul ; données de qualité plus efficaces par token",
+        "Les architectures ont convergé (Transformer décodeur), la différence se fait sur les données et l’entraînement"
+      ],
+      "model_answer_md": "Les architectures des LLM ont largement convergé vers des Transformers décodeurs très proches. À taille et calcul égaux, ce qui fait la différence, ce sont les données : FineWeb-Edu montre par exemple qu’un filtrage selon la valeur éducative améliore nettement les scores de connaissances et de raisonnement pour le même nombre de tokens. Les lois d’échelle elles-mêmes dépendent de la distribution des données : de meilleures données décalent toute la courbe vers le bas. À l’inverse, des doublons, du spam ou du texte mal extrait gaspillent une partie du budget et peuvent enseigner de mauvais comportements. Comme le texte de qualité devient rare, le choix, le nettoyage, le mélange et la génération de données synthétiques sont devenus l’un des principaux leviers de progrès."
+    }
+  ]
+}

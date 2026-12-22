@@ -5,7 +5,7 @@ import pytest
 from ai_rag.curriculum import load_curriculum, notion_index
 from ai_rag.learn.content import list_notions, load_notion
 
-REVIEWED_DOMAINS = ["agents", "self-supervised", "deep-learning", "optimization", "transformers"]
+REVIEWED_DOMAINS = ["agents", "self-supervised", "deep-learning", "optimization", "transformers", "llm"]
 ARXIV_RE = re.compile(r"^\d{4}\.\d{4,5}$")
 
 

@@ -1,0 +1,131 @@
+{
+  "id": "scaling-laws",
+  "domain": "llm",
+  "title": "Lois d'échelle",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 15,
+  "summary": "Comment la perte suit une loi de puissance en calcul, données et paramètres.",
+  "sheet": {
+    "intuition_md": "En 2020, Kaplan et al. (OpenAI) font une observation remarquable : la perte d’un modèle de langage baisse de façon **prévisible**, selon une **loi de puissance**, quand on augmente le nombre de paramètres $N$, la quantité de données $D$ ou le calcul $C$. Sur un graphique log-log, ce sont des **droites**, sur plus de sept ordres de grandeur. Les détails de l’architecture (profondeur, largeur, nombre de têtes) comptent beaucoup moins que l’échelle.\n\nConséquence pratique : on peut entraîner une série de **petits modèles** bon marché, ajuster la loi, et **prédire** la perte d’un modèle 100 fois plus grand avant de dépenser son budget. C’est ce qui a rendu rationnels des investissements de centaines de millions de dollars.\n\nReste une question : à budget de calcul fixé, vaut-il mieux un gros modèle entraîné peu longtemps ou un modèle plus petit entraîné plus longtemps ? Kaplan concluait qu’il fallait surtout grossir le modèle. **Chinchilla** (Hoffmann et al., 2022, DeepMind) corrige ce résultat, en partie parce que les plannings de learning rate n’étaient pas adaptés à chaque durée : il faut augmenter **paramètres et données dans les mêmes proportions**, soit environ **20 tokens par paramètre**. Chinchilla (70 milliards de paramètres, 1 400 milliards de tokens) bat Gopher (280 milliards) avec le même calcul.\n\nAujourd’hui, on entraîne souvent **bien au-delà** de ce ratio (LLaMA 3 8B : environ 15 000 milliards de tokens, soit près de 2 000 par paramètre) : l’optimum de Chinchilla minimise le coût d’**entraînement**, mais un petit modèle entraîné plus longtemps est bien moins cher à **utiliser**.",
+    "formalism_md": "**Lois de Kaplan** (perte en fonction d’une seule ressource, les autres n’étant pas limitantes) :\n$$L(N) \\approx \\left(\\frac{N_c}{N}\\right)^{\\alpha_N}, \\qquad L(D) \\approx \\left(\\frac{D_c}{D}\\right)^{\\alpha_D}$$\navec des exposants de l’ordre de $\\alpha_N \\approx 0{,}076$ et $\\alpha_D \\approx 0{,}095$.\n\n**Forme paramétrique de Chinchilla :**\n$$L(N, D) = E + \\frac{A}{N^{\\alpha}} + \\frac{B}{D^{\\beta}}$$\n$E$ est la perte irréductible (l’entropie du texte), les deux autres termes les pénalités dues à un modèle fini et à des données finies. Les ajustements donnent $\\alpha \\approx 0{,}34$ et $\\beta \\approx 0{,}28$.\n\n**Calcul d’entraînement** : $C \\approx 6\\, N D$ FLOPs (2 pour la passe avant, 4 pour la passe arrière, par paramètre et par token).\n\n**Allocation optimale** sous la contrainte $C = 6ND$ :\n$$N_{\\mathrm{opt}} \\propto C^{a}, \\quad D_{\\mathrm{opt}} \\propto C^{b}, \\qquad a \\approx b \\approx 0{,}5$$\nd’où le ratio constant $D_{\\mathrm{opt}} / N_{\\mathrm{opt}} \\approx 20$.",
+    "example_md": "Budget : $C = 10^{24}$ FLOPs. Allocation optimale selon Chinchilla ($D \\approx 20N$) :\n\n```text\nC = 6 · N · D = 6 · N · 20N = 120 N²\nN = √(10²⁴ / 120) ≈ 9,1 · 10¹⁰   → ≈ 91 milliards de paramètres\nD = 20 · N         ≈ 1,8 · 10¹²   → ≈ 1 800 milliards de tokens\n```\n\nComparaison des choix réels :\n\n```text\nModèle         Paramètres   Tokens      Tokens / paramètre\nGPT-3           175 Md       300 Md          ≈ 1,7   (sous-entraîné)\nChinchilla       70 Md     1 400 Md           20     (optimal à l’entraînement)\nLLaMA 3 8B        8 Md    15 000 Md      ≈ 1 900     (optimisé pour l’inférence)\n```",
+    "pitfalls": [
+      "Croire que les lois d’échelle prédisent les **capacités** : elles prédisent la perte moyenne ; certaines capacités semblent apparaître brusquement, souvent à cause de métriques binaires.",
+      "Appliquer le ratio de 20 tokens par paramètre comme une règle absolue : il minimise le coût d’entraînement, pas le coût total incluant l’inférence.",
+      "Extrapoler une loi ajustée sur quelques points proches : les erreurs d’ajustement explosent sur plusieurs ordres de grandeur.",
+      "Oublier la qualité des données : les lois sont propres à une distribution de données ; de meilleures données décalent la courbe.",
+      "Ignorer la limite des données : à grande échelle, on manque de texte de qualité, et répéter les données au-delà de quelques époques rapporte de moins en moins."
+    ],
+    "connections": [
+      { "id": "language-modeling", "why": "Les lois d’échelle décrivent la perte de modélisation du langage." },
+      { "id": "pretraining-data", "why": "La quantité et la qualité des données déterminent la courbe atteignable." },
+      { "id": "lr-schedules", "why": "L’erreur de Kaplan venait en partie de plannings non adaptés à la durée d’entraînement." },
+      { "id": "reasoning-models", "why": "Le test-time compute ajoute un nouvel axe d’échelle, à l’inférence." },
+      { "id": "small-models", "why": "Entraîner bien au-delà de l’optimum de Chinchilla rend les petits modèles compétitifs." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2001.08361",
+        "title": "Scaling Laws for Neural Language Models",
+        "year": 2020,
+        "why": "Lois de puissance de la perte en fonction des paramètres, des données et du calcul."
+      },
+      {
+        "arxiv_id": "2203.15556",
+        "title": "Training Compute-Optimal Large Language Models",
+        "year": 2022,
+        "why": "Chinchilla : à calcul fixé, augmenter paramètres et données dans les mêmes proportions."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Forme des lois d’échelle de Kaplan ?", "back_md": "Des lois de puissance : la perte baisse comme $N^{-\\alpha}$, des droites en log-log." },
+    { "front_md": "Calcul d’entraînement d’un Transformer ?", "back_md": "$C \\approx 6ND$ FLOPs." },
+    { "front_md": "Ratio optimal de Chinchilla ?", "back_md": "Environ 20 tokens par paramètre." },
+    { "front_md": "Forme paramétrique de Chinchilla ?", "back_md": "$L(N, D) = E + A/N^{\\alpha} + B/D^{\\beta}$." },
+    { "front_md": "Que représente $E$ dans la loi de Chinchilla ?", "back_md": "La perte irréductible : l’entropie intrinsèque du texte." },
+    { "front_md": "Pourquoi entraîner un petit modèle bien au-delà de l’optimum de Chinchilla ?", "back_md": "Il coûte plus cher à entraîner, mais beaucoup moins cher à utiliser en inférence." },
+    { "front_md": "Usage pratique principal des lois d’échelle ?", "back_md": "Prédire la perte d’un grand modèle à partir de petits modèles, avant de lancer l’entraînement." },
+    { "front_md": "Résultat clé de Chinchilla contre Gopher ?", "back_md": "70 milliards de paramètres avec 4 fois plus de données battent 280 milliards de paramètres, à calcul égal." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Combien de FLOPs faut-il, environ, pour entraîner un modèle de 7 milliards de paramètres sur 2 000 milliards de tokens ?",
+      "choices": [
+        "$8{,}4 \\cdot 10^{22}$",
+        "$1{,}4 \\cdot 10^{22}$",
+        "$8{,}4 \\cdot 10^{25}$",
+        "$1{,}4 \\cdot 10^{13}$"
+      ],
+      "answer": 0,
+      "explanation_md": "$6 \\times 7 \\cdot 10^9 \\times 2 \\cdot 10^{12} = 8{,}4 \\cdot 10^{22}$ FLOPs."
+    },
+    {
+      "question_md": "Selon Chinchilla, pour un modèle de 10 milliards de paramètres, combien de tokens d’entraînement sont optimaux à calcul fixé ?",
+      "choices": [
+        "10 milliards",
+        "2 000 milliards",
+        "50 milliards",
+        "200 milliards"
+      ],
+      "answer": 3,
+      "explanation_md": "Environ 20 tokens par paramètre : $20 \\times 10^{10} = 2 \\cdot 10^{11}$, soit 200 milliards de tokens."
+    },
+    {
+      "question_md": "Pourquoi LLaMA 3 8B est-il entraîné sur environ 15 000 milliards de tokens, bien au-delà de l’optimum de Chinchilla ?",
+      "choices": [
+        "Par erreur de calcul",
+        "Parce que la loi de Chinchilla est fausse",
+        "Pour obtenir le meilleur modèle possible à taille fixée, car il sera utilisé à très grande échelle en inférence",
+        "Parce que les petits modèles ne peuvent pas surapprendre"
+      ],
+      "answer": 2,
+      "explanation_md": "Chinchilla optimise le coût d’entraînement. Si le modèle doit servir des milliards de requêtes, un petit modèle très entraîné réduit le coût total."
+    },
+    {
+      "question_md": "Que prédisent bien les lois d’échelle ?",
+      "choices": [
+        "Le moment exact où une capacité précise apparaîtra",
+        "La perte moyenne sur la distribution d’entraînement en fonction de l’échelle",
+        "Les biais du modèle",
+        "La qualité du modèle après RLHF"
+      ],
+      "answer": 1,
+      "explanation_md": "Elles décrivent la perte de pré-entraînement. Les capacités spécifiques sont plus difficiles à prédire, et les étapes d’alignement ne sont pas couvertes."
+    },
+    {
+      "question_md": "Dans $L(N, D) = E + A/N^{\\alpha} + B/D^{\\beta}$, que se passe-t-il si on augmente $N$ indéfiniment à $D$ fixé ?",
+      "choices": [
+        "La perte tend vers $E + B/D^{\\beta}$ : les données deviennent le facteur limitant",
+        "La perte tend vers 0",
+        "La perte tend vers $E$",
+        "La perte augmente"
+      ],
+      "answer": 0,
+      "explanation_md": "Le terme en $N$ disparaît, mais celui en $D$ reste : sans plus de données, un modèle plus grand ne descend pas sous ce plancher."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique la différence entre les conclusions de Kaplan et al. (2020) et de Chinchilla (2022) sur l’allocation du calcul.",
+      "rubric": [
+        "Kaplan : à calcul croissant, augmenter surtout le nombre de paramètres",
+        "Chinchilla : augmenter paramètres et données dans les mêmes proportions ($\\approx$ 20 tokens par paramètre)",
+        "Cause : plannings de learning rate non adaptés et autres choix expérimentaux chez Kaplan",
+        "Conséquence : les grands modèles de l’époque (GPT-3, Gopher) étaient sous-entraînés"
+      ],
+      "model_answer_md": "Kaplan et al. trouvaient qu’à budget croissant, il valait mieux faire grossir surtout le modèle et augmenter relativement peu les données : les grands modèles étaient jugés plus efficaces en échantillons. Chinchilla a refait l’analyse avec des plannings de learning rate ajustés à chaque durée d’entraînement et une gamme plus large de modèles, et trouve que paramètres et données doivent croître à peu près comme la racine du calcul, dans les mêmes proportions, ce qui donne environ 20 tokens par paramètre. Une partie de l’écart venait de ce qu’un planning cosinus trop long, interrompu tôt, désavantage les petits modèles entraînés longtemps. Conséquence : GPT-3 et Gopher étaient largement sous-entraînés, et Chinchilla, quatre fois plus petit que Gopher mais entraîné sur quatre fois plus de tokens, le bat à calcul égal."
+    },
+    {
+      "question_md": "Pourquoi les lois d’échelle ont-elles eu un tel impact sur la façon de développer les LLM, et quelles sont leurs limites ?",
+      "rubric": [
+        "Prévisibilité : petits runs pour prédire les grands, réduction du risque",
+        "Guide pour allouer le calcul entre paramètres et données",
+        "Limites : perte et non capacités ; dépendance à la distribution des données ; extrapolation incertaine",
+        "Limites pratiques : épuisement des données de qualité ; coût d’inférence non pris en compte"
+      ],
+      "model_answer_md": "Les lois d’échelle ont transformé le développement des LLM en exercice d’ingénierie prévisible : on entraîne une famille de petits modèles, on ajuste les courbes, et on prédit la perte d’un modèle cent fois plus gros avant d’engager son budget. Elles indiquent aussi comment répartir le calcul entre la taille du modèle et la quantité de données. Mais elles ont des limites. Elles décrivent la perte moyenne, pas l’apparition de capacités précises ni le comportement après alignement. Elles dépendent de la distribution des données : de meilleures données déplacent la courbe. L’extrapolation sur plusieurs ordres de grandeur reste incertaine. Enfin, elles ignorent le coût d’inférence et supposent des données illimitées, alors que le texte de qualité commence à manquer, ce qui pousse vers les données synthétiques et le test-time compute."
+    }
+  ]
+}

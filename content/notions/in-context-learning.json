@@ -1,0 +1,137 @@
+{
+  "id": "in-context-learning",
+  "domain": "llm",
+  "title": "Apprentissage en contexte & prompting",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 14,
+  "summary": "Few-shot, chain-of-thought — apprendre sans changer les poids.",
+  "sheet": {
+    "intuition_md": "Avant GPT-3, adapter un modèle à une tâche voulait dire le **fine-tuner** sur des exemples annotés. GPT-3 montre une autre voie : il suffit de **décrire** la tâche et de donner **quelques exemples dans le prompt**. Le modèle en déduit ce qu’on attend et l’applique à une nouvelle entrée, **sans qu’aucun poids ne change**. C’est l’**apprentissage en contexte** (*in-context learning*, ICL).\n\nOn distingue :\n- **zero-shot** : seulement la consigne ;\n- **one-shot** et **few-shot** : la consigne plus un ou quelques exemples entrée → sortie.\n\nCette capacité **émerge avec l’échelle** : elle est faible dans les petits modèles et forte dans les grands. Plusieurs pistes l’expliquent, sans consensus définitif : le modèle reconnaît une tâche vue pendant le pré-entraînement, ou exécute dans ses activations une forme d’apprentissage (des travaux montrent que des Transformers peuvent implémenter l’équivalent d’une descente de gradient sur les exemples du prompt). Les **induction heads**, des circuits qui recopient ce qui suivait un motif déjà vu, en sont un ingrédient identifié.\n\nLe **chain-of-thought** (CoT, Wei et al., 2022) ajoute des exemples dont la réponse contient le **raisonnement intermédiaire**, ou simplement la phrase « Réfléchissons étape par étape ». Sur les problèmes de mathématiques, les gains sont considérables, mais seulement pour les grands modèles. L’intuition : écrire les étapes donne au modèle plus de **calcul** (plus de tokens générés, donc plus de passes) et un **brouillon** où stocker les résultats intermédiaires. C’est l’ancêtre direct des modèles de raisonnement.",
+    "formalism_md": "**Few-shot.** Le prompt est une concaténation\n$$\\text{prompt} = [\\, I;\\ (x_1, y_1);\\ \\dots;\\ (x_k, y_k);\\ x_{\\text{test}} \\,]$$\noù $I$ est la consigne. La prédiction est $\\hat{y} = \\arg\\max_y\\, p_\\theta(y \\mid \\text{prompt})$, avec des paramètres $\\theta$ **fixes**.\n\n**Chain-of-thought.** Chaque exemple devient $(x_i, r_i, y_i)$, où $r_i$ est un raisonnement en langage naturel. Le modèle génère $r$ puis $y$ :\n$$p(y \\mid x) = \\sum_{r} p(r \\mid x)\\, p(y \\mid x, r)$$\n\n**Self-consistency** : on échantillonne $m$ raisonnements $r^{(1)}, \\dots, r^{(m)}$ à température positive et on prend la réponse la plus fréquente :\n$$\\hat{y} = \\arg\\max_y \\sum_{j=1}^{m} \\mathbb{1}\\big[y^{(j)} = y\\big]$$\nC’est une approximation de la marginalisation sur $r$.\n\n**Pourquoi le CoT aide** : un Transformer de profondeur fixe fait une quantité bornée de calcul par token. Générer $|r|$ tokens supplémentaires multiplie le calcul disponible et permet des calculs séquentiels qu’une seule passe ne peut pas faire.",
+    "example_md": "Few-shot pour une classification de sentiment :\n\n```text\nClasse le sentiment de l’avis (positif / négatif).\nAvis : « Livraison rapide, produit parfait. » → positif\nAvis : « Cassé au bout de deux jours. » → négatif\nAvis : « Je le recommande à tous mes amis. » →\n```\n\nChain-of-thought sur un problème de mathématiques :\n\n```text\nQ : Léa a 5 balles. Elle achète 2 boîtes de 3 balles. Combien en a-t-elle ?\nR : Elle a d’abord 5 balles. 2 boîtes de 3 font 6 balles. 5 + 6 = 11. Réponse : 11.\n\nQ : La cantine avait 23 pommes. Elle en utilise 20 et en achète 6. Combien en reste-t-il ?\nR :\n```\n\nLe modèle imite la structure : « 23 − 20 = 3, puis 3 + 6 = 9. Réponse : 9. » Sans les étapes, un modèle répond plus souvent au hasard, par exemple « 27 ».",
+    "pitfalls": [
+      "Croire que le modèle « apprend » durablement des exemples du prompt : rien n’est retenu une fois la conversation terminée.",
+      "Négliger la sensibilité au format : l’ordre des exemples, leur formulation ou l’équilibre des étiquettes peuvent fortement changer les résultats.",
+      "Penser que le chain-of-thought aide tous les modèles : sur les petits modèles, il peut même dégrader les réponses.",
+      "Prendre le raisonnement affiché pour une explication fidèle : il peut ne pas refléter le calcul réellement fait.",
+      "Oublier le coût : le CoT et la self-consistency multiplient les tokens générés, donc la latence et le prix."
+    ],
+    "connections": [
+      { "id": "language-modeling", "why": "L’ICL émerge du pré-entraînement à grande échelle sur la prédiction du token suivant." },
+      { "id": "reasoning-models", "why": "Les modèles de raisonnement entraînent explicitement de longs chain-of-thought." },
+      { "id": "agent-loop", "why": "Les agents reposent sur le prompting et le raisonnement en contexte." },
+      { "id": "mechanistic", "why": "Les induction heads sont un mécanisme identifié de l’apprentissage en contexte." },
+      { "id": "sft", "why": "Alternative : modifier les poids sur des exemples plutôt que les mettre dans le prompt." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2005.14165",
+        "title": "Language Models are Few-Shot Learners",
+        "year": 2020,
+        "why": "GPT-3 et l’apprentissage en contexte zero-, one- et few-shot."
+      },
+      {
+        "arxiv_id": "2201.11903",
+        "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+        "year": 2022,
+        "why": "Des exemples avec raisonnement intermédiaire améliorent fortement les grands modèles."
+      },
+      {
+        "arxiv_id": "2203.11171",
+        "title": "Self-Consistency Improves Chain of Thought Reasoning in Language Models",
+        "year": 2022,
+        "why": "Échantillonner plusieurs raisonnements et voter pour la réponse majoritaire."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que l’apprentissage en contexte ?", "back_md": "Réaliser une tâche à partir d’une consigne et d’exemples dans le prompt, sans modifier les poids." },
+    { "front_md": "Différence entre zero-shot et few-shot ?", "back_md": "Zero-shot : seulement la consigne ; few-shot : la consigne plus quelques exemples." },
+    { "front_md": "Qu’est-ce que le chain-of-thought ?", "back_md": "Faire générer au modèle un raisonnement intermédiaire avant la réponse." },
+    { "front_md": "Pourquoi le chain-of-thought aide-t-il ?", "back_md": "Plus de tokens générés, donc plus de calcul, et un brouillon pour les résultats intermédiaires." },
+    { "front_md": "Principe de la self-consistency ?", "back_md": "Échantillonner plusieurs raisonnements et retenir la réponse la plus fréquente." },
+    { "front_md": "L’ICL est-il présent dans les petits modèles ?", "back_md": "Faiblement : il s’améliore nettement avec l’échelle." },
+    { "front_md": "Qu’est-ce qu’une induction head ?", "back_md": "Un circuit d’attention qui retrouve un motif déjà vu et recopie ce qui le suivait." },
+    { "front_md": "Le raisonnement affiché par CoT est-il fidèle ?", "back_md": "Pas nécessairement : il peut différer du calcul réellement effectué par le modèle." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Qu’est-ce qui change dans le modèle lors de l’apprentissage en contexte ?",
+      "choices": [
+        "Les poids de la dernière couche",
+        "Rien dans les poids : seules les activations, qui dépendent du prompt",
+        "Le tokenizer",
+        "Le learning rate"
+      ],
+      "answer": 1,
+      "explanation_md": "Les paramètres sont fixes ; la tâche est déduite des exemples via les activations. Dès qu’on retire les exemples, la « connaissance » disparaît."
+    },
+    {
+      "question_md": "Selon Wei et al., pour quels modèles le chain-of-thought apporte-t-il le plus ?",
+      "choices": [
+        "Les petits modèles",
+        "Tous les modèles de façon égale",
+        "Les grands modèles",
+        "Uniquement les modèles encodeurs"
+      ],
+      "answer": 2,
+      "explanation_md": "Les gains apparaissent surtout au-delà d’une certaine taille ; sur les petits modèles, les raisonnements générés sont souvent faux et peuvent nuire."
+    },
+    {
+      "question_md": "Avec la self-consistency, 10 raisonnements donnent les réponses : 9 (×6), 27 (×3), 11 (×1). Quelle réponse retient-on ?",
+      "choices": [
+        "9",
+        "27",
+        "11",
+        "La moyenne des réponses"
+      ],
+      "answer": 0,
+      "explanation_md": "On vote : la réponse majoritaire est 9. Faire la moyenne n’a pas de sens pour des réponses discrètes."
+    },
+    {
+      "question_md": "Tes résultats few-shot changent beaucoup quand tu réordonnes les exemples. Que faire en priorité ?",
+      "choices": [
+        "Augmenter la température",
+        "Supprimer la consigne",
+        "Passer au zero-shot sans réfléchir",
+        "Équilibrer les étiquettes, varier l’ordre et évaluer plusieurs formats sur un jeu de validation"
+      ],
+      "answer": 3,
+      "explanation_md": "La sensibilité à l’ordre et au format est connue : on mesure sur un jeu de validation plutôt que de se fier à un essai, et on évite par exemple que les derniers exemples aient tous la même étiquette."
+    },
+    {
+      "question_md": "Pourquoi dit-on que le chain-of-thought donne « plus de calcul » au modèle ?",
+      "choices": [
+        "Parce qu’il active plus de paramètres",
+        "Parce qu’il utilise un GPU plus puissant",
+        "Parce que chaque token généré correspond à une passe complète du réseau, et que le raisonnement ajoute de nombreux tokens",
+        "Parce qu’il augmente la taille du vocabulaire"
+      ],
+      "answer": 2,
+      "explanation_md": "Une passe a une profondeur fixe. Écrire $n$ tokens de raisonnement, c’est $n$ passes supplémentaires dont les résultats sont relus via l’attention : une forme de calcul séquentiel."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Qu’est-ce que l’apprentissage en contexte, et quelles explications en a-t-on proposé ?",
+      "rubric": [
+        "Réaliser une tâche à partir d’exemples dans le prompt, sans mise à jour des poids",
+        "Capacité qui apparaît et s’améliore avec l’échelle",
+        "Hypothèse de reconnaissance de tâche vue au pré-entraînement",
+        "Hypothèse d’apprentissage implicite dans les activations (analogie avec la descente de gradient), induction heads"
+      ],
+      "model_answer_md": "L’apprentissage en contexte désigne la capacité d’un modèle de langage à réaliser une nouvelle tâche à partir d’une consigne et de quelques exemples placés dans le prompt, sans qu’aucun paramètre ne soit modifié. Elle apparaît avec l’échelle : faible pour les petits modèles, elle devient remarquable pour des modèles comme GPT-3. Deux familles d’explications coexistent. Selon la première, les exemples servent surtout à identifier une tâche déjà rencontrée pendant le pré-entraînement et à fixer le format attendu. Selon la seconde, le Transformer exécute réellement une forme d’apprentissage dans ses activations : des travaux montrent qu’il peut implémenter l’équivalent de quelques pas de descente de gradient sur les exemples, et l’interprétabilité a identifié des induction heads qui recopient des associations vues plus tôt dans le contexte. La réalité combine probablement les deux."
+    },
+    {
+      "question_md": "Explique le chain-of-thought et la self-consistency, et pourquoi ils améliorent le raisonnement.",
+      "rubric": [
+        "CoT : générer un raisonnement intermédiaire avant la réponse (exemples ou « étape par étape »)",
+        "Plus de calcul séquentiel et un brouillon pour les résultats intermédiaires",
+        "Self-consistency : plusieurs raisonnements échantillonnés, vote majoritaire",
+        "Coût en tokens ; fidélité du raisonnement non garantie ; ancêtre des modèles de raisonnement"
+      ],
+      "model_answer_md": "Le chain-of-thought consiste à faire écrire au modèle les étapes de son raisonnement avant la réponse, soit en lui montrant des exemples rédigés ainsi, soit par une simple consigne comme « réfléchissons étape par étape ». Comme chaque token généré correspond à une passe complète du réseau, et que les étapes écrites restent lisibles par l’attention, le modèle dispose de bien plus de calcul et d’un brouillon pour stocker les résultats intermédiaires, ce qu’une réponse directe ne permet pas. La self-consistency exploite le fait qu’un problème a souvent plusieurs chemins de raisonnement : on échantillonne plusieurs raisonnements à température positive et on garde la réponse la plus fréquente, ce qui corrige des erreurs isolées. Ces méthodes coûtent beaucoup de tokens et le raisonnement affiché n’est pas forcément fidèle au calcul interne ; elles ont ouvert la voie aux modèles entraînés à raisonner longuement."
+    }
+  ]
+}

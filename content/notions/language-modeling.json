@@ -1,0 +1,127 @@
+{
+  "id": "language-modeling",
+  "domain": "llm",
+  "title": "Modélisation du langage autorégressive",
+  "status": "reviewed",
+  "level": "intro",
+  "minutes": 13,
+  "summary": "Prédire le prochain token, à très grande échelle.",
+  "sheet": {
+    "intuition_md": "Un **modèle de langage** attribue une probabilité à une suite de tokens. La version **autorégressive** décompose cette probabilité en une suite de prédictions : la probabilité du premier token, puis celle du deuxième sachant le premier, et ainsi de suite. Le modèle n’apprend donc qu’une chose : **prédire le token suivant**.\n\nCet objectif paraît modeste, mais il est redoutablement exigeant. Pour bien prédire la suite de « La capitale de l’Australie est », il faut des connaissances ; pour la suite d’un code Python, de la syntaxe et de la logique ; pour la suite d’un dialogue, une modélisation des intentions. Et il est **auto-supervisé** : n’importe quel texte fournit ses propres étiquettes, d’où des milliers de milliards de tokens d’entraînement disponibles.\n\nL’entraînement est très efficace : grâce au masque causal, une seule passe d’un Transformer sur une séquence de $n$ tokens donne $n$ prédictions en parallèle, chacune comparée au vrai token suivant (*teacher forcing*).\n\n**GPT-3** (2020) a montré l’effet de l’échelle : un décodeur de 175 milliards de paramètres, entraîné uniquement à prédire le token suivant, réalise de nombreuses tâches à partir d’une simple consigne et de quelques exemples dans le prompt, sans aucun fine-tuning. Le modèle pré-entraîné n’est pourtant pas un assistant : il **continue** le texte de façon plausible. L’instruction tuning et l’alignement viennent ensuite.",
+    "formalism_md": "**Factorisation** (règle de la chaîne des probabilités) :\n$$p_\\theta(x_1, \\dots, x_T) = \\prod_{t=1}^{T} p_\\theta(x_t \\mid x_{<t})$$\n\n**Objectif** : maximiser la log-vraisemblance, soit minimiser l’entropie croisée moyenne par token :\n$$\\mathcal{L}(\\theta) = -\\frac{1}{T}\\sum_{t=1}^{T} \\log p_\\theta(x_t \\mid x_{<t})$$\navec $p_\\theta(\\cdot \\mid x_{<t}) = \\mathrm{softmax}(W_U h_t)$, où $h_t$ est l’état du Transformer causal à la position $t$.\n\n**Perplexité** : $\\mathrm{PPL} = \\exp(\\mathcal{L})$. Elle s’interprète comme le nombre de choix équiprobables entre lesquels le modèle hésite en moyenne. Une perplexité de 10 équivaut à hésiter entre 10 tokens à chaque pas.\n\n**Lien avec la compression** : $\\mathcal{L}$, exprimée en bits ($\\log_2$), est le nombre moyen de bits par token qu’un codage arithmétique fondé sur le modèle utiliserait. Mieux prédire, c’est mieux compresser.\n\n**Génération** : on échantillonne $x_t \\sim p_\\theta(\\cdot \\mid x_{<t})$, on l’ajoute au contexte, et on recommence (voir les stratégies de décodage).",
+    "example_md": "Calcul de la perte sur une phrase de 4 tokens :\n\n```text\nContexte → token cible        p(cible)    −log p\n<s>      → « Le »              0,20        1,61\nLe       → « chat »            0,05        3,00\nLe chat  → « dort »            0,30        1,20\nLe chat dort → « . »           0,60        0,51\n\nPerte moyenne = (1,61 + 3,00 + 1,20 + 0,51)/4 ≈ 1,58 nat\nPerplexité = e^1,58 ≈ 4,9\n```\n\nEn PyTorch, les cibles sont simplement l’entrée décalée d’un cran :\n\n```python\nlogits = model(tokens[:, :-1])                 # (B, T-1, |V|)\nloss = F.cross_entropy(\n    logits.reshape(-1, logits.size(-1)),\n    tokens[:, 1:].reshape(-1),                 # token suivant\n)\n```",
+    "pitfalls": [
+      "Croire qu’un modèle pré-entraîné suit des instructions : il continue le texte ; une question peut être suivie… d’autres questions.",
+      "Comparer des perplexités de modèles aux tokenizers différents : la perte par token dépend du découpage ; il faut normaliser par caractère ou par octet.",
+      "Penser que prédire le token suivant ne demande que des statistiques de surface : à faible perte, il faut modéliser connaissances, syntaxe et raisonnement.",
+      "Oublier le décalage entre entrées et cibles, ou le masque causal : le modèle voit la réponse et la perte devient artificiellement basse.",
+      "Confondre l’entraînement (parallèle sur toute la séquence) et la génération (séquentielle, token par token)."
+    ],
+    "connections": [
+      { "id": "transformer-architecture", "why": "Les LLM sont des Transformers décodeurs avec masque causal." },
+      { "id": "tokenization", "why": "Le modèle prédit des tokens issus du tokenizer." },
+      { "id": "scaling-laws", "why": "La perte de modélisation du langage suit des lois de puissance." },
+      { "id": "decoding", "why": "Transformer les probabilités en texte demande une stratégie de décodage." },
+      { "id": "in-context-learning", "why": "Capacité émergente des grands modèles de langage." },
+      { "id": "sft", "why": "L’instruction tuning transforme le modèle pré-entraîné en assistant." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2005.14165",
+        "title": "Language Models are Few-Shot Learners",
+        "year": 2020,
+        "why": "GPT-3 : un modèle de langage de 175 milliards de paramètres qui apprend des tâches en contexte."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Factorisation d’un modèle de langage autorégressif ?", "back_md": "$p(x_1, \\dots, x_T) = \\prod_t p(x_t \\mid x_{<t})$." },
+    { "front_md": "Objectif d’entraînement d’un LLM ?", "back_md": "Minimiser l’entropie croisée moyenne $-\\frac{1}{T}\\sum_t \\log p(x_t \\mid x_{<t})$." },
+    { "front_md": "Qu’est-ce que la perplexité ?", "back_md": "$\\exp$ de la perte moyenne par token : le nombre effectif de choix entre lesquels le modèle hésite." },
+    { "front_md": "Pourquoi l’objectif est-il auto-supervisé ?", "back_md": "Chaque texte fournit ses propres cibles : le token suivant." },
+    { "front_md": "Qu’est-ce que le *teacher forcing* ?", "back_md": "À l’entraînement, chaque position reçoit les vrais tokens précédents, pas ceux générés par le modèle." },
+    { "front_md": "Combien de prédictions une passe sur $n$ tokens fournit-elle à l’entraînement ?", "back_md": "$n$ prédictions en parallèle, grâce au masque causal." },
+    { "front_md": "Lien entre modèle de langage et compression ?", "back_md": "La perte en bits est le nombre moyen de bits par token d’un codage arithmétique fondé sur le modèle." },
+    { "front_md": "Qu’a montré GPT-3 ?", "back_md": "Qu’un modèle de langage assez grand réalise de nombreuses tâches à partir de quelques exemples dans le prompt, sans fine-tuning." }
+  ],
+  "quiz": [
+    {
+      "question_md": "La perte moyenne d’un modèle sur un texte est de 2,3 nats par token. Quelle est sa perplexité ?",
+      "choices": [
+        "Environ 2,3",
+        "Environ 4,6",
+        "Environ 100",
+        "Environ 10"
+      ],
+      "answer": 3,
+      "explanation_md": "$\\mathrm{PPL} = e^{2{,}3} \\approx 10$ : le modèle hésite en moyenne entre 10 tokens."
+    },
+    {
+      "question_md": "Pourquoi ne peut-on pas comparer directement les perplexités de deux modèles aux tokenizers différents ?",
+      "choices": [
+        "Parce que la perte est calculée par token et que les deux tokenizers découpent le texte différemment",
+        "Parce que la perplexité n’a pas de sens pour les LLM",
+        "Parce qu’il faut des modèles de même taille",
+        "Parce que la perplexité dépend du learning rate"
+      ],
+      "answer": 0,
+      "explanation_md": "Un tokenizer qui produit des tokens plus longs a moins de tokens à prédire, chacun plus difficile. On normalise par caractère ou par octet (bits par octet)."
+    },
+    {
+      "question_md": "On demande à un modèle **pré-entraîné** (non aligné) : « Quelle est la capitale du Japon ? ». Quel comportement est plausible ?",
+      "choices": [
+        "Il refuse de répondre",
+        "Il continue le texte, par exemple avec d’autres questions d’un quiz",
+        "Il pose une question de clarification",
+        "Il répond toujours « Tokyo » de façon concise"
+      ],
+      "answer": 1,
+      "explanation_md": "Le modèle pré-entraîné prolonge le texte de manière plausible : une liste de questions est une continuation probable. Suivre les instructions s’apprend par SFT et alignement."
+    },
+    {
+      "question_md": "Dans le code d’entraînement, pourquoi les cibles sont-elles `tokens[:, 1:]` ?",
+      "choices": [
+        "Pour ignorer le premier token de chaque séquence, qui est du bruit",
+        "Pour réduire la mémoire",
+        "Parce que chaque position doit prédire le token **suivant**",
+        "Pour appliquer le masque causal"
+      ],
+      "answer": 2,
+      "explanation_md": "L’entrée `tokens[:, :-1]` et la cible `tokens[:, 1:]` sont décalées d’un cran : la position $t$ prédit $x_{t+1}$. Le masque causal, lui, est appliqué dans l’attention."
+    },
+    {
+      "question_md": "Pourquoi l’objectif « prédire le token suivant » peut-il produire des capacités riches ?",
+      "choices": [
+        "Parce qu’il contient des étiquettes humaines détaillées",
+        "Parce qu’il est supervisé par des experts",
+        "Parce que la génération est déterministe",
+        "Parce que, pour atteindre une faible perte sur des textes variés, il faut modéliser connaissances, syntaxe et raisonnement"
+      ],
+      "answer": 3,
+      "explanation_md": "L’objectif est simple mais sa difficulté est illimitée : chaque domaine du corpus (code, sciences, dialogues) pousse le modèle à en capturer la structure."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique l’objectif d’entraînement d’un modèle de langage autorégressif et pourquoi il est si efficace à grande échelle.",
+      "rubric": [
+        "Factorisation par la règle de la chaîne ; prédiction du token suivant",
+        "Entropie croisée / log-vraisemblance ; perplexité",
+        "Auto-supervisé : données quasi illimitées",
+        "Parallélisme à l’entraînement grâce au masque causal ($n$ prédictions par passe)",
+        "La difficulté de l’objectif pousse à modéliser connaissances et raisonnement"
+      ],
+      "model_answer_md": "Un modèle de langage autorégressif décompose la probabilité d’un texte en un produit de probabilités conditionnelles : chaque token sachant les précédents. On l’entraîne à maximiser la vraisemblance des textes, c’est-à-dire à minimiser l’entropie croisée entre sa distribution prédite et le vrai token suivant ; la perplexité, exponentielle de cette perte, mesure son incertitude moyenne. L’objectif est auto-supervisé : tout texte fournit ses cibles, ce qui donne accès à des milliers de milliards de tokens. Il est aussi efficace à calculer : avec un masque causal, une passe d’un Transformer sur $n$ tokens produit $n$ prédictions en parallèle. Enfin, il est exigeant : pour prédire correctement la suite de textes très variés, le modèle doit capturer des connaissances, la grammaire, la structure du code ou d’un raisonnement, et ces capacités s’améliorent de façon prévisible avec l’échelle."
+    },
+    {
+      "question_md": "Qu’est-ce qui distingue un modèle de langage pré-entraîné d’un assistant conversationnel ?",
+      "rubric": [
+        "Le modèle pré-entraîné continue le texte de façon plausible, sans notion de consigne",
+        "Il peut faire des tâches par prompting (few-shot), mais de façon fragile",
+        "L’assistant est obtenu par instruction tuning (SFT) puis alignement (RLHF, DPO)",
+        "L’alignement apprend le format de dialogue, à suivre les consignes, l’utilité et la sûreté"
+      ],
+      "model_answer_md": "Un modèle pré-entraîné a seulement appris à prolonger des textes de façon plausible. Face à une question, il peut y répondre, mais aussi continuer par d’autres questions ou imiter un forum ; on peut lui faire réaliser des tâches en lui montrant quelques exemples dans le prompt, mais c’est sensible à la formulation. Un assistant est construit à partir de ce modèle par instruction tuning, qui l’entraîne sur des paires consigne-réponse et lui apprend le format du dialogue, puis par alignement sur des préférences, avec RLHF ou DPO, qui le pousse vers des réponses utiles, honnêtes et sûres. Ces étapes utilisent très peu de calcul comparé au pré-entraînement : elles révèlent et orientent surtout des capacités déjà présentes."
+    }
+  ]
+}

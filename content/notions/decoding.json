@@ -1,0 +1,131 @@
+{
+  "id": "decoding",
+  "domain": "llm",
+  "title": "Stratégies de décodage",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 14,
+  "summary": "Greedy, température, top-p, décodage spéculatif.",
+  "sheet": {
+    "intuition_md": "À chaque pas, le modèle donne une **distribution** sur tout le vocabulaire. Il faut choisir le token suivant : c’est le **décodage**, et ce choix change beaucoup la qualité du texte.\n\n- **Greedy** : toujours le token le plus probable. Simple et déterministe, mais le texte devient vite répétitif et terne.\n- **Beam search** : garder les $k$ meilleures séquences partielles. Excellent pour la traduction, mais pour du texte ouvert il produit un texte générique et répétitif : la séquence la plus probable n’est pas la plus naturelle.\n- **Échantillonnage** : tirer le token selon la distribution. Plus varié, mais la **longue traîne** de tokens improbables finit par produire des incohérences.\n\nDeux réglages corrigent l’échantillonnage :\n- la **température** $T$ aplatit ($T > 1$) ou affûte ($T < 1$) la distribution ;\n- le **top-p** (*nucleus sampling*) ne garde que le plus petit ensemble de tokens dont la probabilité cumulée atteint $p$ (par exemple 0,9), puis renormalise. Contrairement au **top-k**, la taille de cet ensemble s’adapte : petite quand le modèle est sûr, grande quand plusieurs suites sont plausibles.\n\nHoltzman et al. (2019) montrent qu’un texte humain n’est pas une suite de choix maximaux : il contient régulièrement des mots peu probables. Le nucleus sampling s’en approche bien mieux que le beam search.\n\nEnfin, le **décodage spéculatif** accélère la génération **sans changer la distribution** : un petit modèle rapide propose plusieurs tokens, le grand modèle les vérifie tous en une seule passe parallèle, et on accepte la plus longue suite valide.",
+    "formalism_md": "**Température** : pour des logits $z$,\n$$p_T(i) = \\frac{e^{z_i / T}}{\\sum_j e^{z_j / T}}$$\n$T \\to 0$ donne le greedy, $T = 1$ la distribution du modèle, $T \\to \\infty$ l’uniforme.\n\n**Top-p** : trier les tokens par probabilité décroissante et garder le plus petit ensemble $V^{(p)}$ tel que $\\sum_{i \\in V^{(p)}} p(i) \\ge p$ ; échantillonner selon $p(i) / \\sum_{j \\in V^{(p)}} p(j)$ sur cet ensemble.\n\n**Décodage spéculatif** (Leviathan et al.) avec un modèle brouillon $q$ et le modèle cible $p$ :\n1. $q$ propose $\\gamma$ tokens $\\tilde{x}_1, \\dots, \\tilde{x}_\\gamma$ ;\n2. $p$ calcule en **une passe** ses probabilités aux $\\gamma + 1$ positions ;\n3. chaque $\\tilde{x}_i$ est accepté avec probabilité $\\min\\!\\left(1, \\dfrac{p(\\tilde{x}_i)}{q(\\tilde{x}_i)}\\right)$ ;\n4. au premier rejet, on rééchantillonne selon $\\mathrm{norm}\\big(\\max(0, p - q)\\big)$ et on s’arrête.\n\nCe schéma garantit que les tokens produits suivent **exactement** la distribution $p$. Avec un taux d’acceptation $\\alpha$, le nombre moyen de tokens par passe du grand modèle est $\\dfrac{1 - \\alpha^{\\gamma+1}}{1 - \\alpha}$.",
+    "example_md": "Logits pour quatre tokens, et effet de la température :\n\n```text\nToken        logit   T=1     T=0,5   T=2\n« chat »     3,0     0,64    0,86    0,46\n« chien »    2,0     0,24    0,12    0,28\n« lapin »    1,0     0,09    0,02    0,17\n« voiture »  0,0     0,03    0,00    0,10\n```\n\nTop-p avec $p = 0{,}9$ à $T = 1$ : « chat » (0,64) + « chien » (0,24) = 0,88 < 0,9, on ajoute « lapin » → 0,97. On échantillonne parmi ces trois tokens ; « voiture » est exclu.\n\nDécodage spéculatif avec $\\gamma = 4$ et $\\alpha = 0{,}8$ : $(1 - 0{,}8^5)/(1 - 0{,}8) \\approx 3{,}4$ tokens par passe du grand modèle, soit un gain de 2 à 3 fois une fois le coût du brouillon déduit.\n\n```python\nout = model.generate(**inputs, do_sample=True, temperature=0.7, top_p=0.9,\n                     assistant_model=petit_modele)   # décodage assisté (spéculatif)\n```",
+    "pitfalls": [
+      "Utiliser le beam search pour de la génération ouverte : le texte devient générique et répétitif.",
+      "Croire qu’une température basse rend le modèle plus juste : elle le rend plus déterministe, pas plus exact ; pour un raisonnement long, un peu d’aléa avec plusieurs essais peut mieux marcher.",
+      "Confondre top-k et top-p : top-k garde toujours $k$ tokens, top-p un nombre variable selon la confiance du modèle.",
+      "Penser que le décodage spéculatif dégrade la qualité : avec la règle d’acceptation correcte, la distribution de sortie est exactement celle du grand modèle.",
+      "Combiner sans réfléchir température très haute et top-p élevé : on réintroduit la longue traîne incohérente."
+    ],
+    "connections": [
+      { "id": "language-modeling", "why": "Le décodage transforme les probabilités du modèle en texte." },
+      { "id": "kv-cache", "why": "Le décodage spéculatif exploite le calcul inutilisé d’un décodage limité par la mémoire." },
+      { "id": "reasoning-models", "why": "Échantillonner plusieurs réponses et voter est une forme de test-time compute." },
+      { "id": "hallucination", "why": "La façon d’échantillonner influence la cohérence et la confiance des réponses." },
+      { "id": "distillation", "why": "Un bon modèle brouillon est souvent un petit modèle distillé du grand." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1904.09751",
+        "title": "The Curious Case of Neural Text Degeneration",
+        "year": 2019,
+        "why": "Montre les défauts du beam search pour le texte ouvert et propose le nucleus sampling (top-p)."
+      },
+      {
+        "arxiv_id": "2211.17192",
+        "title": "Fast Inference from Transformers via Speculative Decoding",
+        "year": 2022,
+        "why": "Décodage spéculatif : accélérer sans changer la distribution de sortie."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Effet de la température sur la distribution ?", "back_md": "$T < 1$ l’affûte (plus déterministe), $T > 1$ l’aplatit (plus varié)." },
+    { "front_md": "Principe du top-p (nucleus sampling) ?", "back_md": "Garder le plus petit ensemble de tokens dont la probabilité cumulée atteint $p$, puis échantillonner dedans." },
+    { "front_md": "Avantage du top-p sur le top-k ?", "back_md": "La taille de l’ensemble s’adapte à la confiance du modèle." },
+    { "front_md": "Pourquoi le beam search convient-il mal au texte ouvert ?", "back_md": "La séquence la plus probable est générique et répétitive ; un texte humain contient des choix moins probables." },
+    { "front_md": "Principe du décodage spéculatif ?", "back_md": "Un petit modèle propose plusieurs tokens ; le grand les vérifie en une seule passe et accepte la plus longue suite valide." },
+    { "front_md": "Règle d’acceptation du décodage spéculatif ?", "back_md": "Accepter $\\tilde{x}$ avec probabilité $\\min(1, p(\\tilde{x})/q(\\tilde{x}))$ ; sinon rééchantillonner selon $\\max(0, p - q)$ normalisé." },
+    { "front_md": "Le décodage spéculatif change-t-il la distribution ?", "back_md": "Non : la sortie suit exactement la distribution du grand modèle." },
+    { "front_md": "Que donne $T \\to 0$ ?", "back_md": "Le décodage greedy (toujours le token le plus probable)." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Le modèle est très sûr du token suivant (0,97 pour un seul token). Combien de tokens le top-p ($p = 0{,}9$) garde-t-il ?",
+      "choices": [
+        "Un seul",
+        "Toujours 50",
+        "Tout le vocabulaire",
+        "Cela dépend de la température uniquement"
+      ],
+      "answer": 0,
+      "explanation_md": "Le premier token dépasse déjà 0,9 de probabilité cumulée : l’ensemble se réduit à lui. C’est l’adaptativité du top-p."
+    },
+    {
+      "question_md": "Que fait une température de 0,5 par rapport à 1 ?",
+      "choices": [
+        "Elle aplatit la distribution",
+        "Elle supprime les tokens rares",
+        "Elle affûte la distribution : les tokens probables le deviennent encore plus",
+        "Elle n’a aucun effet sur l’échantillonnage"
+      ],
+      "answer": 2,
+      "explanation_md": "Diviser les logits par 0,5 revient à les doubler : les écarts grandissent et la masse se concentre sur les tokens les plus probables."
+    },
+    {
+      "question_md": "Pourquoi le décodage spéculatif accélère-t-il la génération ?",
+      "choices": [
+        "Il utilise un modèle plus petit à la place du grand",
+        "Le grand modèle vérifie plusieurs tokens proposés en une seule passe, ce qui coûte à peu près autant qu’un seul token en décodage limité par la mémoire",
+        "Il saute les couches les moins utiles",
+        "Il réduit la taille du vocabulaire"
+      ],
+      "answer": 1,
+      "explanation_md": "Une passe du grand modèle sur $\\gamma + 1$ positions lit les poids une seule fois ; si plusieurs propositions sont acceptées, on produit plusieurs tokens pour le prix d’une passe. La sortie reste celle du grand modèle."
+    },
+    {
+      "question_md": "Selon Holtzman et al., quelle est la principale raison de la « dégénérescence » du texte en beam search ?",
+      "choices": [
+        "Le modèle est trop petit",
+        "La température est trop haute",
+        "Le top-p est trop bas",
+        "Maximiser la probabilité produit un texte peu naturel, répétitif, très différent de la distribution du texte humain"
+      ],
+      "answer": 3,
+      "explanation_md": "Le texte humain n’est pas la suite la plus probable ; chercher le maximum mène à des boucles et à des formulations fades."
+    },
+    {
+      "question_md": "Avec un taux d’acceptation $\\alpha = 0{,}5$ et $\\gamma = 3$ propositions, combien de tokens produit-on en moyenne par passe du grand modèle ?",
+      "choices": [
+        "4",
+        "Environ 1,9",
+        "1",
+        "3"
+      ],
+      "answer": 1,
+      "explanation_md": "$(1 - 0{,}5^4)/(1 - 0{,}5) = 0{,}9375/0{,}5 \\approx 1{,}9$. Le gain dépend fortement de la qualité du modèle brouillon."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare greedy, beam search et nucleus sampling pour la génération de texte ouvert.",
+      "rubric": [
+        "Greedy : token le plus probable à chaque pas ; déterministe, répétitif",
+        "Beam search : maximise la probabilité de la séquence ; bon pour la traduction, générique pour le texte ouvert",
+        "Échantillonnage pur : varié mais incohérent à cause de la longue traîne",
+        "Nucleus : échantillonne dans le noyau de probabilité $p$, taille adaptative ; plus proche du texte humain"
+      ],
+      "model_answer_md": "Le décodage greedy prend toujours le token le plus probable : il est simple et déterministe, mais tombe vite dans des répétitions. Le beam search garde plusieurs hypothèses pour trouver une séquence plus probable dans son ensemble : il excelle quand la sortie est très contrainte, comme en traduction, mais pour du texte ouvert il produit des formulations génériques et des boucles, car la séquence la plus probable n’est pas représentative d’un texte humain, qui contient régulièrement des choix peu probables. L’échantillonnage pur restaure la diversité, mais la longue traîne de tokens improbables finit par produire des incohérences. Le nucleus sampling tronque cette traîne en ne gardant que les tokens qui forment une masse de probabilité $p$, avec un ensemble qui s’adapte à la confiance du modèle : il donne un texte varié et cohérent, plus proche du texte humain."
+    },
+    {
+      "question_md": "Explique comment le décodage spéculatif peut accélérer la génération sans modifier la distribution du grand modèle.",
+      "rubric": [
+        "Le décodage est limité par la mémoire : vérifier plusieurs tokens en une passe coûte presque autant qu’en générer un",
+        "Le petit modèle propose $\\gamma$ tokens ; le grand calcule ses probabilités en parallèle",
+        "Acceptation avec probabilité $\\min(1, p/q)$, rééchantillonnage selon $\\max(0, p - q)$ au premier rejet",
+        "Cette règle garantit que la sortie suit exactement $p$ ; gain selon le taux d’acceptation"
+      ],
+      "model_answer_md": "Générer un token avec un grand modèle est limité par la lecture de ses poids, pas par le calcul : traiter plusieurs positions en une passe coûte presque le même temps qu’une seule. Le décodage spéculatif en profite. Un petit modèle rapide propose une suite de quelques tokens ; le grand modèle calcule en une passe ses propres probabilités à chacune de ces positions. On accepte chaque token proposé avec la probabilité $\\min(1, p/q)$, et, au premier rejet, on tire un remplaçant dans la distribution $\\max(0, p - q)$ renormalisée, puis on recommence. On peut montrer que cette procédure produit exactement des échantillons de la distribution du grand modèle : la qualité est inchangée. Le gain dépend du taux d’acceptation, c’est-à-dire de la ressemblance entre petit et grand modèle, et atteint couramment 2 à 3 fois."
+    }
+  ]
+}

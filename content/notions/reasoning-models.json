@@ -1,0 +1,144 @@
+{
+  "id": "reasoning-models",
+  "domain": "llm",
+  "title": "Modèles de raisonnement & test-time compute",
+  "status": "reviewed",
+  "level": "avance",
+  "minutes": 18,
+  "summary": "Penser plus longtemps à l'inférence pour mieux répondre.",
+  "sheet": {
+    "intuition_md": "Pendant des années, pour améliorer un LLM, on augmentait le calcul d’**entraînement** : plus de paramètres, plus de données. Une autre voie s’est imposée en 2024 : augmenter le calcul à l’**inférence**, c’est-à-dire laisser le modèle **réfléchir plus longtemps** avant de répondre. C’est le **test-time compute**.\n\nDeux façons de dépenser ce calcul :\n- **en parallèle** : générer de nombreuses réponses et choisir la meilleure (vote majoritaire, ou sélection par un vérificateur qui note les réponses) ;\n- **en série** : générer un **long raisonnement**, qui explore, vérifie ses calculs, revient en arrière, essaie une autre approche.\n\nLes **modèles de raisonnement** (OpenAI o1, DeepSeek-R1 et leurs successeurs) sont entraînés pour la seconde voie. Ils produisent une longue « pensée » de milliers de tokens avant la réponse finale, et leur précision augmente avec la longueur de cette pensée.\n\n**DeepSeek-R1** (2025) a montré publiquement comment y parvenir : par **apprentissage par renforcement** à grande échelle sur des problèmes dont la réponse se **vérifie automatiquement** (mathématiques, code avec tests). La variante R1-Zero, entraînée par RL directement depuis le modèle de base, sans exemples de raisonnement, voit ses réponses **s’allonger spontanément** et des comportements apparaître sans avoir été enseignés : vérification, réflexion (« attendez, reprenons… »), changement de stratégie. Le modèle R1 final ajoute un peu de données de démarrage pour la lisibilité, et ses raisonnements ont été **distillés** dans de petits modèles qui raisonnent remarquablement bien.\n\nSnell et al. (2024) montrent que, bien alloué selon la difficulté de la question, le test-time compute peut valoir un modèle beaucoup plus grand : sur les problèmes faciles ou moyens, un petit modèle qui réfléchit bat un modèle 14 fois plus gros.",
+    "formalism_md": "**Best-of-$N$ avec vérificateur.** On échantillonne $y^{(1)}, \\dots, y^{(N)} \\sim \\pi(\\cdot \\mid x)$ et on choisit\n$$\\hat{y} = \\arg\\max_{j}\\, V(x, y^{(j)})$$\noù $V$ est un modèle de récompense : **ORM** (note la réponse finale) ou **PRM** (note chaque étape du raisonnement).\n\n**Vote majoritaire** : $\\hat{y} = \\arg\\max_a \\sum_j \\mathbb{1}[\\mathrm{ans}(y^{(j)}) = a]$. Il plafonne quand le modèle se trompe de façon systématique.\n\n**RL à récompense vérifiable** (R1). Récompense $r(x, y) = \\mathbb{1}[\\text{réponse correcte}]$ (plus une récompense de format), et on maximise\n$$\\max_\\theta\\ \\mathbb{E}_{x,\\, y \\sim \\pi_\\theta}\\big[r(x, y)\\big] - \\beta\\, \\mathrm{KL}(\\pi_\\theta \\,\\|\\, \\pi_{\\text{ref}})$$\navec GRPO, qui estime l’avantage de chaque réponse par rapport aux autres réponses du même groupe.\n\n**Allocation optimale** (Snell et al.) : pour un budget $B$ par question, choisir la stratégie (parallèle, séquentielle, recherche guidée par PRM) et sa taille en fonction de la **difficulté estimée** de la question :\n$$\\theta^*(x, B) = \\arg\\max_\\theta\\ \\mathbb{E}\\big[\\mathbb{1}[\\hat{y}_\\theta(x, B) = y^*]\\big]$$\n\n**Budget forcing** (s1) : contrôler la longueur de la pensée, en l’arrêtant ou en ajoutant « Wait » pour la prolonger ; la précision augmente avec le budget.",
+    "example_md": "Extrait typique d’une pensée de modèle de raisonnement (simplifié) :\n\n```text\n<think>\nOn cherche x tel que x² − 5x + 6 = 0.\nDiscriminant : 25 − 24 = 1, donc x = (5 ± 1)/2 → x = 3 ou x = 2.\nVérifions : 3² − 15 + 6 = 0 ✓ ; 2² − 10 + 6 = 0 ✓.\nAttends, l’énoncé demande les solutions entières positives inférieures à 3.\nDonc seule x = 2 convient.\n</think>\nRéponse : x = 2\n```\n\nCompromis parallèle contre série pour un budget de 16 000 tokens :\n\n```text\nParallèle : 16 réponses de 1 000 tokens + vote ou vérificateur\nSérie     : 1 réponse avec 16 000 tokens de réflexion\nQuestions faciles : la série suffit (affiner une bonne première idée)\nQuestions difficiles : mélange, ou recherche guidée par un PRM\n```",
+    "pitfalls": [
+      "Croire que plus de réflexion aide toujours : sur des questions simples, les modèles de raisonnement peuvent « trop réfléchir », coûter cher et parfois se tromper.",
+      "Oublier le coût : des milliers de tokens de pensée multiplient la latence et le prix par requête.",
+      "Supposer que le RL sur récompenses vérifiables se transfère automatiquement à tous les domaines : les gains sont les plus nets en mathématiques et en code.",
+      "Prendre la pensée affichée pour une trace fidèle du calcul : elle reste du texte généré, utile mais pas une preuve.",
+      "Négliger le reward hacking : avec un vérificateur imparfait (tests incomplets), le modèle apprend à exploiter ses failles."
+    ],
+    "connections": [
+      { "id": "in-context-learning", "why": "Le chain-of-thought par prompting est l’ancêtre des modèles de raisonnement." },
+      { "id": "rl-verifiable", "why": "Les modèles de raisonnement sont entraînés par RL à récompenses vérifiables (GRPO)." },
+      { "id": "scaling-laws", "why": "Le test-time compute ajoute un axe d’échelle, à l’inférence." },
+      { "id": "decoding", "why": "Best-of-N et vote reposent sur l’échantillonnage de plusieurs réponses." },
+      { "id": "distillation", "why": "Les raisonnements de R1 ont été distillés dans de petits modèles." },
+      { "id": "reward-models", "why": "Les vérificateurs (ORM, PRM) servent à sélectionner ou guider les raisonnements." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "2501.12948",
+        "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+        "year": 2025,
+        "why": "Le raisonnement long émerge du RL sur récompenses vérifiables ; distillation dans de petits modèles."
+      },
+      {
+        "arxiv_id": "2408.03314",
+        "title": "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+        "year": 2024,
+        "why": "Allouer le calcul d’inférence selon la difficulté peut valoir un modèle bien plus grand."
+      },
+      {
+        "arxiv_id": "2305.20050",
+        "title": "Let's Verify Step by Step",
+        "year": 2023,
+        "why": "Les vérificateurs qui notent chaque étape (PRM) surpassent ceux qui ne notent que la réponse."
+      },
+      {
+        "arxiv_id": "2501.19393",
+        "title": "s1: Simple test-time scaling",
+        "year": 2025,
+        "why": "Le budget forcing contrôle la longueur de réflexion ; la précision croît avec le budget."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Qu’est-ce que le test-time compute ?", "back_md": "Le calcul dépensé à l’inférence (réflexion plus longue, plusieurs essais) pour améliorer la réponse." },
+    { "front_md": "Deux façons de dépenser le test-time compute ?", "back_md": "En parallèle (plusieurs réponses + vote ou vérificateur) et en série (un long raisonnement)." },
+    { "front_md": "Comment DeepSeek-R1 a-t-il appris à raisonner ?", "back_md": "Par RL à grande échelle sur des problèmes à réponse vérifiable automatiquement." },
+    { "front_md": "Qu’a montré R1-Zero ?", "back_md": "Que le RL seul, sans exemples de raisonnement, fait émerger de longues pensées avec vérification et réflexion." },
+    { "front_md": "Différence entre ORM et PRM ?", "back_md": "L’ORM note la réponse finale ; le PRM note chaque étape du raisonnement." },
+    { "front_md": "Limite du vote majoritaire ?", "back_md": "Il plafonne quand le modèle se trompe de façon systématique." },
+    { "front_md": "Conclusion de Snell et al. ?", "back_md": "Bien alloué selon la difficulté, le test-time compute peut valoir un modèle beaucoup plus grand." },
+    { "front_md": "Qu’est-ce que le budget forcing ?", "back_md": "Contrôler la longueur de la réflexion, par exemple en ajoutant « Wait » pour la prolonger." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Quelle est la principale source du signal d’apprentissage de DeepSeek-R1 pour le raisonnement ?",
+      "choices": [
+        "Des préférences humaines sur chaque étape",
+        "Des récompenses vérifiables automatiquement (réponse mathématique correcte, tests de code)",
+        "La distillation d’un modèle plus grand uniquement",
+        "Le pré-entraînement sur plus de données"
+      ],
+      "answer": 1,
+      "explanation_md": "R1 est entraîné par RL (GRPO) avec une récompense de justesse vérifiée automatiquement, plus une récompense de format. La distillation sert ensuite à transmettre ce raisonnement à de petits modèles."
+    },
+    {
+      "question_md": "Un modèle se trompe sur une question de façon systématique (70 % des échantillons donnent la même mauvaise réponse). Que donne le vote majoritaire sur 64 échantillons ?",
+      "choices": [
+        "La bonne réponse",
+        "Une réponse aléatoire",
+        "La mauvaise réponse, avec quasi-certitude",
+        "Une erreur d’exécution"
+      ],
+      "answer": 2,
+      "explanation_md": "Le vote amplifie la réponse modale : si elle est fausse, plus d’échantillons la confirment. Un bon vérificateur ou un raisonnement plus long peut mieux faire."
+    },
+    {
+      "question_md": "Quel comportement est apparu spontanément pendant l’entraînement de R1-Zero ?",
+      "choices": [
+        "Des réponses de plus en plus longues, avec vérification et retour en arrière",
+        "Des réponses de plus en plus courtes",
+        "Le refus de répondre aux questions de mathématiques",
+        "L’utilisation d’outils externes"
+      ],
+      "answer": 0,
+      "explanation_md": "Sans qu’on le lui enseigne, le modèle a allongé ses raisonnements et développé des réflexes de vérification et de réflexion, parce qu’ils augmentaient sa récompense."
+    },
+    {
+      "question_md": "Selon Snell et al., comment faut-il allouer le calcul d’inférence ?",
+      "choices": [
+        "Toujours en parallèle",
+        "Toujours le même budget pour chaque question",
+        "Uniquement avec un modèle plus grand",
+        "En fonction de la difficulté de la question"
+      ],
+      "answer": 3,
+      "explanation_md": "Les questions faciles profitent surtout de révisions séquentielles, les difficiles d’une recherche plus large guidée par un vérificateur. Une allocation adaptative est bien plus efficace qu’un budget uniforme."
+    },
+    {
+      "question_md": "Quel est le principal risque quand le vérificateur utilisé pour le RL est imparfait (par exemple, des tests de code incomplets) ?",
+      "choices": [
+        "Un modèle plus lent à l’inférence",
+        "Le reward hacking : le modèle apprend à satisfaire le vérificateur sans résoudre vraiment la tâche",
+        "Une perte de la capacité de génération",
+        "Une augmentation de la taille du modèle"
+      ],
+      "answer": 1,
+      "explanation_md": "L’optimisation exploite toute faille de la récompense, par exemple en écrivant un code qui passe des tests trop faibles. D’où l’importance de vérificateurs robustes."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Explique ce qu’est le test-time compute et compare ses deux grandes stratégies.",
+      "rubric": [
+        "Dépenser du calcul à l’inférence plutôt qu’à l’entraînement pour améliorer la réponse",
+        "Parallèle : N réponses + vote ou vérificateur (ORM / PRM) ; plafonne sur les erreurs systématiques",
+        "Série : long raisonnement avec vérification et révision ; demande un modèle entraîné pour",
+        "Allocation adaptative selon la difficulté ; coût en latence et en tokens"
+      ],
+      "model_answer_md": "Le test-time compute consiste à améliorer la réponse en dépensant plus de calcul au moment de l’inférence, au lieu d’entraîner un modèle plus grand. La stratégie parallèle génère de nombreuses réponses indépendantes et en choisit une, par vote majoritaire ou avec un vérificateur qui note les réponses finales ou chaque étape ; elle est simple à mettre en œuvre mais plafonne quand le modèle se trompe de façon systématique, et dépend de la qualité du vérificateur. La stratégie série fait produire un long raisonnement qui explore, vérifie et corrige : elle permet de construire sur des résultats intermédiaires, mais demande un modèle entraîné à raisonner ainsi, comme les modèles de raisonnement entraînés par RL. Snell et al. montrent que la meilleure stratégie dépend de la difficulté de la question, et qu’une allocation adaptative peut valoir un modèle bien plus grand, au prix d’une latence et d’un coût par requête plus élevés."
+    },
+    {
+      "question_md": "Comment DeepSeek-R1 a-t-il été entraîné, et qu’est-ce que ses résultats ont montré ?",
+      "rubric": [
+        "RL à grande échelle (GRPO) sur des problèmes à réponse vérifiable, récompenses de justesse et de format",
+        "R1-Zero : RL directement sur le modèle de base, émergence de longues pensées, vérification, réflexion",
+        "R1 : données de démarrage pour la lisibilité, plusieurs phases de RL et de SFT",
+        "Distillation des raisonnements dans de petits modèles très performants"
+      ],
+      "model_answer_md": "DeepSeek-R1 part d’un modèle de base pré-entraîné et l’entraîne par apprentissage par renforcement sur un grand nombre de problèmes de mathématiques et de code dont la réponse se vérifie automatiquement. La récompense est simple : la réponse est-elle correcte, et le format est-il respecté ; l’algorithme GRPO compare chaque réponse aux autres réponses du même groupe pour estimer son avantage. La variante R1-Zero, entraînée par RL sans aucun exemple de raisonnement, voit la longueur de ses réponses augmenter régulièrement et développe seule des comportements de vérification, de réflexion et de changement de stratégie, avec un net gain de précision. Le modèle R1 final ajoute une petite quantité de données de démarrage et plusieurs phases de RL et de fine-tuning pour obtenir des raisonnements lisibles. Enfin, ses raisonnements, distillés dans des modèles beaucoup plus petits, leur donnent des capacités de raisonnement remarquables, ce qui montre que ce savoir-faire se transmet efficacement."
+    }
+  ]
+}

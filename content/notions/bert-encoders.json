@@ -1,0 +1,137 @@
+{
+  "id": "bert-encoders",
+  "domain": "llm",
+  "title": "Encodeurs & masked language modeling",
+  "status": "reviewed",
+  "level": "intermediaire",
+  "minutes": 13,
+  "summary": "BERT, RoBERTa et l'apprentissage de représentations bidirectionnelles.",
+  "sheet": {
+    "intuition_md": "Un modèle autorégressif ne voit que le passé. Pour **comprendre** un mot, pourtant, le contexte des deux côtés compte : dans « la *banque* du fleuve était boueuse », c’est « fleuve », placé après, qui lève l’ambiguïté.\n\n**BERT** (2018) utilise un Transformer **encodeur**, où chaque token voit tous les autres. Mais on ne peut pas lui demander de prédire le mot suivant : il le verrait déjà. L’astuce est le **masked language modeling** (MLM) : on masque aléatoirement 15 % des tokens et on demande au modèle de les retrouver à partir du contexte complet, comme un texte à trous.\n\nBERT ajoutait une seconde tâche, la **prédiction de la phrase suivante** (NSP). **RoBERTa** (2019) montre qu’elle est inutile et que BERT était surtout **sous-entraîné** : en retirant NSP, en entraînant plus longtemps sur 10 fois plus de données avec de plus grands batchs, et en tirant un nouveau masque à chaque passage (*masquage dynamique*), on gagne nettement.\n\nLe paradigme associé est le **pré-entraînement puis fine-tuning** : on ajoute une petite tête au-dessus de l’encodeur (classification, extraction d’entités, question-réponse) et on entraîne le tout sur la tâche cible. Les modèles génératifs ont depuis pris la vedette, mais les encodeurs restent les outils de choix pour la **classification** à faible coût et surtout pour les **embeddings** de la recherche d’information et du RAG.",
+    "formalism_md": "Soit $M$ l’ensemble des positions masquées (15 % des tokens) et $\\tilde{x}$ la séquence corrompue. L’objectif MLM est :\n$$\\mathcal{L}_{\\mathrm{MLM}} = -\\sum_{i \\in M} \\log p_\\theta(x_i \\mid \\tilde{x})$$\noù $p_\\theta(\\cdot \\mid \\tilde{x}) = \\mathrm{softmax}(W\\, h_i)$, avec $h_i$ la sortie de l’encodeur bidirectionnel en position $i$.\n\n**Règle 80/10/10** de BERT pour une position sélectionnée :\n- 80 % : remplacée par `[MASK]` ;\n- 10 % : remplacée par un token aléatoire ;\n- 10 % : laissée inchangée.\n\nCela réduit l’écart entre pré-entraînement et fine-tuning, où `[MASK]` n’apparaît jamais.\n\n**Entrée** : `[CLS] phrase A [SEP] phrase B [SEP]`, avec des embeddings de segment. La sortie en `[CLS]` sert de représentation globale pour la classification.\n\n**Efficacité** : seules 15 % des positions produisent un signal d’apprentissage, contre 100 % en modélisation autorégressive. ELECTRA y remédie en entraînant le modèle à détecter, pour **chaque** token, s’il a été remplacé.",
+    "example_md": "Exemple de masquage :\n\n```text\nOriginal  : le chat noir dort sur le canapé\nMasqué    : le chat [MASK] dort sur le [MASK]\nCibles    : position 3 → « noir », position 7 → « canapé »\n```\n\nLe modèle utilise « chat » (avant) et « dort » (après) pour retrouver « noir ».\n\nUtiliser un encodeur pour remplir un trou, puis pour classer :\n\n```python\nfrom transformers import pipeline\nfill = pipeline(\"fill-mask\", model=\"camembert-base\")\nfill(\"Le chat <mask> sur le canapé.\")[:2]   # « dort », « est »…\n\nclf = pipeline(\"text-classification\", model=\"nlptown/bert-base-multilingual-uncased-sentiment\")\nclf(\"Ce film est excellent !\")\n```",
+    "pitfalls": [
+      "Utiliser BERT pour générer du texte : son objectif ne fournit pas de modèle autorégressif ; il n’est pas fait pour ça.",
+      "Prendre l’embedding `[CLS]` d’un BERT non fine-tuné comme représentation de phrase : il est médiocre pour la similarité ; il faut un modèle entraîné pour (Sentence-BERT, encodeurs d’embeddings).",
+      "Croire que la tâche NSP est essentielle : RoBERTa montre qu’on peut la supprimer sans perte.",
+      "Oublier la limite de longueur (512 tokens pour BERT) : les documents longs doivent être découpés.",
+      "Considérer les encodeurs comme dépassés : pour la classification à grande échelle et la recherche dense, ils restent plus rapides et souvent meilleurs à coût égal."
+    ],
+    "connections": [
+      { "id": "transformer-architecture", "why": "BERT est un Transformer encodeur, à attention bidirectionnelle." },
+      { "id": "language-modeling", "why": "Alternative autorégressive : prédire le token suivant plutôt que des tokens masqués." },
+      { "id": "embeddings-retrieval", "why": "Les encodeurs de recherche dense dérivent de BERT." },
+      { "id": "masked-modeling", "why": "MAE et BEiT transposent le masquage de BERT aux images." },
+      { "id": "reranking", "why": "Les cross-encoders de reranking sont des BERT fine-tunés." }
+    ],
+    "papers": [
+      {
+        "arxiv_id": "1810.04805",
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+        "year": 2018,
+        "why": "Encodeur bidirectionnel pré-entraîné par masquage, puis fine-tuné sur chaque tâche."
+      },
+      {
+        "arxiv_id": "1907.11692",
+        "title": "RoBERTa: A Robustly Optimized BERT Pretraining Approach",
+        "year": 2019,
+        "why": "Montre que BERT était sous-entraîné : plus de données, plus longtemps, sans NSP."
+      },
+      {
+        "arxiv_id": "2003.10555",
+        "title": "ELECTRA: Pre-training Text Encoders as Discriminators Rather Than Generators",
+        "year": 2020,
+        "why": "Détection de tokens remplacés : un signal d’apprentissage sur toutes les positions."
+      }
+    ]
+  },
+  "flashcards": [
+    { "front_md": "Principe du masked language modeling ?", "back_md": "Masquer environ 15 % des tokens et les prédire à partir du contexte des deux côtés." },
+    { "front_md": "Pourquoi BERT ne peut-il pas être entraîné à prédire le token suivant ?", "back_md": "Son attention est bidirectionnelle : il verrait déjà le token à prédire." },
+    { "front_md": "Règle 80/10/10 de BERT ?", "back_md": "Parmi les tokens sélectionnés : 80 % remplacés par `[MASK]`, 10 % par un token aléatoire, 10 % inchangés." },
+    { "front_md": "Qu’a montré RoBERTa ?", "back_md": "Que BERT était sous-entraîné, et que la tâche NSP était inutile." },
+    { "front_md": "Qu’est-ce que le masquage dynamique ?", "back_md": "Tirer un nouveau masque à chaque passage sur une séquence, au lieu d’un masque fixé une fois." },
+    { "front_md": "À quoi sert le token `[CLS]` ?", "back_md": "Sa sortie sert de représentation globale de la séquence pour la classification." },
+    { "front_md": "Faiblesse d’efficacité du MLM ?", "back_md": "Seules ~15 % des positions donnent un signal d’apprentissage ; ELECTRA utilise toutes les positions." },
+    { "front_md": "Usages actuels principaux des encodeurs ?", "back_md": "Classification à faible coût, embeddings pour la recherche et le RAG, reranking." }
+  ],
+  "quiz": [
+    {
+      "question_md": "Pourquoi BERT remplace-t-il 10 % des tokens sélectionnés par un token aléatoire et en laisse 10 % inchangés ?",
+      "choices": [
+        "Pour réduire l’écart avec le fine-tuning, où `[MASK]` n’apparaît jamais",
+        "Pour accélérer l’entraînement",
+        "Pour augmenter la taille du vocabulaire",
+        "Pour simuler des fautes de frappe"
+      ],
+      "answer": 0,
+      "explanation_md": "Si le modèle ne voyait de cibles que derrière `[MASK]`, il pourrait négliger les représentations des autres tokens ; il doit produire une bonne représentation de chaque position, masquée ou non."
+    },
+    {
+      "question_md": "Quelle conclusion principale tire RoBERTa ?",
+      "choices": [
+        "Il faut ajouter une tâche de prédiction de phrase suivante",
+        "L’attention bidirectionnelle est inutile",
+        "BERT était sous-entraîné : plus de données et d’entraînement, sans NSP, donnent de meilleurs résultats",
+        "Le masquage doit couvrir 50 % des tokens"
+      ],
+      "answer": 2,
+      "explanation_md": "Mêmes architecture et objectif MLM, mais recette d’entraînement améliorée : plus de données, plus de pas, grands batchs, masquage dynamique, NSP supprimée."
+    },
+    {
+      "question_md": "Tu dois classer 100 millions de tickets de support par catégorie, avec un budget serré. Quel choix est le plus raisonnable ?",
+      "choices": [
+        "Un LLM de 70 milliards de paramètres en prompting",
+        "Un encodeur de type BERT fine-tuné",
+        "Un modèle de diffusion",
+        "Un modèle de langage n-gramme"
+      ],
+      "answer": 1,
+      "explanation_md": "Un encodeur de quelques centaines de millions de paramètres, fine-tuné, est rapide, bon marché et très performant en classification. Un grand LLM coûterait des ordres de grandeur de plus."
+    },
+    {
+      "question_md": "Quelle proportion des positions fournit un signal d’apprentissage dans le MLM de BERT ?",
+      "choices": [
+        "100 %",
+        "50 %",
+        "1 %",
+        "Environ 15 %"
+      ],
+      "answer": 3,
+      "explanation_md": "Seules les positions sélectionnées pour le masquage sont prédites. C’est ce qui motive ELECTRA, qui donne une cible à chaque token."
+    },
+    {
+      "question_md": "Pourquoi l’embedding `[CLS]` d’un BERT pré-entraîné (non fine-tuné) est-il un mauvais choix pour mesurer la similarité entre phrases ?",
+      "choices": [
+        "Parce qu’il est toujours nul",
+        "Parce que le pré-entraînement ne l’a pas optimisé pour que la distance reflète la proximité de sens",
+        "Parce qu’il est trop grand",
+        "Parce que BERT ne traite qu’une phrase à la fois"
+      ],
+      "answer": 1,
+      "explanation_md": "MLM n’entraîne pas un espace où la distance cosinus a un sens. Les encodeurs d’embeddings sont fine-tunés par apprentissage contrastif à cet effet."
+    }
+  ],
+  "open_questions": [
+    {
+      "question_md": "Compare l’objectif MLM des encodeurs et l’objectif autorégressif des décodeurs : avantages, limites et usages.",
+      "rubric": [
+        "MLM : contexte bidirectionnel, meilleures représentations pour la compréhension",
+        "MLM : ne permet pas de générer naturellement ; signal sur ~15 % des positions",
+        "Autorégressif : contexte gauche seulement, mais génération naturelle et signal sur toutes les positions",
+        "Usages : encodeurs pour classification, embeddings, reranking ; décodeurs pour la génération et les assistants"
+      ],
+      "model_answer_md": "Le MLM masque une partie des tokens et les fait prédire à partir du contexte complet : le modèle construit des représentations qui tiennent compte des deux côtés, ce qui est idéal pour comprendre un texte, le classer ou l’encoder. En revanche, il ne fournit pas de façon naturelle de générer du texte, et seules les positions masquées, environ 15 %, produisent un signal d’apprentissage. L’objectif autorégressif ne voit que le contexte gauche, mais chaque position fournit une prédiction et le modèle sait générer directement. Avec l’échelle, les décodeurs sont devenus très bons aussi en compréhension, et ils dominent pour les assistants. Les encodeurs restent préférés quand il faut traiter de grands volumes à faible coût : classification, embeddings pour la recherche dense et reranking."
+    },
+    {
+      "question_md": "Explique le paradigme « pré-entraînement puis fine-tuning » introduit par BERT.",
+      "rubric": [
+        "Pré-entraînement auto-supervisé sur un grand corpus non annoté",
+        "Fine-tuning : ajout d’une petite tête spécifique et entraînement de l’ensemble sur la tâche annotée",
+        "Peu de données annotées nécessaires, gains importants sur de nombreuses tâches",
+        "Mise en contraste avec le prompting / apprentissage en contexte des grands décodeurs"
+      ],
+      "model_answer_md": "On commence par un pré-entraînement coûteux mais générique : l’encodeur apprend par masquage sur un très grand corpus non annoté, ce qui lui donne des représentations riches de la langue. Pour chaque tâche, on ajoute ensuite une petite tête, par exemple une couche linéaire sur la sortie `[CLS]` pour la classification ou sur chaque token pour l’extraction d’entités, et on entraîne l’ensemble sur quelques milliers d’exemples annotés. Ce schéma a fait progresser d’un coup de nombreuses tâches, avec bien moins de données annotées qu’avant. Les grands décodeurs ont ajouté une alternative : réaliser la tâche par simple consigne ou quelques exemples dans le prompt, sans modifier les poids. Le fine-tuning reste souvent plus précis et moins cher pour une tâche fixe à grand volume."
+    }
+  ]
+}
