@@ -1,0 +1,282 @@
+id: robot-rl-simulation
+track: robotique
+title: Apprendre en simulation, puis transférer au vrai robot
+summary: Construire une pièce simulée avec Gymnasium, y entraîner une politique PPO en quelques minutes, la comparer à une règle écrite à la main, puis la faire rouler sur le vrai robot.
+level: intermediaire
+minutes: 90
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, une politique (un petit réseau de neurones) a appris **toute seule**, dans une pièce simulée, à
+  rouler sans rien percuter, en des centaines de milliers d'essais qu'aucune batterie ne supporterait. Puis tu
+  la fais tourner **sur le vrai robot** : c'est le *sim-to-real*, la méthode de la plupart des robots qui
+  apprennent aujourd'hui.
+needs:
+  - robot.py et tes valeurs d'étalonnage (guide 2)
+  - Python 3.10 ou plus récent ; environ 1 Go pour PyTorch
+  - Les fiches MDP et PPO du mode Apprendre, si tu veux comprendre ce qui se passe sous le capot
+steps:
+  - title: Comprendre le cadre du RL
+    body_md: |
+      En apprentissage par renforcement, un **agent** observe un **état**, choisit une **action**, reçoit une
+      **récompense**, et recommence. Il cherche la **politique** (la règle état → action) qui maximise la somme
+      des récompenses futures. Pour notre robot :
+
+      | Élément | Choix |
+      |---|---|
+      | Observation | 3 distances : à 45° à gauche, devant, à 45° à droite (la tête qui pivote) |
+      | Actions | avancer de 10 cm, tourner de 30° à gauche, tourner de 30° à droite |
+      | Récompense | +1 par pas en avant, −0,1 par virage, −20 en cas de choc (fin de l'épisode) |
+      | Épisode | 200 actions au maximum, dans une pièce de 3 m avec 3 à 5 obstacles placés au hasard |
+
+      Personne ne dit au robot **comment** éviter un obstacle : seulement que les chocs coûtent cher et
+      qu'avancer rapporte.
+    check: Tu sais nommer l'observation, les actions et la récompense de ce problème.
+  - title: Installer les outils
+    body_md: |
+      Dans un dossier `C:\robot-rl` :
+
+      ```powershell
+      pip install gymnasium stable-baselines3
+      ```
+
+      **Gymnasium** définit le format standard d'un environnement de RL ; **Stable-Baselines3** fournit des
+      algorithmes éprouvés, dont PPO. L'installation tire PyTorch (environ 1 Go).
+    check: python -c "import gymnasium, stable_baselines3" ne renvoie pas d'erreur.
+  - title: Construire la pièce simulée
+    body_md: |
+      Enregistre `robot_env.py`. La simulation calcule les distances par **lancer de rayon** et ajoute du
+      **bruit** : capteur imprécis de ±3 cm, moteurs qui font entre 80 et 120 % du mouvement demandé. Ce bruit
+      est essentiel : une politique entraînée dans un monde parfait échoue dans le vrai (on appelle ça la
+      *randomisation de domaine*).
+
+      ```python
+      """robot_env.py — une pièce simulée où le robot apprend à rouler sans rien percuter."""
+      import math
+
+      import gymnasium as gym
+      import numpy as np
+
+      PIECE = 300.0          # pièce carrée de 3 m de côté (unités : cm)
+      PORTEE = 150.0         # l'ultrason plafonne vers 150 cm
+      RAYON_ROBOT = 12.0
+      ANGLES_TETE = (math.radians(45), 0.0, math.radians(-45))  # gauche, face, droite
+
+
+      class PieceAvecObstacles(gym.Env):
+          """Observation : 3 distances (gauche, face, droite) entre 0 et 1.
+          Actions : 0 = avancer 10 cm, 1 = tourner à gauche 30°, 2 = tourner à droite 30°."""
+
+          def __init__(self, bruit=True):
+              self.observation_space = gym.spaces.Box(0.0, 1.0, shape=(3,), dtype=np.float32)
+              self.action_space = gym.spaces.Discrete(3)
+              self.bruit = bruit
+
+          def reset(self, seed=None, options=None):
+              super().reset(seed=seed)
+              r = self.np_random
+              # 3 à 5 obstacles ronds (pieds de chaise, cartons…) placés au hasard
+              self.obstacles = [(r.uniform(40, 260), r.uniform(40, 260), r.uniform(8, 25)) for _ in range(r.integers(3, 6))]
+              while True:  # départ sans collision
+                  self.x, self.y = r.uniform(30, 270, size=2)
+                  if self._libre(self.x, self.y):
+                      break
+              self.cap = r.uniform(-math.pi, math.pi)
+              self.pas = 0
+              return self._observer(), {}
+
+          def _libre(self, x, y):
+              if not (RAYON_ROBOT < x < PIECE - RAYON_ROBOT and RAYON_ROBOT < y < PIECE - RAYON_ROBOT):
+                  return False
+              return all(math.hypot(x - ox, y - oy) > r + RAYON_ROBOT for ox, oy, r in self.obstacles)
+
+          def _rayon(self, angle):
+              """Distance jusqu'au premier mur ou obstacle dans la direction donnée (lancer de rayon)."""
+              dx, dy = math.cos(angle), math.sin(angle)
+              d = PORTEE
+              for t in ((PIECE - self.x) / dx if dx > 0 else -self.x / dx if dx < 0 else math.inf,
+                        (PIECE - self.y) / dy if dy > 0 else -self.y / dy if dy < 0 else math.inf):
+                  d = min(d, t)
+              for ox, oy, r in self.obstacles:
+                  fx, fy = self.x - ox, self.y - oy
+                  b = fx * dx + fy * dy
+                  c = fx * fx + fy * fy - r * r
+                  disc = b * b - c
+                  if disc >= 0:
+                      t = -b - math.sqrt(disc)
+                      if t > 0:
+                          d = min(d, t)
+              return d
+
+          def _observer(self):
+              mesures = []
+              for a in ANGLES_TETE:
+                  d = self._rayon(self.cap + a)
+                  if self.bruit:
+                      d += self.np_random.normal(0, 3)  # un vrai capteur est bruité
+                  mesures.append(np.clip(d / PORTEE, 0, 1))
+              return np.array(mesures, dtype=np.float32)
+
+          def step(self, action):
+              r = self.np_random
+              k = r.uniform(0.8, 1.2) if self.bruit else 1.0  # moteurs imparfaits
+              if action == 0:
+                  nx = self.x + 10 * k * math.cos(self.cap)
+                  ny = self.y + 10 * k * math.sin(self.cap)
+                  if not self._libre(nx, ny):
+                      return self._observer(), -20.0, True, False, {"collision": True}
+                  self.x, self.y = nx, ny
+                  recompense = 1.0
+              else:
+                  self.cap += (1 if action == 1 else -1) * math.radians(30) * k
+                  recompense = -0.1  # tourner n'est pas interdit, juste moins rentable
+              self.pas += 1
+              return self._observer(), recompense, False, self.pas >= 200, {}
+      ```
+    check: Le fichier est enregistré ; tu repères où sont définies la récompense et le bruit.
+  - title: Entraîner la politique avec PPO
+    body_md: |
+      ```python
+      """entrainer.py — PPO apprend à rouler sans collision dans la pièce simulée."""
+      from stable_baselines3 import PPO
+      from stable_baselines3.common.env_util import make_vec_env
+      from stable_baselines3.common.evaluation import evaluate_policy
+      from stable_baselines3.common.monitor import Monitor
+
+      from robot_env import PieceAvecObstacles
+
+
+      def evaluer(modele, nom):
+          moyenne, ecart = evaluate_policy(modele, Monitor(PieceAvecObstacles()), n_eval_episodes=50)
+          print(f"{nom} : score moyen {moyenne:.0f} (écart-type {ecart:.0f}, maximum 200)")
+
+
+      modele = PPO("MlpPolicy", make_vec_env(PieceAvecObstacles, n_envs=8), ent_coef=0.01, seed=0)
+      evaluer(modele, "Avant entraînement")
+      modele.learn(total_timesteps=500_000)
+      modele.save("politique_robot")
+      evaluer(modele, "Après entraînement")
+      ```
+
+      ```powershell
+      python entrainer.py
+      ```
+
+      Huit pièces simulées tournent en parallèle ; l'entraînement fait 500 000 actions et prend environ 7 minutes sur
+      un portable récent (processeur seul). Résultat obtenu en préparant ce guide :
+
+      ```text
+      Avant entraînement : score moyen -20 (écart-type 0, maximum 200)
+      Après entraînement : score moyen 128 (écart-type 38, maximum 200)
+      ```
+
+      Avant entraînement, le réseau fonce tout droit dans le premier mur (−20 à chaque fois). Après, il roule
+      la plupart des épisodes jusqu'au bout des 200 actions, en contournant les obstacles.
+    check: Le score après entraînement est nettement supérieur au score avant, et politique_robot.zip existe.
+  - title: Comparer à une règle écrite à la main
+    body_md: |
+      Une bonne habitude de chercheur : toujours comparer à une **référence simple**. Voici la règle « avance
+      si c'est dégagé, sinon tourne du côté libre », sur la même épreuve :
+
+      ```python
+      """regle_main.py — la même épreuve pour une règle écrite à la main, pour comparer."""
+      from robot_env import PieceAvecObstacles
+
+      env = PieceAvecObstacles()
+      scores, chocs = [], 0
+      for episode in range(50):
+          obs, _ = env.reset(seed=episode)
+          fini, total = False, 0.0
+          while not fini:
+              gauche, face, droite = obs
+              if face > 0.25 and min(gauche, droite) > 0.17:
+                  action = 0  # la voie est libre : on avance
+              else:
+                  action = 1 if gauche > droite else 2  # sinon on tourne du côté dégagé
+              obs, r, termine, tronque, info = env.step(action)
+              total += r
+              fini = termine or tronque
+          scores.append(total)
+          chocs += info.get("collision", False)
+      print(f"Règle à la main : score moyen {sum(scores) / len(scores):.0f}, {chocs} chocs sur 50 épisodes")
+      ```
+
+      Résultat obtenu en préparant ce guide : `Règle à la main : score moyen 124, 4 chocs sur 50 épisodes`. PPO fait aussi bien (128 contre 124,
+      un écart dans le bruit de la mesure), **sans qu'on lui ait écrit la règle**. Et la règle a demandé des essais pour régler ses seuils
+      (0,25 et 0,17) : une première version plus naïve percutait à tous les coups, parce qu'elle ne regardait
+      que devant et ratait les obstacles frôlés de biais.
+    check: Tu as les deux scores et tu peux dire lequel est meilleur, et pourquoi la règle a demandé des réglages.
+  - title: Transférer sur le vrai robot
+    body_md: |
+      Copie `politique_robot.zip` et `robot.py` dans le même dossier, puis `deploiement.py`. On reproduit
+      **exactement** l'observation de la simulation (trois distances à ±45°, divisées par 150) et les actions
+      (10 cm, 30°) grâce à ton étalonnage :
+
+      ```python
+      """deploiement.py — la politique apprise en simulation pilote le vrai robot."""
+      import numpy as np
+      from stable_baselines3 import PPO
+
+      from robot import Robot
+
+      CM_PAR_SECONDE = 35    # à vitesse 100 (ton étalonnage)
+      DEG_PAR_SECONDE = 140  # à vitesse 120 (ton étalonnage)
+      modele = PPO.load("politique_robot")
+
+
+      def observer(r):
+          mesures = []
+          for angle in (135, 90, 45):  # gauche, face, droite : comme dans la simulation
+              r.tete(angle)
+              d = r.distance()
+              mesures.append(0.0 if d is None else min(d, 150) / 150)  # mesure ratée = prudence
+          return np.array(mesures, dtype=np.float32)
+
+
+      with Robot() as r:
+          try:
+              while True:
+                  action, _ = modele.predict(observer(r), deterministic=True)
+                  if action == 0:
+                      r.bouger("avant", vitesse=100, duree=10 / CM_PAR_SECONDE)
+                  elif action == 1:
+                      r.bouger("gauche", vitesse=120, duree=30 / DEG_PAR_SECONDE)
+                  else:
+                      r.bouger("droite", vitesse=120, duree=30 / DEG_PAR_SECONDE)
+          except KeyboardInterrupt:
+              pass
+      ```
+
+      Observe la différence avec la simulation : c'est l'**écart de réalité** (*reality gap*). Les surfaces
+      molles renvoient mal l'ultrason, les obstacles fins passent entre les mesures, le sol fait patiner. Pour le
+      réduire : mesurer ces défauts et les **ajouter à la simulation** (plus de bruit, des obstacles fins,
+      des mesures parfois ratées), puis réentraîner.
+    check: Le robot roule et évite au moins une partie des obstacles avec la politique apprise.
+troubleshooting:
+  - problem: L'entraînement est très lent.
+    fix_md: |
+      Réduis `total_timesteps` à 200 000 pour un premier essai (la politique sera moins bonne). Ferme les autres
+      programmes gourmands ; un GPU n'apporte presque rien pour un réseau aussi petit.
+  - problem: Le score après entraînement reste négatif.
+    fix_md: |
+      Vérifie que tu n'as pas modifié les récompenses ; un virage trop pénalisé ou un choc pas assez pénalisé
+      empêche d'apprendre. Relance avec une autre graine (`seed=1`) : le RL est sensible au hasard.
+  - problem: Sur le vrai robot, il tourne en rond ou fonce dans les obstacles.
+    fix_md: |
+      Vérifie l'étalonnage (10 cm et 30° doivent être à peu près justes) et l'ordre des mesures (gauche, face,
+      droite). Puis rends la simulation plus réaliste avec les défauts que tu observes, et réentraîne.
+takeaways:
+  - Le RL apprend une politique à partir d'une récompense, sans qu'on écrive la règle.
+  - La simulation permet des centaines de milliers d'essais gratuits ; le bruit ajouté la rend transférable.
+  - Comparer à une règle simple est indispensable pour juger un apprentissage.
+  - L'écart de réalité se réduit en mesurant les défauts du vrai robot et en les ajoutant à la simulation.
+related_notions:
+  - mdp
+  - ppo
+  - policy-gradients
+  - model-based-rl
+links:
+  - label: Gymnasium
+    url: https://gymnasium.farama.org
+  - label: Stable-Baselines3
+    url: https://stable-baselines3.readthedocs.io

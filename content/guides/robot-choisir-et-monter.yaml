@@ -1,0 +1,119 @@
+id: robot-choisir-et-monter
+track: robotique
+title: Choisir, acheter et monter ton premier robot
+summary: Pourquoi un robot roulant avec caméra et Wi-Fi, lequel acheter pour environ 70 €, comment le monter et vérifier que tout marche.
+level: debutant
+minutes: 150
+cost: "~70 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, ton robot est **monté, chargé, et répond** à l'application officielle : il roule, tourne la tête,
+  mesure les distances et filme. Tu sais aussi à quoi sert chaque pièce, ce qui servira pour la suite.
+needs:
+  - Environ 70 € pour le kit (et 20 à 30 € de marge pour une batterie de rechange ou un adaptateur Wi-Fi USB)
+  - Un tournevis cruciforme fin (souvent fourni)
+  - Un smartphone pour le test avec l'application officielle
+  - Deux heures au calme et une table dégagée
+steps:
+  - title: Comprendre le choix d'architecture
+    body_md: |
+      Un robot qui « pense » avec un LLM a besoin de puissance de calcul. Deux options :
+
+      | | Cerveau **dans** le robot | Cerveau **sur le PC** (notre choix) |
+      |---|---|---|
+      | Matériel | carte type Raspberry Pi 5 : 250 € et plus | microcontrôleur Wi-Fi : robot complet ~70 € |
+      | LLM possible | très petit (1 à 3 milliards de paramètres), lent | celui de ton PC (qwen3.5:4b sur GPU), rapide |
+      | Autonomie | totale | le robot doit rester à portée du Wi-Fi |
+
+      Pour débuter avec 100 €, le cerveau sur le PC est imbattable : le robot n'est qu'un **corps** (moteurs,
+      capteurs, caméra) relié en Wi-Fi à un **cerveau** puissant. C'est d'ailleurs ainsi que fonctionnent beaucoup
+      de robots de recherche : le calcul lourd est déporté.
+    check: Tu peux expliquer pourquoi le robot n'a pas besoin d'être puissant.
+  - title: Choisir le kit
+    body_md: |
+      Notre recommandation : **ELEGOO Smart Robot Car Kit V4.0 (avec caméra)**, environ **70 €** sur la boutique
+      européenne d'Elegoo (prix relevé le 23/12/2026 ; il varie selon les promotions).
+
+      Pourquoi celui-là :
+
+      - une **caméra Wi-Fi** (module ESP32) qui crée son propre réseau : pas besoin de câble pour le piloter ;
+      - un **capteur de distance à ultrasons** monté sur une tête qui pivote (servomoteur) ;
+      - trois **capteurs infrarouges** sous le châssis pour suivre une ligne ;
+      - une carte compatible **Arduino** : tout le code est ouvert et modifiable ;
+      - un montage sans soudure, des tutoriels détaillés, et une communauté qui l'a déjà piloté depuis Python.
+
+      Avant de commander, vérifie sur la fiche produit que la **batterie rechargeable et son chargeur** sont bien
+      inclus dans l'offre que tu choisis.
+
+      Alternatives du même ordre de prix : le kit **Freenove 4WD Car pour ESP32** (caméra, très bien documenté),
+      ou un châssis 2 roues à assembler soi-même avec un ESP32-CAM, moins cher mais avec plus de câblage. Les
+      guides suivants sont écrits pour l'Elegoo V4 ; le principe (piloter en Wi-Fi depuis Python) s'applique aux
+      autres, avec des commandes différentes.
+    check: Le kit est commandé, ou tu as choisi une alternative en connaissance de cause.
+  - title: Monter le robot
+    body_md: |
+      Suis le tutoriel de montage d'Elegoo (fourni et disponible en ligne). Compte une à deux heures. Conseils :
+
+      - trie les vis par taille dans des coupelles avant de commencer ;
+      - **charge la batterie pendant le montage** ;
+      - ne force jamais sur un connecteur : ils n'entrent que dans un sens ;
+      - fixe la tête (servomoteur) **regard droit devant** quand le servo est en position centrale, sinon la
+        tête sera de travers ;
+      - range les câbles avec les colliers pour qu'ils ne frottent pas sur les roues.
+    check: Le robot est monté, les roues tournent librement à la main, aucun câble ne pend.
+  - title: Premier test avec l'application officielle
+    body_md: |
+      Allume le robot. Installe l'application d'Elegoo indiquée dans le tutoriel, puis connecte ton téléphone
+      au réseau Wi-Fi du robot, nommé **ELEGOO-** suivi de quelques caractères.
+
+      Dans l'application, vérifie une par une :
+
+      - la conduite (avant, arrière, rotation sur place) ;
+      - l'image de la caméra ;
+      - les modes automatiques : **évitement d'obstacles** et **suivi de ligne** (trace une ligne avec du
+        ruban adhésif noir sur un sol clair).
+
+      Ces modes automatiques sont du code « classique », sans IA : garde-les en tête, on les reprogrammera
+      nous-mêmes au guide 3, puis on fera mieux avec du RL.
+    check: Le robot roule depuis l'application et la caméra affiche l'image.
+  - title: Comprendre ce que tu as entre les mains
+    body_md: |
+      Le robot a **deux cerveaux** qui se parlent par un câble série :
+
+      - la **carte principale** (type Arduino UNO) commande les moteurs, le servo et lit les capteurs ;
+      - le **module caméra ESP32** crée le Wi-Fi, diffuse la vidéo et **relaie** les commandes reçues en Wi-Fi
+        vers la carte principale.
+
+      Quand l'application envoie « avance à vitesse 100 », c'est un petit message texte au format JSON qui
+      voyage en Wi-Fi jusqu'à l'ESP32, puis par câble jusqu'à la carte principale. Au guide suivant, c'est
+      **ton programme Python** qui enverra ces messages, à la place de l'application.
+    check: Tu sais quelle carte commande les moteurs et laquelle gère le Wi-Fi et la caméra.
+troubleshooting:
+  - problem: Le robot ne s'allume pas ou s'éteint dès qu'il démarre.
+    fix_md: |
+      La batterie est vide ou mal branchée. Charge-la complètement ; vérifie le connecteur et l'interrupteur.
+  - problem: Une roue tourne à l'envers.
+    fix_md: |
+      Le connecteur de ce moteur est inversé. Retourne-le, ou échange les deux fils du moteur selon le
+      tutoriel.
+  - problem: Le réseau ELEGOO- n'apparaît pas.
+    fix_md: |
+      Vérifie que le module caméra est bien enfiché et que sa nappe est connectée. Redémarre le robot et
+      attends une trentaine de secondes.
+  - problem: L'image de la caméra saccade.
+    fix_md: |
+      Rapproche-toi du robot et éloigne-toi des autres réseaux Wi-Fi. Le wiki d'Elegoo indique une page de
+      réglage du canal Wi-Fi à l'adresse `http://192.168.4.1/channel` une fois connecté au robot.
+takeaways:
+  - Pour débuter à petit prix, le robot est un corps et le PC un cerveau, reliés en Wi-Fi.
+  - L'Elegoo V4 (~70 €) a caméra, ultrason sur tête pivotante, capteurs de ligne et code ouvert.
+  - La carte principale commande moteurs et capteurs ; l'ESP32 gère Wi-Fi, caméra et relais des commandes.
+  - Les modes automatiques d'usine sont du code classique ; on fera mieux ensuite.
+related_notions:
+  - mdp
+  - agent-loop
+links:
+  - label: ELEGOO Smart Robot Car Kit V4.0 (boutique UE)
+    url: https://eu.elegoo.com/products/elegoo-smart-robot-car-kit-v-4-0
+  - label: Wiki et tutoriels Elegoo
+    url: https://wiki.elegoo.com

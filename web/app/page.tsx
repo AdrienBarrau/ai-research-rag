@@ -1,8 +1,9 @@
-import { GraduationCap, Telescope } from "lucide-react";
+import { GraduationCap, Telescope, Wrench } from "lucide-react";
 import { DueCounter } from "@/components/DueCounter";
 import { ModeCard } from "@/components/ModeCard";
 import { WeekStrip } from "@/components/WeekStrip";
 import { availableNotionIds, getCurriculum } from "@/lib/content";
+import { getTracks } from "@/lib/guides";
 
 function SearchPreview() {
   return (
@@ -14,6 +15,25 @@ function SearchPreview() {
         contourne la taille du batch avec une file de négatifs{" "}
         <span className="rounded-full bg-accent-soft px-1.5 text-[11px] font-semibold text-accent">2</span>.
       </p>
+    </div>
+  );
+}
+
+function GuidesPreview() {
+  return (
+    <div className="space-y-1.5 text-[12.5px]">
+      {["Un LLM gratuit sur ton PC", "Un agent qui agit, en sécurité", "Un robot qui apprend par RL"].map((s, i) => (
+        <div key={s} className="flex items-center gap-2 rounded-xl border border-line bg-paper/70 px-3 py-1.5">
+          <span
+            className={`grid size-5 shrink-0 place-items-center rounded-full text-[10.5px] font-semibold ${
+              i === 0 ? "bg-accent text-accent-ink" : "border border-line text-muted"
+            }`}
+          >
+            {i === 0 ? "✓" : i + 1}
+          </span>
+          <span className={i === 0 ? "text-ink" : "text-muted"}>{s}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -39,6 +59,8 @@ export default function Home() {
   const domains = getCurriculum();
   const notionCount = domains.reduce((s, d) => s + d.notions.length, 0);
   const written = availableNotionIds().size;
+  const tracks = getTracks();
+  const guideCount = tracks.reduce((s, t) => s + t.guides.length, 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20 pt-12 sm:px-6 sm:pt-20">
@@ -50,12 +72,13 @@ export default function Home() {
           <span className="italic text-accent">et la retenir.</span>
         </h1>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted">
-          Pose tes questions à des milliers d&apos;articles de recherche, la plupart lus en texte intégral, avec des réponses sourcées. Ou
-          apprends les notions clés, des fondamentaux aux agents, et révise-les jusqu&apos;à ce qu&apos;elles tiennent.
+          Pose tes questions à des milliers d&apos;articles de recherche, la plupart lus en texte intégral, avec des réponses sourcées.
+          Apprends les notions clés et révise-les jusqu&apos;à ce qu&apos;elles tiennent. Puis passe à la pratique : des IA
+          gratuites qui travaillent sur ton PC, et un petit robot qui apprend.
         </p>
       </section>
 
-      <section className="mt-12 grid gap-6 lg:grid-cols-2">
+      <section className="mt-12 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         <ModeCard
           href="/recherche"
           eyebrow="Mode 1"
@@ -85,6 +108,21 @@ export default function Home() {
           icon={<GraduationCap className="size-5" />}
           preview={<LearnPreview />}
           delay={160}
+        />
+        <ModeCard
+          href="/guides"
+          eyebrow="Mode 3"
+          title="Passer à la pratique"
+          description={`${tracks.length} parcours, ${guideCount} guides pas à pas, tout le logiciel gratuit.`}
+          points={[
+            "Mode d'emploi des IA : LLM local, documents, automatisations, agents",
+            "Débuter en robotique : robot à ~70 €, cerveau LLM, RL",
+            "Chaque étape avec sa vérification et son dépannage",
+          ]}
+          cta="Choisir un parcours"
+          icon={<Wrench className="size-5" />}
+          preview={<GuidesPreview />}
+          delay={240}
         />
       </section>
 

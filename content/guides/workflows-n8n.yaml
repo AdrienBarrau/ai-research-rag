@@ -1,0 +1,128 @@
+id: workflows-n8n
+track: ia-au-quotidien
+title: Des workflows sans code avec n8n
+summary: Installer n8n sur ton PC et construire, en blocs glissés-déposés, un résumé quotidien de l'actualité envoyé sur ton téléphone par ton LLM local.
+level: intermediaire
+minutes: 50
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, chaque matin à 8 h, ton PC lit les flux d'actualité que tu as choisis, demande à ton LLM local
+  d'en faire un résumé de cinq lignes, et t'envoie une **notification sur ton téléphone**. Tout est construit
+  à la souris dans n8n, un outil d'automatisation visuel que tu peux héberger gratuitement chez toi.
+needs:
+  - Le guide « Un LLM gratuit sur ton PC avec Ollama » terminé
+  - Un smartphone (pour recevoir les notifications)
+  - Un ou deux flux RSS qui t'intéressent (la plupart des journaux et blogs en ont un)
+steps:
+  - title: Installer Node.js puis lancer n8n
+    body_md: |
+      n8n est une application Node.js. Installe la version LTS de Node, ferme et rouvre le terminal, puis lance
+      n8n :
+
+      ```powershell
+      winget install OpenJS.NodeJS.LTS
+      npx n8n
+      ```
+
+      Ouvre [http://localhost:5678](http://localhost:5678) et crée le compte propriétaire : il est **local**.
+      n8n tourne tant que ce terminal reste ouvert.
+
+      n8n est gratuit pour un usage personnel hébergé chez soi ; sa licence (*Sustainable Use License*) n'est
+      pas tout à fait open source et encadre surtout la revente du service.
+    check: L'éditeur de workflows de n8n s'affiche dans le navigateur.
+  - title: Préparer les notifications sur ton téléphone
+    body_md: |
+      On utilise **ntfy**, un service de notifications gratuit sans compte : installe l'application *ntfy* sur
+      ton téléphone et abonne-toi à un **sujet** au nom long et impossible à deviner, par exemple
+      `resume-matin-k7f2q9x`. Toute personne qui connaît ce nom peut lire les messages : n'y envoie rien de
+      privé.
+
+      Test depuis le PC :
+
+      ```powershell
+      Invoke-RestMethod -Method Post -Uri https://ntfy.sh/resume-matin-k7f2q9x -Body "Bonjour depuis mon PC"
+      ```
+    check: La notification « Bonjour depuis mon PC » arrive sur ton téléphone.
+  - title: Lire les flux d'actualité
+    body_md: |
+      Dans n8n, crée un workflow et ajoute les blocs (*nodes*) suivants, reliés dans l'ordre :
+
+      1. **Schedule Trigger** : tous les jours à 8 h 00.
+      2. **RSS Read** : colle l'adresse du flux.
+      3. **Limit** : garde les 5 premiers articles.
+      4. **Aggregate** : mode *All Item Data*, pour regrouper les 5 articles en un seul élément (champ `data`).
+
+      Clique sur *Test workflow* : chaque bloc affiche ses données en sortie. Vérifie que `data` contient bien
+      des titres (`title`) et des extraits (`contentSnippet`).
+    check: Le bloc Aggregate affiche une liste de 5 articles.
+  - title: Faire résumer par ton LLM local
+    body_md: |
+      Ajoute un bloc **Basic LLM Chain**, et branche-lui comme modèle un sous-bloc **Ollama Chat Model** :
+
+      - identifiant (*credential*) Ollama, adresse : `http://127.0.0.1:11434` ;
+      - modèle : `qwen3.5:4b`.
+
+      Dans le bloc LLM Chain, choisis *Define below* et écris la consigne en mode *Expression* :
+
+      ```text
+      Voici les derniers articles. Fais un résumé en 5 puces de moins de
+      20 mots chacune, en français, du plus important au moins important.
+
+      {{ $json.data.map(a => '- ' + a.title + ' : ' + a.contentSnippet).join('\n') }}
+      ```
+
+      Teste le bloc : la sortie contient un champ `text` avec le résumé.
+    check: Le bloc Basic LLM Chain produit un résumé en 5 puces.
+  - title: Envoyer le résumé et activer le workflow
+    body_md: |
+      Ajoute un bloc **HTTP Request** :
+
+      - méthode `POST`, URL `https://ntfy.sh/resume-matin-k7f2q9x` (ton sujet) ;
+      - *Send Body* activé, type *Raw*, contenu en expression : `{{ $json.text }}`.
+
+      Teste tout le workflow : la notification arrive. Active ensuite le workflow avec l'interrupteur
+      *Active* en haut à droite.
+
+      Pour qu'il tourne chaque matin, n8n doit être lancé : programme `npx n8n` à l'ouverture de session avec le
+      Planificateur de tâches (déclencheur *À l'ouverture de session*), comme dans le guide précédent.
+    check: Le résumé arrive sur ton téléphone et le workflow est marqué Active.
+  - title: Aller plus loin avec l'agent IA de n8n
+    body_md: |
+      n8n propose un bloc **AI Agent** auquel on branche des outils (lire une page web, interroger un tableur,
+      envoyer un message). Le modèle décide lui-même quels outils appeler. Idées :
+
+      - un assistant Telegram qui répond à tes questions en consultant ton agenda ;
+      - un tri automatique de mails avec un brouillon de réponse ;
+      - une veille sur un sujet qui ne te prévient que si quelque chose d'important sort.
+
+      Attention : l'appel d'outils est moins fiable avec un modèle de 4 milliards de paramètres qu'avec un
+      grand modèle en ligne. Commence par des workflows fixes (comme celui-ci) et n'ajoute l'agent que si c'est
+      utile.
+    check: Tu as noté une idée de workflow à toi, avec son déclencheur et son action finale.
+troubleshooting:
+  - problem: ECONNREFUSED ou impossible de joindre Ollama depuis n8n.
+    fix_md: |
+      Utilise `http://127.0.0.1:11434` plutôt que `localhost` (Node peut essayer l'IPv6). Si n8n tourne dans
+      Docker, l'adresse est `http://host.docker.internal:11434`.
+  - problem: Le workflow ne s'est pas déclenché ce matin.
+    fix_md: |
+      Le PC était en veille ou n8n n'était pas lancé. Vérifie la tâche planifiée et l'onglet *Executions* de
+      n8n, qui liste chaque exécution et ses erreurs.
+  - problem: Le résumé est en anglais ou trop long.
+    fix_md: |
+      Rends la consigne plus stricte et place-la après les articles : les petits modèles suivent mieux la
+      dernière instruction lue.
+takeaways:
+  - n8n relie des blocs (déclencheur, lecture, LLM, envoi) sans écrire de code.
+  - Hébergé sur ton PC, il est gratuit et peut utiliser ton LLM local.
+  - ntfy envoie des notifications sur ton téléphone avec une simple requête web.
+  - Commence par des workflows fixes ; les agents viennent ensuite.
+related_notions:
+  - agent-loop
+  - tool-use
+links:
+  - label: Documentation n8n
+    url: https://docs.n8n.io
+  - label: ntfy
+    url: https://ntfy.sh

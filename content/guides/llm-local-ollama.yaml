@@ -1,0 +1,145 @@
+id: llm-local-ollama
+track: ia-au-quotidien
+title: Un LLM gratuit sur ton PC avec Ollama
+summary: Installer Ollama, choisir un modèle qui tient dans 6 Go de VRAM, et l'appeler depuis Python. Rien ne sort de ton ordinateur.
+level: debutant
+minutes: 30
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu as un **assistant qui tourne entièrement sur ton PC**, hors ligne, sans quota ni abonnement,
+  que tu peux utiliser en discussion **et** appeler depuis tes propres scripts. C'est la brique de base de tous
+  les guides suivants, y compris le cerveau du robot.
+needs:
+  - Windows 10 ou 11
+  - Idéalement une carte NVIDIA avec 6 Go de VRAM ou plus (sinon ça marche sur le processeur, plus lentement)
+  - 10 Go d'espace disque libre
+  - Python 3.10 ou plus récent pour la dernière étape
+steps:
+  - title: Installer Ollama
+    body_md: |
+      Télécharge l'installeur sur [ollama.com/download](https://ollama.com/download), ou en une ligne dans un
+      terminal PowerShell :
+
+      ```powershell
+      winget install Ollama.Ollama
+      ```
+
+      Ollama s'installe comme un service qui démarre avec Windows (icône de lama près de l'horloge). Il fournit
+      une petite application de discussion et une API locale sur le port **11434**.
+
+      Vérifie dans un nouveau terminal :
+
+      ```powershell
+      ollama --version
+      ```
+    check: La commande affiche un numéro de version.
+  - title: Télécharger et lancer un premier modèle
+    body_md: |
+      Pour 6 Go de VRAM, le meilleur compromis actuel est **Qwen 3.5 en 4 milliards de paramètres** : il voit les
+      images, sait appeler des outils et peut raisonner avant de répondre. Il pèse environ 3,3 Go.
+
+      ```powershell
+      ollama run qwen3.5:4b
+      ```
+
+      Le premier lancement télécharge le modèle, puis tu discutes directement dans le terminal. Tape `/bye` pour
+      sortir. Ce modèle « réfléchit » avant de répondre ; pour des réponses plus rapides sur des tâches simples :
+
+      ```powershell
+      ollama run qwen3.5:4b --think=false
+      ```
+    check: Le modèle répond en français à une question simple, en quelques secondes.
+  - title: Vérifier qu'il tourne bien sur la carte graphique
+    body_md: |
+      Pendant qu'un modèle est chargé, ouvre un autre terminal :
+
+      ```powershell
+      ollama ps
+      ```
+
+      La colonne `PROCESSOR` doit indiquer **100% GPU**. Si tu vois un partage CPU/GPU, le modèle ou son contexte
+      ne tient pas entièrement en VRAM et tout devient beaucoup plus lent. Réduis la longueur de contexte dans les
+      réglages de l'application Ollama, ou prends un modèle plus petit.
+
+      Repères pour choisir (version quantifiée 4 bits, celle téléchargée par défaut) :
+
+      | VRAM | Modèles réalistes | Exemple |
+      |---|---|---|
+      | 4 Go | 1 à 3 milliards de paramètres | `llama3.2:3b` |
+      | 6 Go | 3 à 4 milliards, contexte moyen | `qwen3.5:4b`, `phi4-mini` |
+      | 8 à 12 Go | 7 à 14 milliards | plus nuancés, meilleurs en code |
+      | 24 Go | jusqu'à ~32 milliards | proche des assistants en ligne d'il y a un an ou deux |
+
+      Règle de calcul : un modèle 4 bits occupe environ **0,6 Go par milliard de paramètres**, plus de la place
+      pour le contexte.
+    check: ollama ps affiche 100% GPU pour ton modèle.
+  - title: Utiliser une vraie interface de discussion
+    body_md: |
+      Le terminal suffit pour tester, mais au quotidien tu voudras une fenêtre de chat avec historique :
+
+      - **L'application Ollama** elle-même : ouvre-la depuis le menu Démarrer, choisis le modèle en bas, glisse
+        une image ou un fichier dans la conversation.
+      - **Open WebUI** : une interface plus complète (documents, plusieurs modèles, outils). C'est l'objet du
+        guide suivant.
+      - **LM Studio** : une alternative tout-en-un avec un catalogue de modèles, gratuite.
+
+      Essaie de lui donner une capture d'écran d'un message d'erreur et de lui demander ce qu'il signifie : la
+      vision locale est souvent ce qui surprend le plus.
+    check: Tu as eu une conversation avec image dans une interface graphique, sans connexion internet nécessaire.
+  - title: L'appeler depuis Python
+    body_md: |
+      C'est là que ça devient intéressant : n'importe quel script peut utiliser ton LLM.
+
+      ```powershell
+      pip install ollama
+      ```
+
+      ```python
+      # bonjour_llm.py
+      import ollama
+
+      reponse = ollama.chat(
+          model="qwen3.5:4b",
+          messages=[{"role": "user", "content": "Donne 3 idées de dîner rapide avec des pâtes."}],
+          think=False,
+      )
+      print(reponse.message.content)
+      ```
+
+      ```powershell
+      python bonjour_llm.py
+      ```
+
+      La même API accepte des images (`"images": ["photo.jpg"]` dans un message), une sortie JSON imposée et des
+      outils : on s'en sert dans les guides suivants.
+    check: Le script affiche trois idées de dîner.
+troubleshooting:
+  - problem: ollama n'est pas reconnu comme commande.
+    fix_md: |
+      Ferme et rouvre le terminal (le PATH est mis à jour à l'installation). Sinon, redémarre la session Windows.
+  - problem: Les réponses sont très lentes (un mot par seconde).
+    fix_md: |
+      Le modèle tourne sur le processeur. Vérifie avec `ollama ps`, mets à jour le pilote NVIDIA, et sur un
+      portable branche le secteur et choisis le mode performances : sur batterie, le GPU est souvent bridé.
+  - problem: Error connecting to localhost:11434 dans un script Python.
+    fix_md: |
+      Le service Ollama n'est pas lancé. Ouvre l'application Ollama (ou lance `ollama serve` dans un terminal),
+      puis relance le script.
+takeaways:
+  - Ollama fait tourner un LLM sur ton PC, gratuitement et hors ligne, avec une API locale sur le port 11434.
+  - Avec 6 Go de VRAM, vise un modèle de 3 à 4 milliards de paramètres en 4 bits, comme qwen3.5:4b.
+  - ollama ps doit afficher 100% GPU ; sinon tout est beaucoup plus lent.
+  - Le paquet Python ollama permet à n'importe quel script d'utiliser le modèle.
+related_notions:
+  - quantization
+  - small-models
+  - kv-cache
+  - decoding
+links:
+  - label: Ollama — téléchargement
+    url: https://ollama.com/download
+  - label: Qwen 3.5 dans la bibliothèque Ollama
+    url: https://ollama.com/library/qwen3.5
+  - label: Bibliothèque Python ollama
+    url: https://github.com/ollama/ollama-python

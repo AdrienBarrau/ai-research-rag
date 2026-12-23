@@ -3,10 +3,12 @@ interface MasteryRingProps {
   size?: number;
   stroke?: number;
   label?: boolean;
+  /** Nom lu par les lecteurs d'écran. */
+  name?: string;
 }
 
 /** Anneau de maîtrise 0–1 (SVG). */
-export function MasteryRing({ value, size = 40, stroke = 4, label = true }: MasteryRingProps) {
+export function MasteryRing({ value, size = 40, stroke = 4, label = true, name = "Maîtrise" }: MasteryRingProps) {
   const v = Math.max(0, Math.min(1, value));
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -16,7 +18,7 @@ export function MasteryRing({ value, size = 40, stroke = 4, label = true }: Mast
       className="relative inline-grid shrink-0 place-items-center"
       style={{ width: size, height: size }}
       role="img"
-      aria-label={`Maîtrise ${pct} %`}
+      aria-label={`${name} ${pct} %`}
     >
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={stroke} />

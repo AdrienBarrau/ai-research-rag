@@ -150,3 +150,46 @@ export interface NotionSummary {
   minutes: number | null;
   cards: number;
 }
+
+/** content/guides — guides pratiques (pas de miroir backend). */
+export type GuideLevel = "debutant" | "intermediaire";
+
+export interface GuideStep {
+  title: string;
+  body_md: string;
+  /** « Ça marche si… » : le signe concret que l'étape a réussi. */
+  check?: string;
+}
+
+export interface Guide {
+  id: string;
+  track: string;
+  title: string;
+  summary: string;
+  level: GuideLevel;
+  minutes: number;
+  /** Coût affiché tel quel, ex. « 0 € » ou « ~70 € ». */
+  cost: string;
+  /** Date (AAAA-MM-JJ) à laquelle outils et prix ont été vérifiés. */
+  verified: string;
+  goal_md: string;
+  needs: string[];
+  steps: GuideStep[];
+  troubleshooting: { problem: string; fix_md: string }[];
+  takeaways: string[];
+  /** Ids de notions du curriculum. */
+  related_notions: string[];
+  links: { label: string; url: string }[];
+}
+
+export interface Track {
+  id: string;
+  title: string;
+  tagline: string;
+  icon: string;
+  /** Budget affiché tel quel, ex. « 0 € ». */
+  budget: string;
+  intro_md: string;
+  /** Ids des guides, dans l'ordre conseillé. */
+  guides: string[];
+}

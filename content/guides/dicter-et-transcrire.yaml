@@ -1,0 +1,130 @@
+id: dicter-et-transcrire
+track: ia-au-quotidien
+title: Dicter partout et transcrire tes enregistrements
+summary: Une dictée vocale hors ligne dans toutes tes applications avec Handy, puis un script qui transforme un enregistrement de réunion en compte rendu.
+level: debutant
+minutes: 40
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu appuies sur un raccourci, tu parles, et le texte s'écrit **dans n'importe quelle application**
+  (mail, Word, navigateur), sans connexion. Et tu sais transformer un mémo vocal ou une réunion enregistrée en
+  **compte rendu structuré**, entièrement en local.
+needs:
+  - Un micro (celui du portable suffit, un casque est mieux)
+  - Python 3.10 ou plus récent et Ollama (guide précédent) pour la partie compte rendu
+  - Un enregistrement audio de test (mémo vocal du téléphone, réunion, cours)
+steps:
+  - title: Installer Handy, la dictée hors ligne
+    body_md: |
+      **Handy** est une application libre (licence MIT) qui fait tourner un modèle de reconnaissance vocale
+      (Whisper ou Parakeet) sur ton PC. Télécharge-la sur [handy.computer](https://handy.computer), ou :
+
+      ```powershell
+      winget install cjpais.Handy
+      ```
+
+      Au premier lancement, choisis un modèle. Un modèle moyen est un bon début en français ; les plus gros
+      sont plus précis mais plus lents.
+    check: Handy est lancé et un modèle est téléchargé.
+  - title: Dicter dans n'importe quelle application
+    body_md: |
+      Règle le raccourci clavier dans Handy (par défaut un appui maintenu, comme un talkie-walkie). Ouvre un
+      document, maintiens le raccourci, parle, relâche : le texte est collé là où se trouve ton curseur.
+
+      Astuces pour une bonne dictée :
+
+      - parle en phrases complètes, à vitesse normale ; la ponctuation est déduite du ton ;
+      - dicte un brouillon d'un coup, puis demande à un LLM de le mettre au propre ;
+      - pour un mail long, dicter puis faire relire est souvent **trois fois plus rapide** que taper.
+    check: Une phrase dictée apparaît correctement dans un document ou un champ de texte.
+  - title: Transcrire un fichier audio avec faster-whisper
+    body_md: |
+      Pour un enregistrement long, on passe par un script. `faster-whisper` est une version optimisée de
+      Whisper, le modèle de reconnaissance vocale d'OpenAI publié en open source.
+
+      ```powershell
+      pip install faster-whisper ollama
+      ```
+
+      ```python
+      # transcrire.py — usage : python transcrire.py reunion.m4a
+      import sys
+      from pathlib import Path
+
+      from faster_whisper import WhisperModel
+
+      audio = Path(sys.argv[1])
+      modele = WhisperModel("small", device="cpu", compute_type="int8")
+      segments, info = modele.transcribe(str(audio), language="fr", vad_filter=True)
+
+      lignes = []
+      for s in segments:
+          minutes, secondes = divmod(int(s.start), 60)
+          lignes.append(f"[{minutes:02d}:{secondes:02d}] {s.text.strip()}")
+          print(lignes[-1])
+
+      audio.with_suffix(".txt").write_text("\n".join(lignes), encoding="utf-8")
+      ```
+
+      `vad_filter=True` saute les silences. Le modèle `small` sur processeur transcrit à peu près en temps réel ;
+      `medium` est plus précis mais plus lent.
+    check: Un fichier .txt horodaté apparaît à côté de ton enregistrement.
+  - title: Transformer la transcription en compte rendu
+    body_md: |
+      Une heure de réunion fait environ 9 000 mots : trop pour le contexte d'un petit modèle d'un seul coup. On
+      résume donc **par morceaux**, puis on fusionne les résumés (on appelle ça *map-reduce*).
+
+      ```python
+      # compte_rendu.py — usage : python compte_rendu.py reunion.txt
+      import sys
+      from pathlib import Path
+
+      import ollama
+
+      def demander(consigne: str) -> str:
+          r = ollama.chat(model="qwen3.5:4b", messages=[{"role": "user", "content": consigne}], think=False)
+          return r.message.content
+
+      texte = Path(sys.argv[1]).read_text(encoding="utf-8")
+      mots = texte.split()
+      morceaux = [" ".join(mots[i:i + 1500]) for i in range(0, len(mots), 1500)]
+
+      resumes = [demander(f"Résume ce passage de réunion en points clés :\n\n{m}") for m in morceaux]
+
+      final = demander(
+          "Voici les résumés successifs d'une réunion. Rédige un compte rendu avec trois "
+          "sections : Décisions, Actions (qui fait quoi, pour quand), Questions ouvertes.\n\n"
+          + "\n\n".join(resumes)
+      )
+      Path(sys.argv[1]).with_suffix(".compte-rendu.md").write_text(final, encoding="utf-8")
+      print(final)
+      ```
+    check: Un compte rendu en trois sections apparaît, cohérent avec ce qui a été dit.
+troubleshooting:
+  - problem: Handy n'écrit rien quand je relâche le raccourci.
+    fix_md: |
+      Vérifie l'autorisation du micro dans *Paramètres Windows* → *Confidentialité* → *Microphone*, et le
+      micro sélectionné dans Handy. Certaines applications lancées en administrateur refusent le collage.
+  - problem: Je veux utiliser la carte graphique pour transcrire plus vite.
+    fix_md: |
+      Remplace `device="cpu", compute_type="int8"` par `device="cuda", compute_type="float16"`. Sous Windows, il
+      faut aussi les bibliothèques NVIDIA cuBLAS et cuDNN : si tu as une erreur de DLL manquante, reste sur le
+      processeur, c'est déjà assez rapide pour un usage personnel.
+  - problem: Les noms propres sont mal transcrits.
+    fix_md: |
+      Passe-les dans `initial_prompt` : `modele.transcribe(..., initial_prompt="Réunion avec Inès, Karim, projet Atlas.")`.
+takeaways:
+  - La reconnaissance vocale locale (Whisper, Parakeet) marche très bien en français, sans connexion.
+  - Dicter puis faire relire par un LLM est souvent plus rapide que taper.
+  - Un texte trop long pour le contexte se résume par morceaux puis par fusion (map-reduce).
+  - Enregistrer quelqu'un demande son accord ; tout rester en local protège les échanges.
+related_notions:
+  - speech
+  - long-context-vs-rag
+  - small-models
+links:
+  - label: Handy
+    url: https://handy.computer
+  - label: faster-whisper
+    url: https://github.com/SYSTRAN/faster-whisper

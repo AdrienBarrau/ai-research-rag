@@ -1,6 +1,6 @@
 # Carnet IA — recherche & apprentissage en IA
 
-Deux modes dans une même app :
+Trois modes dans une même app :
 
 - **Explorer la recherche** : pose une question, obtiens une réponse en français dont chaque affirmation
   renvoie au passage d'article qui la justifie `[1]`. Le corpus réunit les papiers fondateurs les plus cités
@@ -10,6 +10,10 @@ Deux modes dans une même app :
   propose l'intuition, le formalisme, un exemple et les pièges, puis des flashcards, un QCM, des questions
   ouvertes corrigées par IA et un tuteur (mode socratique possible). La répétition espacée (FSRS) fait
   revenir chaque carte au bon moment.
+- **Passer à la pratique** : des guides pas à pas (`content/guides/`, un YAML par guide), chaque étape avec sa
+  vérification « ça marche si… » et son dépannage. Deux parcours : *Mode d'emploi des IA* (LLM local avec
+  Ollama, documents, scripts, n8n, dictée, agent) et *Débuter en robotique* (robot à ~70 € piloté en Wi-Fi,
+  cerveau LLM, internet, RL en simulation puis en vrai). Les guides sont validés par `web/lib/guides.test.ts`.
 
 100 % gratuit en production, sans carte bancaire : Groq, Hugging Face (Space Gradio ZeroGPU + dataset),
 Vercel, GitHub Actions. L'index Qdrant tourne dans le Space ; son stockage est archivé dans un dataset Hugging Face.

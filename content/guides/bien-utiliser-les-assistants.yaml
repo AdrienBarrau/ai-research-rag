@@ -1,0 +1,127 @@
+id: bien-utiliser-les-assistants
+track: ia-au-quotidien
+title: Choisir le bon assistant et bien lui parler
+summary: Quel assistant pour quelle tâche, la recette d'une bonne demande, et les règles pour ne pas se faire piéger.
+level: debutant
+minutes: 30
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu sais **quel assistant ouvrir** selon ce que tu veux faire, tu formules des demandes qui donnent
+  une bonne réponse du premier coup, et tu sais quand **ne pas** faire confiance à la réponse.
+needs:
+  - Un navigateur et une adresse e-mail pour créer des comptes gratuits
+  - Une vraie tâche à essayer (un mail à écrire, un document à résumer, une décision à préparer)
+steps:
+  - title: Connaître les grands assistants et leur point fort
+    body_md: |
+      Tous les grands assistants ont une **offre gratuite** avec des limites (nombre de messages, modèle moins
+      puissant aux heures chargées). Les modèles changent tous les quelques mois ; ce qui reste stable, c'est le
+      positionnement :
+
+      | Assistant | Éditeur | Point fort |
+      |---|---|---|
+      | **ChatGPT** | OpenAI | Le plus polyvalent : texte, images, voix, beaucoup d'outils intégrés |
+      | **Claude** | Anthropic | Longs documents, écriture soignée, code, raisonnement prudent |
+      | **Gemini** | Google | Intégré à Gmail, Docs, Drive et Android ; très bon sur la vidéo et les images |
+      | **Le Chat** | Mistral (France) | Hébergé en Europe, rapide, bon en français |
+      | **Copilot** | Microsoft | Intégré à Windows et à Office |
+      | **Perplexity** | Perplexity | Recherche web avec sources citées à chaque phrase |
+      | **NotebookLM** | Google | Répond **uniquement** à partir des documents que tu lui donnes |
+
+      Ne cherche pas « le meilleur » : garde-en **deux** sous la main, et quand une réponse te semble faible,
+      pose la même question à l'autre. Comparer deux réponses est le moyen le plus simple de repérer une erreur.
+    check: Tu as un compte sur au moins deux assistants et tu sais lequel ouvrir pour un document long, une recherche sourcée ou un mail.
+  - title: Appliquer la recette d'une bonne demande
+    body_md: |
+      Une mauvaise réponse vient presque toujours d'une demande floue. Donne-lui ce qu'un collègue humain
+      aurait besoin de savoir :
+
+      1. **Le contexte** : qui tu es, pour qui c'est, pourquoi.
+      2. **La tâche** : un verbe précis (résume, compare, réécris, liste, critique).
+      3. **Les contraintes** : longueur, ton, ce qu'il ne faut pas faire.
+      4. **Le format** : tableau, liste, mail prêt à envoyer, JSON.
+      5. **Un exemple** de ce que tu attends, si tu en as un.
+
+      Avant :
+
+      ```text
+      Écris un mail pour mon propriétaire.
+      ```
+
+      Après :
+
+      ```text
+      Je suis locataire depuis 3 ans. Le chauffe-eau est en panne depuis lundi,
+      j'ai déjà appelé deux fois sans réponse. Écris un mail ferme mais poli à
+      mon propriétaire pour demander une intervention avant vendredi.
+      120 mots maximum, vouvoiement, termine par une proposition de créneaux.
+      ```
+    check: Ta demande contient un contexte, une tâche, une contrainte et un format, et la réponse est utilisable presque telle quelle.
+  - title: Itérer au lieu de tout recommencer
+    body_md: |
+      La première réponse est un brouillon. Corrige-la dans la même conversation, avec des consignes
+      précises : « plus court », « enlève le jargon », « garde le 2e paragraphe, refais le reste ».
+
+      Trois techniques qui changent tout :
+
+      - **Fais-le te poser des questions** : « Avant de répondre, pose-moi les 3 questions dont tu as besoin. »
+      - **Demande plusieurs versions** : « Propose 3 titres très différents. » Choisir est plus facile que créer.
+      - **Fais-le critiquer** : « Relis ta réponse comme un relecteur exigeant et liste ses faiblesses. »
+
+      Quand une conversation part dans le mauvais sens, **ouvre-en une nouvelle** avec une demande corrigée :
+      les erreurs précédentes restent dans le contexte et contaminent la suite.
+    check: Tu as amélioré une réponse en 2 ou 3 relances au lieu de reformuler depuis zéro.
+  - title: Savoir quand ne pas le croire
+    body_md: |
+      Un LLM prédit un texte plausible, pas un texte vrai. Il peut **inventer** une référence, un chiffre, une
+      citation ou une loi avec un aplomb total (c'est l'hallucination).
+
+      Règles simples :
+
+      - Pour un **fait précis** (date, chiffre, citation, article de loi, dosage) : exige la source et vérifie-la,
+        ou utilise un assistant qui cherche sur le web et cite.
+      - Pour un **calcul** : demande-lui d'écrire et d'exécuter du code plutôt que de calculer « de tête ».
+      - Pour la **santé, le droit, l'argent** : utilise-le pour préparer tes questions, pas pour décider à ta place.
+      - S'il est d'accord avec tout ce que tu dis, méfie-toi : demande « quels sont les meilleurs arguments
+        contre ? »
+    check: Pour ta dernière question factuelle, tu as vérifié au moins une affirmation dans une source indépendante.
+  - title: Protéger tes données
+    body_md: |
+      Ce que tu tapes dans un assistant en ligne part sur les serveurs de l'éditeur, et peut servir à entraîner
+      les modèles selon tes réglages.
+
+      - Ne colle **jamais** : mots de passe, clés d'API, numéros de carte, documents médicaux ou d'identité.
+      - Va dans les paramètres de chaque assistant et **désactive l'utilisation de tes conversations pour
+        l'entraînement** si tu ne le souhaites pas (l'option existe chez les principaux éditeurs).
+      - Pour les documents sensibles, utilise un **LLM local** : c'est l'objet du guide suivant. Rien ne sort
+        de ton PC.
+    check: Tu as vérifié le réglage d'entraînement de tes deux assistants et tu sais quels documents garder en local.
+troubleshooting:
+  - problem: « Tu as atteint la limite de messages. »
+    fix_md: |
+      Les offres gratuites ont un quota qui se recharge (souvent toutes les quelques heures). Passe sur ton
+      deuxième assistant, ou sur ton LLM local pour les tâches simples.
+  - problem: Les réponses sont génériques et creuses.
+    fix_md: |
+      Il manque du contexte. Ajoute qui tu es, pour qui c'est, et un exemple de ce que tu veux. Demande aussi
+      « sois concret, donne des chiffres et des exemples ».
+  - problem: Il refuse une demande pourtant légitime.
+    fix_md: |
+      Explique le contexte et l'objectif (« je suis infirmier et je prépare une fiche patient »). Les refus
+      viennent souvent d'une demande ambiguë.
+takeaways:
+  - "Contexte, tâche, contraintes, format, exemple : la recette d'une demande qui marche."
+  - Une première réponse est un brouillon ; on l'améliore par relances précises.
+  - Un LLM peut inventer avec aplomb ; les faits précis se vérifient.
+  - Rien de sensible dans un assistant en ligne ; pour ça, un LLM local.
+related_notions:
+  - in-context-learning
+  - reasoning-models
+  - hallucination
+  - rlhf
+links:
+  - label: NotebookLM
+    url: https://notebooklm.google.com
+  - label: Le Chat (Mistral)
+    url: https://chat.mistral.ai

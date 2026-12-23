@@ -1,0 +1,117 @@
+id: discuter-avec-ses-documents
+track: ia-au-quotidien
+title: Discuter avec tes documents, en local
+summary: Installer Open WebUI, y déposer tes PDF (cours, contrats, notices) et poser des questions avec citations, sans rien envoyer en ligne.
+level: debutant
+minutes: 40
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu as une **interface de chat locale** branchée sur Ollama, avec une base de documents personnels
+  que le modèle consulte pour répondre, en citant le passage utilisé. C'est la même technique (le RAG) que le
+  mode Recherche de ce site, mais sur tes fichiers à toi.
+needs:
+  - Le guide « Un LLM gratuit sur ton PC avec Ollama » terminé
+  - Quelques PDF ou documents texte à interroger (notices, cours, contrat de location…)
+  - 5 Go d'espace disque supplémentaire
+steps:
+  - title: Installer uv, le gestionnaire Python qui simplifie tout
+    body_md: |
+      Open WebUI demande Python 3.11 ou 3.12. Plutôt que de jongler avec les versions, on utilise **uv**, qui
+      télécharge la bonne version tout seul. Dans PowerShell :
+
+      ```powershell
+      powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+      ```
+
+      Ferme et rouvre le terminal, puis vérifie avec `uv --version`.
+    check: uv --version affiche un numéro de version.
+  - title: Lancer Open WebUI
+    body_md: |
+      Crée un dossier pour ses données (sinon elles risquent d'être perdues à chaque arrêt), puis lance le
+      serveur :
+
+      ```powershell
+      New-Item -ItemType Directory -Force C:\open-webui\data
+      $env:DATA_DIR="C:\open-webui\data"; uvx --python 3.11 open-webui@latest serve
+      ```
+
+      Le premier lancement prend quelques minutes (téléchargement). Ouvre ensuite
+      [http://localhost:8080](http://localhost:8080) et crée le compte administrateur : il reste **sur ton PC**,
+      ce n'est pas un compte en ligne.
+
+      Pour ne pas retaper la commande, enregistre ces deux lignes dans un fichier `open-webui.ps1` sur ton bureau,
+      et lance-le d'un clic droit → *Exécuter avec PowerShell*.
+    check: La page d'accueil d'Open WebUI s'affiche et tu es connecté.
+  - title: Brancher Ollama et choisir le modèle
+    body_md: |
+      Open WebUI détecte Ollama tout seul s'il tourne sur le même PC (adresse `http://localhost:11434`). En haut à
+      gauche d'une nouvelle conversation, choisis `qwen3.5:4b`.
+
+      Si la liste est vide : menu de ton profil → *Admin Panel* → *Settings* → *Connections*, et vérifie l'adresse
+      d'Ollama.
+
+      Pose une question simple pour vérifier que tout fonctionne.
+    check: Le modèle répond dans Open WebUI.
+  - title: Créer ta base de documents
+    body_md: |
+      Va dans *Workspace* → *Knowledge* (*Espace de travail* → *Connaissances* en français), crée une collection,
+      par exemple « Maison », et dépose tes fichiers : notice de la chaudière, bail, garanties…
+
+      En coulisses, Open WebUI découpe chaque document en **morceaux**, calcule pour chacun un **embedding** (un
+      vecteur qui résume son sens) et les range dans une base vectorielle locale. Quand tu poses une question, il
+      retrouve les morceaux les plus proches et les donne au modèle avec ta question.
+
+      Pour de meilleurs résultats en français, tu peux utiliser un modèle d'embedding multilingue via Ollama :
+
+      ```powershell
+      ollama pull bge-m3
+      ```
+
+      puis *Admin Panel* → *Settings* → *Documents* : choisis Ollama comme moteur d'embedding et `bge-m3` comme
+      modèle, et ré-importe les documents. C'est le même modèle que celui du mode Recherche de ce site.
+    check: Ta collection liste tes fichiers sans erreur d'import.
+  - title: Poser des questions avec citations
+    body_md: |
+      Dans une conversation, tape `#` puis choisis ta collection : elle est jointe à la question.
+
+      ```text
+      #Maison À quelle pression doit être ma chaudière et comment la remettre
+      à niveau ? Cite le passage de la notice.
+      ```
+
+      La réponse affiche les sources utilisées : clique dessus pour voir le passage exact. **Vérifie toujours** :
+      un petit modèle peut mal lire un tableau ou mélanger deux passages.
+
+      Bonnes pratiques :
+
+      - Une collection par sujet, plutôt qu'un fourre-tout.
+      - Des questions précises (« quel délai de préavis ? ») marchent mieux que « résume tout ».
+      - Les PDF scannés (images) ne contiennent pas de texte : il faut un PDF avec texte sélectionnable.
+    check: La réponse cite le bon passage de ton document.
+troubleshooting:
+  - problem: uvx échoue avec une erreur de version de Python.
+    fix_md: |
+      Vérifie que la commande contient bien `--python 3.11`. Open WebUI ne supporte pas encore Python 3.13.
+  - problem: Le modèle répond à côté alors que l'information est dans le document.
+    fix_md: |
+      Le bon morceau n'a pas été retrouvé. Reformule avec les mots exacts du document, passe à l'embedding
+      `bge-m3`, ou augmente le nombre de morceaux récupérés (*Top K*) dans *Settings* → *Documents*.
+  - problem: Mes réglages et documents ont disparu après redémarrage.
+    fix_md: |
+      La variable DATA_DIR n'était pas définie au lancement. Utilise toujours le script `open-webui.ps1`.
+takeaways:
+  - Open WebUI donne à Ollama une vraie interface avec historique et documents.
+  - Le RAG découpe tes documents, les indexe par embeddings, et donne au modèle les passages pertinents.
+  - Les citations permettent de vérifier ; un petit modèle se trompe encore parfois.
+  - Tout reste sur ton PC, ce qui rend ça adapté aux documents personnels.
+related_notions:
+  - rag-basics
+  - embeddings-retrieval
+  - reranking
+  - long-context-vs-rag
+links:
+  - label: Open WebUI — installation avec Python
+    url: https://docs.openwebui.com/getting-started/quick-start/install-methods/python-environments
+  - label: uv
+    url: https://docs.astral.sh/uv/

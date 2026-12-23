@@ -1,0 +1,214 @@
+id: robot-cerveau-llm
+track: robotique
+title: Un cerveau LLM qui voit et décide
+summary: Brancher le robot sur Ollama, lui donner des outils (avancer, tourner, mesurer, regarder) et lui confier des missions en français, avec des réflexes de sécurité.
+level: intermediaire
+minutes: 75
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu dis au robot « fais le tour de la pièce et dis-moi ce que tu vois » ou « trouve la porte », et
+  il **enchaîne seul** mesures, photos et déplacements, en raisonnant avec le LLM de ton PC. C'est un agent,
+  comme celui du parcours Mode d'emploi, mais avec un corps.
+needs:
+  - robot.py et tes valeurs d'étalonnage (guide 2)
+  - Ollama avec qwen3.5:4b (parcours Mode d'emploi), qui voit les images et appelle des outils
+  - Le guide « Un agent qui agit sur ton PC » est conseillé (même boucle)
+steps:
+  - title: Concevoir les outils du robot
+    body_md: |
+      Le LLM ne pilote pas les moteurs directement : il appelle des **outils de haut niveau** que tu écris, et
+      ces outils contiennent les **réflexes de sécurité**. Par exemple, `avancer(40)` vérifie d'abord la
+      distance libre et **refuse** s'il y a un obstacle : même si le modèle se trompe, le robot ne fonce pas
+      dans le mur.
+
+      | Outil | Ce qu'il fait | Sécurité intégrée |
+      |---|---|---|
+      | `avancer(cm)` / `reculer(cm)` | déplacement en ligne droite | limité à 100 cm, refuse si obstacle |
+      | `tourner(degres)` | rotation sur place | limité à ±180° |
+      | `mesurer_distances()` | distances à gauche, devant, à droite | aucune action motrice |
+      | `regarder(question)` | photo + réponse du modèle de vision | aucune action motrice |
+
+      Règle d'or : **des outils peu nombreux, explicites, et sûrs même mal utilisés**.
+    check: Tu peux dire quelle sécurité empêche le robot de percuter un mur même si le LLM le lui demande.
+  - title: Écrire cerveau.py
+    body_md: |
+      Dans `C:\robot`, à côté de `robot.py`. Remplace les deux constantes par tes mesures du guide 2.
+
+      ```python
+      """cerveau.py — des missions en français, décidées par le LLM local."""
+      import ollama
+
+      from robot import Robot
+
+      MODELE = "qwen3.5:4b"
+      CM_PAR_SECONDE = 35    # à vitesse 100 (ton étalonnage)
+      DEG_PAR_SECONDE = 140  # à vitesse 120 (ton étalonnage)
+      r = Robot()
+
+
+      def avancer(centimetres: int) -> str:
+          """Fait avancer le robot tout droit. Refuse s'il y a un obstacle trop proche.
+
+          Args:
+              centimetres: distance à parcourir, entre 5 et 100
+          """
+          cm = max(5, min(int(centimetres), 100))
+          libre = r.distance()
+          if libre is not None and libre < cm + 15:
+              return f"Refusé : obstacle à {libre:.0f} cm devant."
+          r.bouger("avant", vitesse=100, duree=cm / CM_PAR_SECONDE)
+          return f"Avancé d'environ {cm} cm."
+
+
+      def reculer(centimetres: int) -> str:
+          """Fait reculer le robot tout droit (il ne voit pas derrière lui, reste prudent).
+
+          Args:
+              centimetres: distance à parcourir, entre 5 et 50
+          """
+          cm = max(5, min(int(centimetres), 50))
+          r.bouger("arriere", vitesse=80, duree=cm / (CM_PAR_SECONDE * 0.8))
+          return f"Reculé d'environ {cm} cm."
+
+
+      def tourner(degres: int) -> str:
+          """Fait pivoter le robot sur place. Positif = vers la gauche, négatif = vers la droite.
+
+          Args:
+              degres: angle entre -180 et 180
+          """
+          deg = max(-180, min(int(degres), 180))
+          r.bouger("gauche" if deg > 0 else "droite", vitesse=120, duree=abs(deg) / DEG_PAR_SECONDE)
+          return f"Tourné d'environ {deg} degrés."
+
+
+      def mesurer_distances() -> str:
+          """Mesure la distance libre à gauche, devant et à droite, en centimètres."""
+          mesures = {}
+          for nom, angle in (("gauche", 160), ("devant", 90), ("droite", 20)):
+              r.tete(angle)
+              mesures[nom] = r.distance()
+          r.tete(90)
+          return ", ".join(f"{k} : {v:.0f} cm" if v else f"{k} : inconnu" for k, v in mesures.items())
+
+
+      def regarder(question: str) -> str:
+          """Prend une photo avec la caméra et répond à une question sur ce qu'on voit.
+
+          Args:
+              question: ce qu'on cherche dans l'image, par exemple "y a-t-il une porte ?"
+          """
+          r.photo("vue.jpg")
+          vue = ollama.chat(
+              model=MODELE,
+              think=False,
+              messages=[{"role": "user", "content": f"{question} Réponds en deux phrases.", "images": ["vue.jpg"]}],
+          )
+          return vue.message.content
+
+
+      OUTILS = {f.__name__: f for f in (avancer, reculer, tourner, mesurer_distances, regarder)}
+      SYSTEME = (
+          "Tu es le cerveau d'un petit robot roulant posé au sol, avec une caméra et un capteur de "
+          "distance. Tu agis uniquement avec tes outils. Avant de te déplacer, mesure ou regarde. "
+          "Avance par étapes de 20 à 50 cm. Quand la mission est finie, réponds par une phrase courte."
+      )
+
+      messages = [{"role": "system", "content": SYSTEME}]
+      try:
+          while (mission := input("\nMission > ").strip()) not in ("", "quit"):
+              messages.append({"role": "user", "content": mission})
+              for _ in range(15):  # au plus 15 actions par mission
+                  rep = ollama.chat(model=MODELE, messages=messages, tools=list(OUTILS.values()))
+                  messages.append(rep.message)
+                  if not rep.message.tool_calls:
+                      print("Robot >", rep.message.content)
+                      break
+                  for appel in rep.message.tool_calls:
+                      nom, args = appel.function.name, appel.function.arguments
+                      try:
+                          resultat = OUTILS[nom](**args)
+                      except Exception as e:
+                          resultat = f"Erreur : {e}"
+                      print(f"  [{nom}] {args} -> {resultat}")
+                      messages.append({"role": "tool", "content": str(resultat), "tool_name": nom})
+      finally:
+          r.fermer()  # moteurs arrêtés quoi qu'il arrive
+      ```
+    check: python cerveau.py affiche l'invite « Mission > » et le robot est connecté.
+  - title: Premières missions
+    body_md: |
+      Commence simple, robot au milieu de la pièce :
+
+      ```text
+      Mission > Mesure les distances autour de toi et dis-moi de quel côté c'est le plus dégagé.
+      Mission > Regarde devant toi et décris ce que tu vois.
+      Mission > Tourne-toi vers le côté le plus dégagé et avance de 40 cm.
+      Mission > Fais un tour sur toi-même en quatre étapes et dis-moi ce que tu as vu de chaque côté.
+      Mission > Trouve la porte de la pièce et rapproche-toi d'elle.
+      ```
+
+      Observe les lignes `[outil]` : tu vois le robot **raisonner en actions**. Compte quelques secondes par
+      décision : c'est un cerveau lent, d'où l'importance des sécurités dans les outils.
+    check: Le robot accomplit au moins les trois premières missions et sa description de la vue est juste.
+  - title: Lui donner la parole (et l'écoute)
+    body_md: |
+      Pour qu'il **parle**, ajoute la synthèse vocale de Windows, hors ligne :
+
+      ```powershell
+      pip install pyttsx3
+      ```
+
+      ```python
+      import pyttsx3
+      voix = pyttsx3.init()
+      # … à l'endroit où le robot répond :
+      voix.say(rep.message.content)
+      voix.runAndWait()
+      ```
+
+      Pour qu'il **écoute**, inutile de coder : lance **Handy** (guide « Dicter partout ») et dicte tes missions
+      directement dans l'invite `Mission >`. La reconnaissance vocale se fait en local, comme le reste.
+    check: Le robot annonce à voix haute la fin d'une mission que tu as dictée.
+  - title: Comprendre ses limites
+    body_md: |
+      Un modèle de 4 milliards de paramètres dans un corps à 70 € fait des choses étonnantes, mais :
+
+      - **la caméra est basse et peu définie** : le robot voit surtout des pieds de meubles ;
+      - **il n'a pas de carte** : il oublie où il est passé, sauf ce qui reste dans la conversation ;
+      - **les durées ne sont pas des distances** : les erreurs d'étalonnage s'accumulent ;
+      - **l'appel d'outils d'un petit modèle reste imparfait** : arguments farfelus, boucles.
+
+      Ce sont précisément les sujets de la recherche en robotique : localisation, mémoire spatiale, modèles
+      vision-langage-action entraînés sur des trajectoires de robots. Les guides suivants ajoutent internet,
+      puis l'apprentissage par renforcement pour les gestes que le LLM fait mal.
+    check: Tu as observé au moins une erreur du robot et tu sais à laquelle de ces limites elle correspond.
+troubleshooting:
+  - problem: does not support tools
+    fix_md: |
+      Le modèle choisi ne gère pas l'appel d'outils. Vérifie `MODELE = "qwen3.5:4b"` et que `ollama list`
+      contient bien ce modèle.
+  - problem: Le robot s'arrête pendant que le LLM réfléchit, puis la connexion tombe.
+    fix_md: |
+      Le heartbeat est géré par un fil séparé de `robot.py`, donc la réflexion ne devrait pas couper la liaison.
+      Si ça arrive, vérifie que le PC ne s'est pas reconnecté à un autre Wi-Fi.
+  - problem: Les angles et distances sont très faux.
+    fix_md: |
+      Refais l'étalonnage du guide 2 sur le sol actuel (un tapis freine beaucoup plus qu'un carrelage) et
+      vérifie que la batterie est chargée : une batterie faible ralentit les moteurs.
+takeaways:
+  - Le LLM appelle des outils de haut niveau ; les outils contiennent les réflexes de sécurité.
+  - La vision locale permet au robot de décrire ce qu'il voit et d'y réagir.
+  - Un cerveau lent (secondes) ne remplace pas les réflexes rapides (millisecondes).
+  - Les limites observées (pas de carte, dérive, petite caméra) sont des sujets de recherche actifs.
+related_notions:
+  - tool-use
+  - agent-loop
+  - vlm
+  - react
+links:
+  - label: Appel d'outils dans Ollama
+    url: https://docs.ollama.com/capabilities/tool-calling
+  - label: pyttsx3
+    url: https://github.com/nateshmbhat/pyttsx3

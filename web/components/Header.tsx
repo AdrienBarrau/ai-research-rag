@@ -10,6 +10,7 @@ const NAV = [
   { href: "/recherche", label: "Recherche" },
   { href: "/apprendre", label: "Apprendre" },
   { href: "/reviser", label: "Réviser" },
+  { href: "/guides", label: "Guides" },
 ] as const;
 
 export function Logo() {
@@ -43,7 +44,7 @@ export function Header() {
   const pathname = usePathname();
   return (
     <header className="sticky top-0 z-30 border-b border-line/70 bg-paper/85 backdrop-blur-md">
-      <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
         <Logo />
         <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Navigation principale">
           {NAV.map(({ href, label }) => {
@@ -53,7 +54,7 @@ export function Header() {
                 key={href}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center rounded-full px-2.5 py-1.5 text-[13px] font-medium transition sm:px-3 sm:text-sm ${
+                className={`flex items-center rounded-full px-2 py-1.5 text-[12.5px] font-medium transition sm:px-3 sm:text-sm ${
                   active ? "bg-ink text-paper" : "text-muted hover:bg-sunken hover:text-ink"
                 }`}
               >

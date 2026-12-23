@@ -1,0 +1,186 @@
+id: scripts-python-ia
+track: ia-au-quotidien
+title: Automatiser une corvée avec un script et ton LLM
+summary: Un script Python qui trie et renomme ton dossier Téléchargements grâce au LLM local, puis tourne tout seul chaque semaine.
+level: intermediaire
+minutes: 45
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, ton dossier Téléchargements se range **tout seul** chaque dimanche : factures, papiers
+  administratifs, cours, images, chacun dans son dossier, avec un nom lisible. Surtout, tu connais le
+  **schéma** qui permet d'automatiser n'importe quelle corvée : *lire une entrée → demander au LLM une décision
+  structurée → agir*.
+needs:
+  - Le guide « Un LLM gratuit sur ton PC avec Ollama » terminé
+  - Python 3.10 ou plus récent
+  - Un dossier de test avec une dizaine de fichiers variés (copie une partie de tes Téléchargements)
+steps:
+  - title: Comprendre le schéma entrée → décision → action
+    body_md: |
+      Un LLM est mauvais pour **agir** mais très bon pour **décider** à partir d'un contenu flou (« ce PDF,
+      c'est une facture ou un cours ? »). Le bon découpage :
+
+      1. **Python lit** l'entrée : nom du fichier, début du texte.
+      2. **Le LLM décide**, dans un format imposé (JSON validé) : une catégorie parmi une liste fermée, un nom.
+      3. **Python agit** : il déplace le fichier, en vérifiant tout ce qui peut l'être.
+
+      Le format imposé est la clé : le modèle ne peut répondre que par une catégorie autorisée, donc le script ne
+      plante pas sur une réponse imprévue.
+    check: Tu peux citer une autre corvée qui suit ce schéma (trier des mails, renommer des photos, classer des notes).
+  - title: Installer les bibliothèques
+    body_md: |
+      ```powershell
+      pip install ollama pydantic pypdf
+      ```
+
+      `pydantic` décrit le format de réponse attendu, `pypdf` lit le texte des PDF.
+    check: pip termine sans erreur.
+  - title: Écrire le script, en mode simulation par défaut
+    body_md: |
+      Enregistre ce fichier dans `C:\scripts\trier_telechargements.py` :
+
+      ```python
+      """Trie et renomme les fichiers d'un dossier grâce au LLM local.
+      Usage : python trier_telechargements.py [dossier] [--pour-de-vrai]"""
+      import re
+      import shutil
+      import sys
+      from pathlib import Path
+      from typing import Literal
+
+      import ollama
+      from pydantic import BaseModel
+      from pypdf import PdfReader
+
+      args = [a for a in sys.argv[1:] if not a.startswith("--")]
+      DOSSIER = Path(args[0]) if args else Path.home() / "Downloads"
+      POUR_DE_VRAI = "--pour-de-vrai" in sys.argv
+      IGNORER = {".crdownload", ".part", ".tmp"}  # téléchargements en cours
+
+
+      class Classement(BaseModel):
+          categorie: Literal["Factures", "Administratif", "Cours", "Images", "Logiciels", "Autres"]
+          nouveau_nom: str
+
+
+      def apercu(f: Path) -> str:
+          try:
+              if f.suffix.lower() == ".pdf":
+                  return (PdfReader(f).pages[0].extract_text() or "")[:1500]
+              if f.suffix.lower() in {".txt", ".md", ".csv"}:
+                  return f.read_text(errors="ignore")[:1500]
+          except Exception:
+              pass
+          return ""
+
+
+      def classer(f: Path) -> Classement:
+          consigne = (
+              "Range ce fichier dans une catégorie et propose un nom de fichier clair, "
+              "en minuscules avec des tirets, sans extension. Si une date apparaît, "
+              "commence par AAAA-MM-JJ.\n"
+              f"Nom actuel : {f.name}\nDébut du contenu :\n{apercu(f)}"
+          )
+          r = ollama.chat(
+              model="qwen3.5:4b",
+              messages=[{"role": "user", "content": consigne}],
+              format=Classement.model_json_schema(),  # réponse forcée dans ce format
+              think=False,
+              options={"temperature": 0},
+          )
+          return Classement.model_validate_json(r.message.content)
+
+
+      def nom_sur(nom: str, secours: str) -> str:
+          propre = re.sub(r"[^\w\-]+", "-", nom).strip("-")[:80]
+          return propre or secours
+
+
+      for f in sorted(DOSSIER.iterdir()):
+          if not f.is_file() or f.suffix.lower() in IGNORER:
+              continue
+          c = classer(f)
+          cible = DOSSIER / c.categorie / (nom_sur(c.nouveau_nom, f.stem) + f.suffix.lower())
+          print(f"{f.name}  ->  {c.categorie}/{cible.name}")
+          if POUR_DE_VRAI and not cible.exists():  # ne jamais écraser
+              cible.parent.mkdir(exist_ok=True)
+              shutil.move(f, cible)
+
+      if not POUR_DE_VRAI:
+          print("\nSimulation : rien n'a bougé. Ajoute --pour-de-vrai pour déplacer.")
+      ```
+
+      Trois sécurités sont intégrées : **simulation par défaut**, **jamais d'écrasement**, **jamais de
+      suppression**. Garde ces trois règles pour tout script qui touche à tes fichiers.
+    check: Le fichier est enregistré et tu repères où sont la liste des catégories et le mode simulation.
+  - title: Tester sur un dossier de test, puis pour de vrai
+    body_md: |
+      ```powershell
+      python C:\scripts\trier_telechargements.py C:\test-tri
+      ```
+
+      Lis chaque ligne proposée. Si une catégorie ne te va pas, modifie la liste dans `Classement` ou ajoute
+      un exemple dans la consigne (« une attestation CAF va dans Administratif »). Quand le résultat te convient :
+
+      ```powershell
+      python C:\scripts\trier_telechargements.py C:\test-tri --pour-de-vrai
+      ```
+    check: Les fichiers de test sont rangés dans les bons sous-dossiers avec des noms lisibles.
+  - title: Le faire tourner tout seul chaque semaine
+    body_md: |
+      Crée `C:\scripts\trier.bat` qui lance le script et garde une trace :
+
+      ```bat
+      python C:\scripts\trier_telechargements.py --pour-de-vrai >> C:\scripts\trier.log 2>&1
+      ```
+
+      Puis programme-le avec le Planificateur de tâches de Windows, chaque dimanche à 18 h :
+
+      ```powershell
+      schtasks /Create /SC WEEKLY /D SUN /ST 18:00 /TN "Trier Telechargements" /TR "C:\scripts\trier.bat"
+      ```
+
+      Pour tester tout de suite : `schtasks /Run /TN "Trier Telechargements"`, puis lis `C:\scripts\trier.log`.
+      Pour supprimer la tâche : `schtasks /Delete /TN "Trier Telechargements"`.
+    check: Après un lancement manuel de la tâche, le fichier trier.log contient les lignes de classement.
+  - title: Réutiliser le schéma pour tes propres corvées
+    body_md: |
+      Change l'entrée, le format et l'action, et tu obtiens d'autres automatisations :
+
+      | Entrée | Décision du LLM | Action |
+      |---|---|---|
+      | Photos d'un dossier (avec `"images": [...]`) | description courte | renommer `2026-07-plage-arcachon.jpg` |
+      | Notes de cours en Markdown | 5 questions de révision | créer des flashcards |
+      | Relevé bancaire CSV | catégorie de chaque dépense | tableau de budget mensuel |
+      | Fichiers d'un projet | résumé d'une ligne par fichier | générer un `README` |
+
+      Garde toujours une liste fermée de réponses possibles, une simulation et une trace écrite.
+    check: Tu as noté une corvée à toi et les trois éléments (entrée, décision, action) correspondants.
+troubleshooting:
+  - problem: ValidationError de pydantic sur la réponse.
+    fix_md: |
+      Rare avec `format=`, mais possible si le modèle est coupé. Entoure l'appel à `classer` d'un
+      `try/except` et laisse le fichier en place en cas d'erreur.
+  - problem: La tâche planifiée ne fait rien.
+    fix_md: |
+      Le planificateur ne connaît peut-être pas `python`. Remplace-le dans `trier.bat` par le chemin complet,
+      obtenu avec `where python`. Vérifie aussi qu'Ollama tourne à ce moment-là.
+  - problem: Le tri est lent.
+    fix_md: |
+      Chaque fichier demande un appel au modèle (une à deux secondes sur GPU). C'est normal pour une tâche qui
+      tourne une fois par semaine ; pour accélérer, n'envoie que le nom de fichier sans aperçu du contenu.
+takeaways:
+  - Le LLM décide, Python agit, avec un format de réponse imposé et validé.
+  - Simulation par défaut, jamais d'écrasement, jamais de suppression.
+  - Le Planificateur de tâches Windows lance tes scripts tout seul.
+  - Le même schéma automatise des dizaines de corvées différentes.
+related_notions:
+  - tool-use
+  - decoding
+  - small-models
+links:
+  - label: Sorties structurées dans Ollama
+    url: https://ollama.com/blog/structured-outputs
+  - label: Bibliothèque Python ollama
+    url: https://github.com/ollama/ollama-python

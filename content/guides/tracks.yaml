@@ -1,0 +1,50 @@
+# Parcours de guides pratiques. L'ordre des guides est l'ordre conseillé.
+tracks:
+  - id: ia-au-quotidien
+    title: Mode d'emploi des IA
+    tagline: Bien t'en servir, les installer gratuitement sur ton PC et leur confier de vraies tâches.
+    icon: wand
+    budget: 0 €
+    intro_md: |
+      Les assistants en ligne sont puissants, mais ce n'est que la moitié de l'histoire. L'autre moitié tourne
+      **sur ton propre ordinateur**, gratuitement, sans envoyer tes fichiers à personne : un LLM local, une
+      interface pour discuter avec tes documents, des scripts et des workflows qui travaillent pendant que tu fais
+      autre chose.
+
+      Le parcours va du plus simple (bien formuler une demande) au plus puissant (un agent qui agit sur tes
+      fichiers). Chaque guide se fait en une soirée, et chacun réutilise le précédent. Tout est pensé pour
+      **Windows** avec une carte graphique de portable (6 Go de VRAM, type RTX 4050), mais marche aussi sans GPU,
+      en plus lent.
+    guides:
+      - bien-utiliser-les-assistants
+      - llm-local-ollama
+      - discuter-avec-ses-documents
+      - scripts-python-ia
+      - workflows-n8n
+      - dicter-et-transcrire
+      - agent-sur-ton-pc
+
+  - id: robotique
+    title: Débuter en robotique
+    tagline: Un petit robot à ~70 €, un LLM sur ton PC pour cerveau, internet pour la culture, et du RL pour apprendre.
+    icon: bot
+    budget: ~70 € de matériel
+    intro_md: |
+      Le plan : un robot roulant avec caméra et capteur de distance, **piloté en Wi-Fi depuis ton PC**. Le robot
+      reste simple et peu cher ; toute l'intelligence (LLM, vision, apprentissage) tourne sur l'ordinateur, qui est
+      cent fois plus puissant que ce qu'on pourrait embarquer pour ce prix.
+
+      Tu vas d'abord le faire bouger en Python, puis lui donner des réflexes, puis un cerveau LLM qui voit et
+      décide, puis un accès à internet, et enfin tu vas lui **apprendre** à se déplacer par renforcement, en
+      simulation puis en vrai. Chaque guide s'appuie sur le fichier `robot.py` écrit au guide 2.
+
+      Budget : environ 70 € pour le kit, une marge de 20 à 30 € pour une batterie de rechange ou un adaptateur
+      Wi-Fi USB. Le reste (Python, Ollama, les bibliothèques de RL) est gratuit.
+    guides:
+      - robot-choisir-et-monter
+      - robot-piloter-en-python
+      - robot-reflexes
+      - robot-cerveau-llm
+      - robot-internet
+      - robot-rl-simulation
+      - robot-rl-reel

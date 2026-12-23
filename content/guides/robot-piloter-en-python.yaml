@@ -1,0 +1,262 @@
+id: robot-piloter-en-python
+track: robotique
+title: Piloter le robot depuis ton PC en Python
+summary: Se connecter au Wi-Fi du robot, écrire robot.py (avancer, tourner, tête, distance, photo) et faire une première chorégraphie.
+level: debutant
+minutes: 60
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu commandes le robot **depuis un script Python** : il avance, tourne, regarde à gauche et à
+  droite, mesure les distances et prend des photos. Le fichier `robot.py` que tu écris ici sert dans **tous**
+  les guides suivants.
+needs:
+  - Le robot monté et testé avec l'application (guide 1)
+  - Python 3.10 ou plus récent sur le PC
+  - Un PC avec Wi-Fi
+steps:
+  - title: Comprendre comment le PC parle au robot
+    body_md: |
+      Le module ESP32 du robot crée un réseau Wi-Fi et attend une connexion **TCP** sur l'adresse
+      `192.168.4.1`, port `100`. On lui envoie de petits messages JSON, qu'il relaie à la carte principale :
+
+      ```text
+      {"H":"mv","N":102,"D1":1,"D2":100}    avancer (D1 : 1 avant, 2 arrière, 3 gauche, 4 droite ; D2 : vitesse 0-255)
+      {"H":"stop","N":100}                  tout arrêter
+      {"H":"tete","N":5,"D1":1,"D2":90}     tête : 90 = face, 10 = droite, 170 = gauche
+      {"H":"dist","N":21,"D1":2}            demander la distance → réponse {dist_37}
+      ```
+
+      Le champ `N` est le numéro de commande, `H` une étiquette que le robot recopie dans sa réponse. Toutes les
+      secondes, le robot envoie `{Heartbeat}` et attend qu'on le lui renvoie : sinon il considère la liaison
+      perdue et **s'arrête** (une sécurité bienvenue).
+
+      Ces numéros de commande viennent du projet libre *elegoo-robot-car4*, qui pilote ce robot depuis Python.
+    check: Tu sais à quoi servent les champs N, D1 et D2 et pourquoi il faut renvoyer le heartbeat.
+  - title: Connecter le PC au Wi-Fi du robot
+    body_md: |
+      Allume le robot, puis connecte le PC au réseau **ELEGOO-…** comme le téléphone au guide 1. Windows
+      prévient qu'il n'y a pas d'accès à internet : c'est normal, ce réseau ne relie que le PC et le robot.
+
+      Conséquence importante : **pendant ce temps, le PC n'a plus internet par le Wi-Fi**. Ollama, lui,
+      fonctionne toujours (il est sur le PC). On règle la question d'internet au guide 5.
+
+      Vérifie que le robot répond :
+
+      ```powershell
+      Test-NetConnection 192.168.4.1 -Port 100
+      ```
+
+      Ouvre aussi [http://192.168.4.1](http://192.168.4.1) dans le navigateur : la page de la caméra s'affiche.
+      Ferme l'application du téléphone : le robot n'accepte qu'**un seul pilote à la fois**.
+    check: Test-NetConnection affiche TcpTestSucceeded True.
+  - title: Écrire robot.py
+    body_md: |
+      Crée un dossier `C:\robot` et enregistre-y ce fichier. Il gère la connexion, le heartbeat en arrière-plan,
+      et offre des fonctions simples, avec des garde-fous (vitesse maximale, durée de mouvement limitée à 3 s,
+      arrêt automatique à la fermeture).
+
+      ```python
+      """robot.py — piloter l'ELEGOO Smart Robot Car V4 depuis le PC, en Wi-Fi.
+
+      Protocole : messages JSON sur TCP (192.168.4.1:100), relayés par le module ESP32
+      vers la carte principale. Numéros de commande repris du projet libre elegoo-robot-car4.
+      """
+      import json
+      import re
+      import socket
+      import threading
+      import time
+      import urllib.request
+
+      DIRECTIONS = {"avant": 1, "arriere": 2, "gauche": 3, "droite": 4}
+
+
+      class Robot:
+          def __init__(self, ip="192.168.4.1", port=100, vitesse_max=150):
+              self.ip = ip
+              self.vitesse_max = vitesse_max  # garde-fou : jamais plus vite que ça
+              self._sock = socket.create_connection((ip, port), timeout=5)
+              self._sock.settimeout(0.5)
+              self._verrou = threading.Lock()
+              self._recus = []  # messages {…} reçus, hors heartbeat
+              self._actif = True
+              threading.Thread(target=self._ecouter, daemon=True).start()
+
+          # --- communication -------------------------------------------------
+          def _ecouter(self):
+              tampon = ""
+              while self._actif:
+                  try:
+                      donnees = self._sock.recv(1024)
+                  except socket.timeout:
+                      continue
+                  except OSError:
+                      break
+                  if not donnees:
+                      break
+                  tampon += donnees.decode(errors="ignore")
+                  for message in re.findall(r"\{[^{}]*\}", tampon):
+                      if message == "{Heartbeat}":
+                          self._envoyer("{Heartbeat}")  # on répond, sinon le robot coupe la liaison
+                      else:
+                          self._recus.append(message)
+                  tampon = tampon[tampon.rfind("}") + 1:]
+
+          def _envoyer(self, texte):
+              with self._verrou:
+                  self._sock.sendall(texte.encode())
+
+          def commande(self, **champs):
+              """Envoie une commande brute, ex. commande(N=100) pour tout arrêter."""
+              self._envoyer(json.dumps(champs))
+              time.sleep(0.05)  # le robot n'aime pas les rafales
+
+          def _demander(self, etiquette, **champs):
+              """Envoie une requête et attend la réponse {etiquette_valeur}."""
+              self._recus.clear()
+              self.commande(H=etiquette, **champs)
+              fin = time.time() + 1.0
+              while time.time() < fin:
+                  for message in list(self._recus):
+                      if message.startswith("{" + etiquette + "_"):
+                          return message[len(etiquette) + 2:-1]
+                  time.sleep(0.02)
+              return None
+
+          # --- mouvements ----------------------------------------------------
+          def bouger(self, direction, vitesse=100, duree=0.5):
+              """direction : avant, arriere, gauche, droite (rotation sur place). Durée en secondes."""
+              vitesse = max(0, min(int(vitesse), self.vitesse_max))
+              self.commande(H="mv", N=102, D1=DIRECTIONS[direction], D2=vitesse)
+              time.sleep(max(0.0, min(duree, 3.0)))  # jamais plus de 3 s d'affilée
+              self.stop()
+
+          def stop(self):
+              self.commande(H="stop", N=100)
+
+          def tete(self, angle=90):
+              """Oriente la tête : 90 = face, 10 = droite, 170 = gauche."""
+              self.commande(H="tete", N=5, D1=1, D2=max(10, min(int(angle), 170)))
+              time.sleep(0.3)  # laisse le servo arriver
+
+          # --- capteurs ------------------------------------------------------
+          def distance(self):
+              """Distance devant la tête en cm (plafonnée vers 150), ou None."""
+              valeur = self._demander("dist", N=21, D1=2)
+              return float(valeur) if valeur and valeur.isdigit() else None
+
+          def sol(self):
+              """Capteurs infrarouges sous le robot (gauche, milieu, droite) : valeur haute = sol sombre."""
+              lectures = [self._demander(f"ir{i}", N=22, D1=i) for i in range(3)]
+              return [int(v) if v and v.isdigit() else None for v in lectures]
+
+          def photo(self, chemin="vue.jpg"):
+              """Prend une photo avec la caméra et l'enregistre ; renvoie le chemin."""
+              with urllib.request.urlopen(f"http://{self.ip}/capture", timeout=5) as reponse:
+                  with open(chemin, "wb") as f:
+                      f.write(reponse.read())
+              return chemin
+
+          # --- fin -----------------------------------------------------------
+          def fermer(self):
+              try:
+                  self.stop()
+              finally:
+                  self._actif = False
+                  self._sock.close()
+
+          def __enter__(self):
+              return self
+
+          def __exit__(self, *erreur):
+              self.fermer()
+      ```
+    check: robot.py est enregistré dans C:\robot.
+  - title: Premiers mouvements, robot sur cales
+    body_md: |
+      **Pose d'abord le robot sur une boîte, roues dans le vide** : un bug ne le fera pas tomber de la table.
+      Dans `C:\robot`, lance Python et teste ligne par ligne :
+
+      ```python
+      from robot import Robot
+      r = Robot()
+      r.bouger("avant", vitesse=80, duree=1)
+      r.bouger("gauche", vitesse=120, duree=0.5)
+      r.tete(170); r.tete(10); r.tete(90)
+      print(r.distance())
+      r.photo("premiere.jpg")
+      r.fermer()
+      ```
+
+      Mets ta main devant la tête et redemande `r.distance()` : la valeur doit baisser.
+    check: Les roues tournent dans le bon sens, la tête pivote, distance() renvoie un nombre et premiere.jpg existe.
+  - title: Mesurer et étalonner
+    body_md: |
+      Un robot ne sait pas « avancer de 20 cm » : il sait faire tourner ses moteurs à une vitesse pendant une
+      durée. Pour la suite, on a besoin de deux chiffres, à mesurer **sur ton sol**, robot posé par terre :
+
+      ```python
+      from robot import Robot
+      with Robot() as r:
+          r.bouger("avant", vitesse=100, duree=1.0)   # mesure la distance parcourue au mètre
+          input("Distance notée ? Entrée pour la rotation")
+          r.bouger("gauche", vitesse=120, duree=0.5)  # estime l'angle tourné
+      ```
+
+      Note par exemple : *100 pendant 1 s ≈ 35 cm* et *120 pendant 0,5 s ≈ 70°*. Vérifie aussi le capteur :
+      pose le robot à 30 cm puis 60 cm d'un mur et compare avec `distance()`. Garde ces valeurs dans un
+      commentaire en haut de tes scripts.
+    check: Tu as noté combien de centimètres par seconde et de degrés par seconde fait ton robot, et l'écart du capteur.
+  - title: Une première chorégraphie
+    body_md: |
+      Combine le tout dans `danse.py` : un carré, un regard circulaire, une photo de chaque côté.
+
+      ```python
+      from robot import Robot
+
+      with Robot() as r:
+          for cote in range(4):
+              r.bouger("avant", vitesse=100, duree=1.0)
+              r.bouger("gauche", vitesse=120, duree=0.65)  # ajuste pour faire 90° avec tes mesures
+          for angle in (170, 130, 90, 50, 10):
+              r.tete(angle)
+              print(f"tête à {angle}° : {r.distance()} cm")
+          r.tete(90)
+          r.photo("fin-de-danse.jpg")
+      ```
+
+      Le `with` garantit l'arrêt des moteurs même si le script plante : garde ce réflexe.
+    check: Le robot dessine un carré à peu près fermé et affiche cinq distances.
+troubleshooting:
+  - problem: ConnectionRefusedError ou délai dépassé à la création de Robot().
+    fix_md: |
+      Vérifie que le PC est bien sur le réseau ELEGOO-, que l'application du téléphone est fermée, et
+      redémarre le robot. Un seul client peut être connecté à la fois.
+  - problem: distance() renvoie toujours None, mais les moteurs obéissent.
+    fix_md: |
+      Le robot n'a pas répondu dans la seconde. Réessaie ; si ça persiste, le micrologiciel d'usine de ta
+      version ne gère peut-être pas cette requête. Le projet *elegoo-robot-car4* fournit des versions modifiées
+      des programmes du robot (carte principale et ESP32), à téléverser avec l'IDE Arduino en suivant son
+      README : c'est la voie testée par la communauté pour piloter ce robot depuis un PC.
+  - problem: Le robot s'arrête au bout de quelques secondes et la connexion se coupe.
+    fix_md: |
+      Le heartbeat n'est pas renvoyé assez vite, souvent parce que le script est bloqué. Évite les longues
+      boucles sans pause ; `robot.py` répond au heartbeat dans un fil d'exécution séparé.
+  - problem: Le robot ne va pas droit.
+    fix_md: |
+      Les deux moteurs ne sont jamais identiques. C'est normal ; on corrigera la trajectoire avec les capteurs
+      plutôt qu'en comptant sur les durées.
+takeaways:
+  - Le PC envoie des messages JSON en TCP à 192.168.4.1:100 ; l'ESP32 les relaie à la carte principale.
+  - Il faut renvoyer le heartbeat, sinon le robot s'arrête par sécurité.
+  - robot.py fournit bouger, tete, distance, sol et photo, avec des garde-fous de vitesse et de durée.
+  - Un robot commande des durées, pas des distances ; il faut étalonner sur son propre sol.
+related_notions:
+  - mdp
+  - agent-loop
+links:
+  - label: elegoo-robot-car4 (projet libre, MIT)
+    url: https://github.com/micdestefano/elegoo-robot-car4
+  - label: Wiki et tutoriels Elegoo
+    url: https://wiki.elegoo.com

@@ -1,0 +1,195 @@
+id: robot-rl-reel
+track: robotique
+title: Apprendre en vrai, par essais et erreurs
+summary: Le robot apprend seul à éviter les obstacles sur ton sol, en quelques minutes, avec du Q-learning tabulaire, puis on compare avec les réflexes écrits à la main et la politique de la simulation.
+level: intermediaire
+minutes: 60
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, tu as vu ton robot **commencer maladroit et devenir prudent** sous tes yeux, sans qu'aucune règle
+  d'évitement ne soit écrite : seulement une récompense. Tu sais lire ce qu'il a appris (une table de neuf
+  nombres), le comparer à tes réflexes du guide 3, et tu sais où aller ensuite.
+needs:
+  - robot.py fonctionnel (guide 2) et ton score de référence (guide 3)
+  - "Une zone fermée d'environ 1,5 m × 1,5 m avec des parois **molles** (cartons, coussins) : le robot va heurter"
+  - Le guide 6 (RL en simulation) est conseillé pour les notions de récompense et de politique
+steps:
+  - title: Simplifier le problème pour apprendre vite
+    body_md: |
+      En vrai, chaque essai prend une seconde et use la batterie : impossible de faire 500 000 essais comme en
+      simulation. On simplifie donc tout :
+
+      - **3 états** selon la distance devant : *danger* (moins de 20 cm), *attention* (20 à 45 cm), *libre* ;
+      - **3 actions** : avancer, tourner à gauche, tourner à droite ;
+      - **récompense** : +1 pour un pas en avant, −0,2 pour un virage, −10 si on finit à moins de 12 cm.
+
+      Le robot apprend une **table Q** de 3 × 3 nombres : Q(état, action) estime ce que rapporte cette action
+      dans cet état, **en comptant la suite**. Après chaque action, une ligne la met à jour :
+
+      $$Q(s,a) \leftarrow Q(s,a) + \alpha \big[r + \gamma \max_{a'} Q(s',a') - Q(s,a)\big]$$
+
+      Avec si peu d'états, quelques centaines d'essais suffisent.
+    check: Tu peux dire combien de cases contient la table Q et ce que représente chacune.
+  - title: Lancer l'apprentissage
+    body_md: |
+      Enregistre `q_robot.py` dans `C:\robot` :
+
+      ```python
+      """q_robot.py — le robot apprend seul à éviter les obstacles, par essais et erreurs (Q-learning).
+      Ctrl+C pour arrêter : la table apprise est sauvegardée et reprise au prochain lancement."""
+      import json
+      import random
+      from pathlib import Path
+
+      from robot import Robot
+
+      ACTIONS = ["avant", "gauche", "droite"]
+      ETATS = ["danger (< 20 cm)", "attention (20-45 cm)", "libre (> 45 cm)"]
+      ALPHA = 0.3    # vitesse d'apprentissage
+      GAMMA = 0.8    # importance du futur
+      FICHIER = Path("q_table.json")
+
+
+      def etat(d):
+          if d is None or d < 20:
+              return 0
+          return 1 if d < 45 else 2
+
+
+      def mesurer(r):
+          """Médiane de trois mesures : l'ultrason se trompe parfois."""
+          m = sorted(x for x in (r.distance() for _ in range(3)) if x is not None)
+          return m[len(m) // 2] if m else None
+
+
+      def afficher(Q):
+          print(f"{'':22}" + "".join(f"{a:>9}" for a in ACTIONS))
+          for nom, ligne in zip(ETATS, Q):
+              print(f"{nom:22}" + "".join(f"{v:9.2f}" for v in ligne))
+
+
+      Q = json.loads(FICHIER.read_text()) if FICHIER.exists() else [[0.0] * 3 for _ in ETATS]
+      epsilon = 0.5  # part d'actions au hasard (exploration), qui diminue au fil du temps
+
+      with Robot() as r:
+          s = etat(mesurer(r))
+          try:
+              for pas in range(1, 301):
+                  if random.random() < epsilon:
+                      a = random.randrange(3)
+                  else:
+                      a = max(range(3), key=lambda i: Q[s][i])
+                  if ACTIONS[a] == "avant":
+                      r.bouger("avant", vitesse=90, duree=0.4)
+                  else:
+                      r.bouger(ACTIONS[a], vitesse=120, duree=0.35)
+
+                  d = mesurer(r)
+                  s2 = etat(d)
+                  if d is not None and d < 12:  # trop près : c'est raté
+                      recompense = -10
+                      r.bouger("arriere", vitesse=80, duree=0.6)  # on se dégage
+                      s2 = etat(mesurer(r))
+                  elif ACTIONS[a] == "avant":
+                      recompense = 1
+                  else:
+                      recompense = -0.2
+
+                  # la mise à jour de Q-learning, en une ligne
+                  Q[s][a] += ALPHA * (recompense + GAMMA * max(Q[s2]) - Q[s][a])
+                  s = s2
+                  epsilon = max(0.05, epsilon * 0.99)
+                  if pas % 25 == 0:
+                      print(f"\npas {pas}, exploration {epsilon:.2f}")
+                      afficher(Q)
+          except KeyboardInterrupt:
+              pass
+          finally:
+              FICHIER.write_text(json.dumps(Q))
+              print("\nTable sauvegardée :")
+              afficher(Q)
+      ```
+
+      Pose le robot dans la zone et lance `python q_robot.py`. Au début, l'exploration est forte (la moitié des
+      actions au hasard) : il fonce dans les cartons, c'est normal et **nécessaire**. Toutes les 25 actions, la
+      table s'affiche.
+    check: Le script tourne et la table s'affiche toutes les 25 actions.
+  - title: Lire ce qu'il a appris
+    body_md: |
+      Au bout de 300 actions (5 à 10 minutes), la table ressemble à ceci (exemple obtenu en simulation, tes
+      chiffres seront différents) :
+
+      ```text
+                                avant   gauche   droite
+      danger (< 20 cm)          -4.86     1.01     0.00
+      attention (20-45 cm)       0.28     2.98     0.90
+      libre (> 45 cm)            4.23     3.05     2.10
+      ```
+
+      Dans chaque ligne, l'action avec le plus grand nombre est celle que le robot choisira : en *danger*,
+      tourner ; *libre*, avancer. Plus subtil : en *attention*, il a appris à **tourner tôt**, parce qu'un pas
+      en avant depuis 25 cm finit souvent sous les 12 cm. Personne ne lui a écrit cette règle.
+
+      Remarque aussi qu'il préfère souvent un côté (ici la gauche) : rien dans ses capteurs ne distingue
+      gauche et droite, il a donc pris une habitude. C'est une limite de l'état choisi, pas un bug.
+    check: Tu identifies l'action préférée dans chacun des trois états et tu peux l'expliquer.
+  - title: Comparer à tes réflexes
+    body_md: |
+      Relance avec l'exploration presque nulle : remplace `epsilon = 0.5` par `epsilon = 0.0` (la table
+      sauvegardée est rechargée). Mesure le même score qu'au guide 3 : pas en avant en 3 minutes, −10 par choc.
+
+      | Politique | Score sur 3 minutes |
+      |---|---|
+      | Réflexes écrits à la main (guide 3) | ton score |
+      | Table Q apprise en vrai | à mesurer |
+      | Réseau PPO appris en simulation (guide 6) | à mesurer |
+
+      Il n'y a pas de gagnant garanti : la table Q ne voit que devant elle, le réseau PPO voit trois directions
+      mais a appris dans un monde un peu faux, et tes règles sont… les tiennes. **Mesurer** est la seule façon
+      de savoir.
+    check: Le tableau contient au moins deux scores mesurés sur ton sol.
+  - title: Aller plus loin
+    body_md: |
+      Défis pour continuer avec ce robot :
+
+      - **Ajouter un état** : la distance à gauche et à droite (tête qui pivote), pour supprimer la préférence
+        de côté. Combien d'états, et combien d'essais faut-il alors ?
+      - **Apprendre le suivi de ligne** : états = ce que voient les trois capteurs du dessous, récompense =
+        rester sur la ligne. Bats ton temps au tour du guide 3.
+      - **Remplacer la table par un réseau** quand les états deviennent trop nombreux : c'est le passage du
+        Q-learning au DQN.
+
+      Et quand tu voudras un nouveau robot, la piste la plus active aujourd'hui pour les amateurs est
+      **LeRobot** de Hugging Face : des bras robotiques bon marché (le SO-101, à imprimer en 3D ou en kit), et
+      des politiques apprises par **imitation** (tu montres le geste quelques dizaines de fois, le réseau le
+      reproduit), la même famille de méthodes que les grands modèles vision-langage-action des labos.
+    check: Tu as choisi un défi pour la suite.
+troubleshooting:
+  - problem: Le robot ne fait que tourner sur place.
+    fix_md: |
+      Il a appris que tourner est sûr. Vérifie que la récompense d'un pas en avant (+1) est bien plus grande que
+      la pénalité d'un virage (−0,2), et donne-lui plus d'espace libre au début. Supprime `q_table.json` pour
+      repartir de zéro.
+  - problem: La table ne change presque plus mais le robot heurte encore.
+    fix_md: |
+      L'exploration est descendue à 0,05 trop tôt. Relance avec `epsilon = 0.3`, ou augmente le nombre de pas.
+  - problem: La batterie baisse et le robot devient lent.
+    fix_md: |
+      La durée des pas ne correspond plus aux mêmes distances, donc les états changent de sens. Fais les
+      sessions d'apprentissage batterie chargée, et recharge entre deux sessions.
+takeaways:
+  - Le Q-learning apprend une table de valeurs Q(état, action) par essais et erreurs, à partir d'une récompense.
+  - En vrai, les essais coûtent cher ; on garde peu d'états pour apprendre en quelques minutes.
+  - La table apprise se lit, et peut contenir des stratégies que personne n'a écrites (tourner tôt).
+  - Comparer avec une référence mesurée est le seul moyen de savoir si l'apprentissage fait mieux.
+related_notions:
+  - mdp
+  - dqn
+  - offline-rl
+  - model-based-rl
+links:
+  - label: LeRobot (Hugging Face)
+    url: https://github.com/huggingface/lerobot
+  - label: Reinforcement Learning, An Introduction (Sutton et Barto, livre gratuit)
+    url: https://incompleteideas.net/book/the-book-2nd.html

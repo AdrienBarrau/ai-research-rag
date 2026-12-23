@@ -1,0 +1,144 @@
+id: robot-reflexes
+track: robotique
+title: Donner des réflexes au robot, sans IA
+summary: Programmer l'évitement d'obstacles et le suivi de ligne avec une boucle capteur → décision → action, et comprendre pourquoi un LLM ne peut pas faire les réflexes.
+level: debutant
+minutes: 60
+cost: "0 €"
+verified: "2026-12-23"
+goal_md: |
+  À la fin, ton robot **se promène seul sans rien percuter** et **suit une ligne** au sol, grâce à quelques
+  lignes de Python. Tu comprends la boucle de contrôle, base de toute la robotique, et pourquoi on sépare les
+  **réflexes rapides** du **cerveau lent** qu'on ajoutera ensuite.
+needs:
+  - robot.py fonctionnel et tes valeurs d'étalonnage (guide 2)
+  - Une pièce dégagée avec quelques obstacles (cartons, pieds de chaise)
+  - Du ruban adhésif noir et un sol clair pour le suivi de ligne
+steps:
+  - title: Comprendre la boucle de contrôle
+    body_md: |
+      Tout robot tourne en boucle : **percevoir → décider → agir**, plusieurs fois par seconde. Plus la boucle
+      est rapide, plus le robot réagit vite. Ordres de grandeur :
+
+      | Décideur | Temps par décision | Usage |
+      |---|---|---|
+      | Une règle `if` en Python | moins d'une milliseconde | réflexes : freiner, éviter |
+      | Un petit réseau de neurones (RL) | quelques millisecondes | comportements appris |
+      | Un LLM avec image | une à quelques secondes | comprendre, planifier, dialoguer |
+
+      Un robot qui attend deux secondes la réponse d'un LLM avant de freiner est déjà dans le mur. D'où
+      l'architecture de presque tous les robots : **des réflexes rapides en bas, un cerveau lent en haut**, et
+      les réflexes ont toujours le dernier mot.
+    check: Tu peux expliquer pourquoi le freinage d'urgence ne doit pas dépendre du LLM.
+  - title: Éviter les obstacles
+    body_md: |
+      ```python
+      # reflexes.py : se promener sans rien percuter (Ctrl+C pour arrêter)
+      from robot import Robot
+
+      SEUIL = 25  # cm : en dessous, on considère qu'il y a un obstacle
+
+      with Robot() as r:
+          try:
+              while True:
+                  d = r.distance()
+                  if d is None:
+                      continue
+                  if d > SEUIL:
+                      r.bouger("avant", vitesse=90, duree=0.3)
+                  else:
+                      r.bouger("arriere", vitesse=80, duree=0.3)
+                      r.tete(160); gauche = r.distance() or 0
+                      r.tete(20); droite = r.distance() or 0
+                      r.tete(90)
+                      r.bouger("gauche" if gauche > droite else "droite", vitesse=120, duree=0.5)
+          except KeyboardInterrupt:
+              print("Arrêt demandé")
+      ```
+
+      Le robot avance par petits pas, et quand un obstacle approche, il recule, **regarde des deux côtés** et
+      tourne vers le côté le plus dégagé.
+    check: Le robot se promène pendant deux minutes dans la pièce sans percuter d'obstacle de face.
+  - title: Observer les limites des règles écrites à la main
+    body_md: |
+      Laisse-le tourner et note ses échecs. Tu verras sûrement :
+
+      - des **chocs de biais** : l'ultrason ne voit que droit devant, un obstacle qui frôle le côté passe inaperçu ;
+      - des **pieds de chaise fins** ratés : l'onde ultrasonore rebondit mal sur les petites surfaces ;
+      - des **coins** où il hésite entre gauche et droite.
+
+      Chaque correction ajoute une règle (« si la distance à 45° est faible… »), et les règles finissent par se
+      contredire. C'est exactement le problème que l'apprentissage par renforcement résout : au lieu d'écrire
+      les règles, on donne un **objectif** (avancer sans percuter) et le robot trouve les règles lui-même.
+      Rendez-vous aux guides 6 et 7.
+    check: Tu as noté au moins deux situations où le robot échoue.
+  - title: Suivre une ligne
+    body_md: |
+      Trace un circuit fermé au ruban noir (virages larges) sur un sol clair. Mesure d'abord ce que voient les
+      capteurs infrarouges du dessous :
+
+      ```python
+      from robot import Robot
+      with Robot() as r:
+          input("Robot sur le sol clair, Entrée"); print(r.sol())
+          input("Capteur du milieu sur la ligne, Entrée"); print(r.sol())
+      ```
+
+      Choisis un seuil entre les deux valeurs, puis :
+
+      ```python
+      # ligne.py : suivre une ligne noire
+      from robot import Robot
+
+      SEUIL_NOIR = 500  # à remplacer par ta valeur, entre « clair » et « noir »
+
+      with Robot() as r:
+          try:
+              while True:
+                  lectures = r.sol()
+                  if None in lectures:
+                      continue
+                  g, m, d = (v > SEUIL_NOIR for v in lectures)
+                  if m:
+                      r.bouger("avant", vitesse=70, duree=0.15)
+                  elif g:
+                      r.bouger("gauche", vitesse=90, duree=0.1)
+                  elif d:
+                      r.bouger("droite", vitesse=90, duree=0.1)
+                  else:
+                      r.bouger("gauche", vitesse=90, duree=0.1)  # ligne perdue : on la cherche
+          except KeyboardInterrupt:
+              pass
+      ```
+    check: Le robot fait au moins un tour complet du circuit.
+  - title: Mesurer pour comparer
+    body_md: |
+      Pour savoir plus tard si l'apprentissage fait mieux, il faut un **score**. Pour l'évitement : nombre de
+      pas en avant en 3 minutes, moins 10 par choc. Pour la ligne : temps d'un tour.
+
+      Note tes scores. C'est ta **référence** : au guide 7, la politique apprise devra la battre. Mesurer avant
+      d'améliorer, c'est la base de toute démarche d'ingénierie (et de recherche).
+    check: Tu as un score de référence pour l'évitement et un temps au tour pour la ligne.
+troubleshooting:
+  - problem: distance() renvoie parfois des valeurs absurdes (0 ou très grandes).
+    fix_md: |
+      L'ultrason est sensible aux surfaces molles (tissu, rideaux) et aux angles. Ignore les valeurs isolées :
+      prends la médiane de trois mesures avant de décider.
+  - problem: Le robot rate la ligne dans les virages.
+    fix_md: |
+      Il va trop vite pour la fréquence de la boucle. Baisse la vitesse ou la durée des pas, et élargis les
+      virages du circuit.
+  - problem: Le robot tourne toujours du même côté dans les coins.
+    fix_md: |
+      Quand gauche et droite sont presque égales, ajoute un peu de hasard : `random.choice(["gauche", "droite"])`.
+takeaways:
+  - Tout robot tourne en boucle percevoir → décider → agir, plusieurs fois par seconde.
+  - Les réflexes doivent être rapides ; un LLM est trop lent pour freiner.
+  - Les règles écrites à la main deviennent vite fragiles ; le RL apprend les règles à partir d'un objectif.
+  - Un score de référence permet de savoir si une amélioration en est vraiment une.
+related_notions:
+  - mdp
+  - policy-gradients
+links:
+  - label: Wiki et tutoriels Elegoo
+    url: https://wiki.elegoo.com
